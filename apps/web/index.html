@@ -398,13 +398,13 @@
         /* --- HERO --- */
         .hero {
             text-align: center;
-            padding: 20px 0 60px;
+            padding: 20px 0 36px;
         }
 
         .hero h1 {
             font-size: 3.5rem;
-            margin-bottom: 20px;
-            line-height: 1.1;
+            margin-bottom: 24px;
+            line-height: 1.15;
             letter-spacing: -1px;
             font-weight: 800;
         }
@@ -421,44 +421,35 @@
         .hero-already-wrap {
             position: relative;
             display: inline-block;
-            padding-bottom: 0.08em;
+            padding-bottom: 0.22em;
         }
 
         .hero-underline {
             position: absolute;
             left: -2px;
             right: -2px;
-            bottom: 0;
-            height: 0.1em;
+            bottom: 0.02em;
+            height: 0.085em;
             min-height: 4px;
             border-radius: 999px;
-            background-image: linear-gradient(90deg, #8B5CF6 0%, #EC4899 50%, #8B5CF6 100%);
-            background-size: 200% auto;
-            transform: scaleX(0);
+            background: linear-gradient(90deg, #8B5CF6 0%, #EC4899 100%);
+            transform: scaleX(0) translateZ(0);
             transform-origin: left center;
-            opacity: 0;
+            will-change: transform;
             pointer-events: none;
         }
 
         .hero.reveal-active .hero-underline {
-            animation:
-                underlineDraw 0.85s cubic-bezier(0.22, 1, 0.36, 1) 0.55s forwards,
-                btnGradientFlow 3.5s linear infinite;
+            animation: underlineDraw 0.65s cubic-bezier(0.22, 1, 0.36, 1) 0.65s forwards;
         }
 
         @keyframes underlineDraw {
             0% {
-                transform: scaleX(0);
-                opacity: 0;
-            }
-
-            15% {
-                opacity: 1;
+                transform: scaleX(0) translateZ(0);
             }
 
             100% {
-                transform: scaleX(1);
-                opacity: 1;
+                transform: scaleX(1) translateZ(0);
             }
         }
 
@@ -1183,7 +1174,19 @@
         }
 
         .hero.reveal-active {
-            animation-delay: 0.1s;
+            animation: heroCleanIn 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes heroCleanIn {
+            from {
+                opacity: 0;
+                transform: translateY(16px);
+            }
+
+            to {
+                opacity: 1;
+                transform: none;
+            }
         }
 
         header {
@@ -1653,25 +1656,36 @@
         }
     
         .reborn-origin-section {
-            margin: 64px auto 24px;
-            max-width: 820px;
-            opacity: 0;
+            margin: 12px auto 84px;
+            max-width: 780px;
+            animation: originFadeIn 0.7s cubic-bezier(0.22, 1, 0.36, 1) 0.45s backwards;
+        }
+
+        @keyframes originFadeIn {
+            from {
+                opacity: 0;
+                transform: translateY(18px);
+            }
+
+            to {
+                opacity: 1;
+                transform: translateY(0);
+            }
         }
 
         .reborn-origin-card {
             background: var(--bg-color);
-            border: 1px solid rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(0, 0, 0, 0.06);
             border-radius: 28px;
-            padding: 36px 38px;
+            padding: 32px 36px;
             text-align: left;
-            box-shadow: 0 10px 36px rgba(0, 0, 0, 0.06), 0 1px 4px rgba(0, 0, 0, 0.03);
-            isolation: isolate;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.06);
         }
 
         body.dark-mode .reborn-origin-card {
             background: var(--bg-color);
-            border: 1px solid rgba(255, 255, 255, 0.07);
-            box-shadow: 0 14px 40px rgba(0, 0, 0, 0.34), 0 1px 4px rgba(0, 0, 0, 0.22);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            box-shadow: 0 10px 32px rgba(0, 0, 0, 0.32);
         }
 
         .reborn-origin-icons {
@@ -1770,7 +1784,7 @@
 
         @media (max-width: 768px) {
             .reborn-origin-section {
-                margin: 48px auto 16px;
+                margin: 8px auto 56px;
             }
 
             .reborn-origin-card {
@@ -1817,6 +1831,38 @@
                 <i class="ph-bold ph-arrow-up-right icon-svg"></i>
                 Открыть
             </a>
+        </section>
+
+        <!-- О ПРОЕКТЕ / НАСЛЕДИЕ REBORN -->
+        <section class="reborn-origin-section">
+            <div class="reborn-origin-card">
+                <div class="reborn-origin-icons">
+                    <span class="reborn-origin-icon is-reborn" title="ЕТИС REBORN">
+                        <img src="/img/icon-reborn.png" alt="Иконка ЕТИС REBORN" width="52" height="52">
+                    </span>
+                    <i class="ph-bold ph-plus reborn-origin-plus" aria-hidden="true"></i>
+                    <span class="reborn-origin-icon" title="ETIS mobile">
+                        <img src="/img/icon-etis-mobile.png" alt="Иконка ETIS mobile" width="52" height="52">
+                    </span>
+                </div>
+                <h2 class="reborn-origin-title">Основано на ЕТИС REBORN и наработках ETIS mobile</h2>
+                <p class="reborn-origin-text">
+                    <strong>ЕТИС EVOLVED</strong> основан на <strong>ЕТИС REBORN</strong> — по сути это тот же самый знакомый интерфейс, дизайн и весь функционал Reborn, перенесённый на современную основу.
+                </p>
+                <p class="reborn-origin-text">
+                    Внутри использованы наработки <strong>ETIS mobile</strong> для прямой работы с данными ЕТИС, поэтому проект работает как <strong>отдельный самостоятельный сайт и PWA</strong> — без расширений и менеджеров скриптов, быстрее и стабильнее на любом устройстве.
+                </p>
+                <div class="reborn-origin-links">
+                    <a href="https://etisreborn.ru" target="_blank" rel="noopener" class="reborn-origin-link">
+                        <i class="ph-bold ph-arrow-up-right"></i>
+                        ЕТИС REBORN
+                    </a>
+                    <a href="https://github.com/Damego/ETIS-mobile" target="_blank" rel="noopener" class="reborn-origin-link">
+                        <i class="ph-bold ph-github-logo"></i>
+                        ETIS mobile
+                    </a>
+                </div>
+            </div>
         </section>
 
         <section class="features">
@@ -2218,38 +2264,6 @@
 
                 </div>
             </section>
-        </section>
-
-        <!-- О ПРОЕКТЕ / НАСЛЕДИЕ REBORN -->
-        <section class="reborn-origin-section">
-            <div class="reborn-origin-card">
-                <div class="reborn-origin-icons">
-                    <span class="reborn-origin-icon is-reborn" title="ЕТИС REBORN">
-                        <img src="/img/icon-reborn.png" alt="Иконка ЕТИС REBORN" width="52" height="52" loading="lazy">
-                    </span>
-                    <i class="ph-bold ph-plus reborn-origin-plus" aria-hidden="true"></i>
-                    <span class="reborn-origin-icon" title="ETIS mobile">
-                        <img src="/img/icon-etis-mobile.png" alt="Иконка ETIS mobile" width="52" height="52" loading="lazy">
-                    </span>
-                </div>
-                <h2 class="reborn-origin-title">Основано на ЕТИС REBORN и наработках ETIS mobile</h2>
-                <p class="reborn-origin-text">
-                    <strong>ЕТИС EVOLVED</strong> основан на <strong>ЕТИС REBORN</strong> — по сути это тот же самый знакомый интерфейс, дизайн и весь функционал Reborn, перенесённый на современную основу.
-                </p>
-                <p class="reborn-origin-text">
-                    Внутри использованы наработки <strong>ETIS mobile</strong> для прямой работы с данными ЕТИС, поэтому проект работает как <strong>отдельный самостоятельный сайт и PWA</strong> — без расширений и менеджеров скриптов, быстрее и стабильнее на любом устройстве.
-                </p>
-                <div class="reborn-origin-links">
-                    <a href="https://etisreborn.ru" target="_blank" rel="noopener" class="reborn-origin-link">
-                        <i class="ph-bold ph-arrow-up-right"></i>
-                        ЕТИС REBORN
-                    </a>
-                    <a href="https://github.com/Damego/ETIS-mobile" target="_blank" rel="noopener" class="reborn-origin-link">
-                        <i class="ph-bold ph-github-logo"></i>
-                        ETIS mobile
-                    </a>
-                </div>
-            </div>
         </section>
     </div>
 
@@ -2692,7 +2706,7 @@
                 });
             }, observerOptions);
 
-            const targets = document.querySelectorAll('.hero, .comparison-block, .faq-section, .reborn-origin-section');
+            const targets = document.querySelectorAll('.hero, .comparison-block, .faq-section');
 
             targets.forEach((target, index) => {
                 if (index <= 2) {
