@@ -1,3 +1,4 @@
+import { resolve } from 'node:path';
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { VitePWA } from 'vite-plugin-pwa';
@@ -15,11 +16,12 @@ export default defineConfig({
         theme_color: '#F2F2F6',
         background_color: '#F2F2F6',
         display: 'standalone',
-        start_url: '/',
+        scope: '/',
+        start_url: '/app/',
         lang: 'ru',
         icons: [
           {
-            src: 'bear-logo.png',
+            src: '/bear-logo.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any maskable',
@@ -27,10 +29,21 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
+        globPatterns: ['**/*.{js,css,html,svg,woff2}', 'bear-logo.png'],
+        globIgnores: ['img/**', 'index.html'],
+        navigateFallback: '/app/index.html',
+        navigateFallbackDenylist: [/^\/$/, /^\/api\//, /^\/img\//],
       },
     }),
   ],
+  build: {
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, 'index.html'),
+        app: resolve(__dirname, 'app/index.html'),
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {
