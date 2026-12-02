@@ -1609,26 +1609,108 @@
             }
         }
     
-        .hero-reborn-note {
-            margin-top: 16px;
-            font-size: 0.92rem;
-            color: var(--text-secondary);
+        .reborn-origin-section {
+            margin: 80px auto 10px;
+            max-width: 820px;
+            opacity: 0;
+            transform: translateY(28px);
+            transition: opacity 0.8s cubic-bezier(0.22, 1, 0.36, 1), transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
         }
 
-        .hero-reborn-note a {
+        .reborn-origin-section.reveal-active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        .reborn-origin-card {
+            background: var(--card-bg);
+            border: 1px solid var(--border-color);
+            border-radius: 28px;
+            padding: 34px 36px;
+            text-align: left;
+            box-shadow: 0 12px 34px var(--shadow);
+        }
+
+        .reborn-origin-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 6px 14px;
+            border-radius: 999px;
+            background: rgba(52, 120, 246, 0.12);
             color: var(--primary);
+            font-size: 0.84rem;
+            font-weight: 700;
+            margin-bottom: 16px;
+        }
+
+        .reborn-origin-title {
+            font-size: 1.55rem;
+            font-weight: 700;
+            color: var(--text-color);
+            margin-bottom: 14px;
+            line-height: 1.25;
+        }
+
+        .reborn-origin-text {
+            color: var(--text-secondary);
+            font-size: 1rem;
+            line-height: 1.65;
+            margin-bottom: 14px;
+        }
+
+        .reborn-origin-text:last-of-type {
+            margin-bottom: 22px;
+        }
+
+        .reborn-origin-text strong {
+            color: var(--text-color);
             font-weight: 600;
-            border-bottom: 1px dashed rgba(52, 120, 246, 0.45);
-            transition: opacity 0.2s ease, border-color 0.2s ease;
         }
 
-        .hero-reborn-note a:hover {
-            opacity: 0.85;
-            border-bottom-color: var(--primary);
+        .reborn-origin-links {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 10px;
         }
 
-        .hero.reveal-active .hero-reborn-note {
-            animation: itemIn 0.9s cubic-bezier(0.22, 1, 0.36, 1) 0.55s both;
+        .reborn-origin-link {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 18px;
+            border-radius: 999px;
+            background: var(--bg-color);
+            border: 1px solid var(--border-color);
+            color: var(--text-color);
+            font-size: 0.92rem;
+            font-weight: 600;
+            transition: transform 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+        }
+
+        .reborn-origin-link:hover {
+            transform: translateY(-2px);
+            border-color: var(--primary);
+            color: var(--primary);
+        }
+
+        @media (max-width: 768px) {
+            .reborn-origin-section {
+                margin: 56px auto 10px;
+            }
+
+            .reborn-origin-card {
+                border-radius: 24px;
+                padding: 24px 22px;
+            }
+
+            .reborn-origin-title {
+                font-size: 1.3rem;
+            }
+
+            .reborn-origin-text {
+                font-size: 0.94rem;
+            }
         }
     </style>
 </head>
@@ -1649,15 +1731,12 @@
 
     <div class="container">
         <section class="hero">
-            <h1><span>Сделай ЕТИС великим снова</span></h1>
+            <h1><span>ЕТИС уже стал великим</span></h1>
             <p>Современный веб-клиент и PWA для ЕТИС ПГНИУ — работает прямо в браузере без расширений, с мобильной адаптацией и новым функционалом</p>
             <a href="/app/" class="btn btn-flow">
                 <i class="ph-bold ph-arrow-up-right icon-svg"></i>
                 Открыть
             </a>
-            <div class="hero-reborn-note">
-                Эволюция <a href="https://etisreborn.ru" target="_blank" rel="noopener">ЕТИС REBORN</a> — теперь без Tampermonkey и Stay
-            </div>
         </section>
 
         <section class="features">
@@ -2057,6 +2136,33 @@
                         </div>
                     </div>
 
+                </div>
+            </section>
+
+            <!-- О ПРОЕКТЕ / НАСЛЕДИЕ REBORN -->
+            <section class="reborn-origin-section">
+                <div class="reborn-origin-card">
+                    <div class="reborn-origin-badge">
+                        <i class="ph-fill ph-sparkle"></i>
+                        Эволюция проекта
+                    </div>
+                    <h2 class="reborn-origin-title">Основано на ЕТИС REBORN и наработках ETIS mobile</h2>
+                    <p class="reborn-origin-text">
+                        <strong>ЕТИС EVOLVED</strong> создан на базе <strong>ЕТИС REBORN</strong> — по сути это тот же самый знакомый интерфейс, дизайн и весь набор функций, только перенесённый на совершенно новую основу.
+                    </p>
+                    <p class="reborn-origin-text">
+                        Внутри использованы архитектурные наработки <strong>ETIS mobile</strong> для прямой работы с данными ЕТИС, поэтому EVOLVED работает как <strong>отдельный самостоятельный сайт и PWA</strong> — без браузерных расширений, менеджеров скриптов и лишних костылей, быстрее, плавнее и стабильнее на любом устройстве.
+                    </p>
+                    <div class="reborn-origin-links">
+                        <a href="https://etisreborn.ru" target="_blank" rel="noopener" class="reborn-origin-link">
+                            <i class="ph-bold ph-arrow-up-right"></i>
+                            ЕТИС REBORN
+                        </a>
+                        <a href="https://github.com/Damego/ETIS-mobile" target="_blank" rel="noopener" class="reborn-origin-link">
+                            <i class="ph-bold ph-github-logo"></i>
+                            ETIS mobile
+                        </a>
+                    </div>
                 </div>
             </section>
         </section>
@@ -2501,7 +2607,7 @@
                 });
             }, observerOptions);
 
-            const targets = document.querySelectorAll('.hero, .comparison-block, .faq-section');
+            const targets = document.querySelectorAll('.hero, .comparison-block, .faq-section, .reborn-origin-section');
 
             targets.forEach((target, index) => {
                 if (index <= 2) {
