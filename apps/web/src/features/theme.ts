@@ -1,0 +1,82 @@
+export type ThemeMode = 'auto' | 'light' | 'dark' | 'night';
+
+// Полная палитра 60 цветов (6×10, как на скриншоте настроек)
+export const PALETTE_COLORS: string[] = [
+  // Ряд 1: Красные / Розовые
+  '#FF3B30', '#DC143C', '#C2185B', '#800000', '#880E4F', '#FF2D55', '#FF007F', '#FF94A5', '#E91E63', '#FFAB91',
+  // Ряд 2: Фиолетовые / Индиго
+  '#9C27B0', '#673AB7', '#4A148C', '#7C4DFF', '#5856D6', '#CE93D8', '#E58FFF', '#B388FF', '#0D1B2A', '#1A237E',
+  // Ряд 3: Синие / Голубые / Бирюзовые
+  '#3F51B5', '#2979FF', '#007AFF', '#5AC8FA', '#80D8FF', '#00E5FF', '#00B0FF', '#006064', '#00BCD4', '#30B0C7',
+  // Ряд 4: Мятные / Зелёные / Лаймовые
+  '#1DE9B6', '#00C7BE', '#00E676', '#004D40', '#1B5E20', '#2E7D32', '#34C759', '#76FF03', '#AEEA00', '#C6FF00',
+  // Ряд 5: Оливковые / Жёлтые / Оранжевые
+  '#827717', '#FFCC00', '#FFD700', '#FFAB00', '#FF9500', '#FF6D00', '#FF5722', '#FF6E40', '#D84315', '#BF360C',
+  // Ряд 6: Коричневые / Серые / Чёрные
+  '#5D4037', '#A2845E', '#8D6E63', '#CDB380', '#607D8B', '#708090', '#37474F', '#9E9E9E', '#333333', '#212121',
+];
+
+export interface AccentConfig {
+  separateThemeColors: boolean;
+  useGradient: boolean;
+  threeColors: boolean;
+  lightColors: [string, string, string];
+  darkColors: [string, string, string];
+}
+
+export const DEFAULT_ACCENT_CONFIG: AccentConfig = {
+  separateThemeColors: true,
+  useGradient: true,
+  threeColors: false,
+  lightColors: ['#8A7CE8', '#E6399B', '#00E5FF'],
+  darkColors: ['#5856D6', '#007AFF', '#00E5FF'],
+};
+
+export function resolveTheme(mode: ThemeMode): 'light' | 'dark' | 'night' {
+  if (mode !== 'auto') return mode;
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+}
+
+function hexToGlow(hex: string): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return 'rgba(217, 70, 168, 0.32)';
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  return `rgba(${r}, ${g}, ${b}, 0.34)`;
+}
+
+export function applyVisualSettings(
+  mode: ThemeMode,
+  accent: AccentConfig,
+  glassmorphism: boolean,
+): void {
+  const resolved = resolveTheme(mode);
+  const palette =
+    accent.separateThemeColors && resolved !== 'light'
+      ? accent.darkColors
+      : accent.lightColors;
+
+  const [c1, c2, c3] = palette;
+  const gradient = !accent.useGradient
+    ? c1
+    : accent.threeColors
+      ? `linear-gradient(100deg, ${c1} 0%, ${c2} 50%, ${c3} 100%)`
+      : `linear-gradient(100deg, ${c1} 0%, ${c2} 100%)`;
+
+  const root = document.documentElement;
+  root.setAttribute('theme', resolved);
+  root.setAttribute('data-glass', glassmorphism ? 'on' : 'off');
+  root.style.setProperty('--color-accent-primary', c1);
+  root.style.setProperty('--color-accent', accent.useGradient ? c2 : c1);
+  root.style.setProperty('--accent-glow', hexToGlow(accent.useGradient ? c2 : c1));
+  root.style.setProperty('--accent-gradient', gradient);
+
+  const metaTheme = document.querySelector('meta[name="theme-color"]');
+  if (metaTheme) {
+    metaTheme.setAttribute(
+      'content',
+      resolved === 'light' ? '#F2F2F6' : resolved === 'night' ? '#000000' : '#141618',
+    );
+  }
+}

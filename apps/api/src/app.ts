@@ -1,0 +1,391 @@
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import {
+  parseAbsences,
+  parseAnnounces,
+  parseGenericEtisPage,
+  parseMarksTablePage,
+  parseMenu,
+  parseMessages,
+  parseSessionHistory,
+  parseSessionMarks,
+  parseTeachPlan,
+  parseTimeTable,
+} from '@etis-pwa/core';
+import { fetchEtisBinary, fetchEtisPage, loginToEtis, logoutFromEtis } from './etis-client.ts';
+
+const SESSION_COOKIE = 'etis_session';
+
+const PAGE_ID_TO_ETIS: Record<string, { path: string; title: string }> = {
+  teachers: { path: 'stu.teachers', title: 'Преподаватели' },
+  feedback: { path: 'est_pkg.show_list', title: 'Обратная связь' },
+  attendance: { path: 'stu.absence', title: 'Пропущенные занятия' },
+  'visits-journal': { path: 'stu_jour.group_tt', title: 'Журнал посещений' },
+  'pe-slots': { path: 'stu_phs.show_slots', title: 'Запись на физкультуру' },
+  library: { path: 'stu.library', title: 'Библиотека' },
+  resources: { path: 'stu.electr', title: 'Электронные ресурсы' },
+  advice: { path: 'stu_plus.advice', title: 'Рекомендации и советы' },
+  'edu-standard': { path: 'stu.ses', title: 'Образовательный стандарт' },
+  about: { path: 'stu.about', title: 'О ресурсе' },
+  orders: { path: 'stu.orders', title: 'Приказы' },
+  certificates: { path: 'cert_pkg.stu_certif', title: 'Заказ справок' },
+  contracts: { path: 'stu_pay.contract_list', title: 'Договоры' },
+  'blank-forms': { path: 'stu_plus.blank_forms', title: 'Бланки форм и документов' },
+  portfolio: { path: 'stu.sc_portfolio', title: 'Портфолио' },
+  'term-test': { path: 'stu.term_test', title: 'Анкетирование по семестру' },
+  surveys: { path: 'stu.special_est_list', title: 'Опросы' },
+  'change-password': { path: 'stu.change_pass_form', title: 'Смена пароля' },
+  'change-email': { path: 'stu_email_pkg.change_email', title: 'Указать email' },
+  'personal-records': { path: 'stu.change_pr_page', title: 'Смена личной записи' },
+};
+
+export const app = new Hono();
+
+app.use(
+  '/api/*',
+  cors({
+    origin: (origin) => origin || '*',
+    credentials: true,
+  }),
+);
+
+function readSession(c: Parameters<typeof getCookie>[0]): string | null {
+  const raw = getCookie(c, SESSION_COOKIE);
+  if (!raw) return null;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
+  }
+}
+
+app.get('/api/health', (c) =>
+  c.json({
+    ok: true,
+    service: 'etis-evolved-api',
+    timestamp: new Date().toISOString(),
+  }),
+);
+
+app.get('/api/auth/me', async (c) => {
+  const session = readSession(c);
+  if (!session) {
+    return c.json({ ok: false, authenticated: false, error: 'Не авторизован' }, 401);
+  }
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.timetable', session);
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, authenticated: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+
+    const student = parseMenu(html);
+    return c.json({ ok: true, authenticated: true, data: { student } });
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Ошибка соединения с student.psu.ru' },
+      502,
+    );
+  }
+});
+
+app.post('/api/auth/login', async (c) => {
+  const body: { username?: string; password?: string } = await c.req
+    .json<{ username?: string; password?: string }>()
+    .catch(() => ({}));
+
+  if (!body.username?.trim() || !body.password?.trim()) {
+    return c.json({ ok: false, error: 'Введите email и пароль' }, 400);
+  }
+
+  try {
+    const result = await loginToEtis(body.username, body.password);
+    if (!result.ok || !result.cookieHeader) {
+      return c.json({ ok: false, error: result.error ?? 'Ошибка авторизации' }, 401);
+    }
+
+    setCookie(c, SESSION_COOKIE, encodeURIComponent(result.cookieHeader), {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: c.req.url.startsWith('https://'),
+      path: '/',
+      maxAge: 60 * 60 * 24 * 14,
+    });
+
+    const page = await fetchEtisPage('stu.timetable', result.cookieHeader);
+    const student = page.unauthorized ? null : parseMenu(page.html);
+
+    return c.json({ ok: true, data: { student } });
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Нет связи с сервером student.psu.ru' },
+      502,
+    );
+  }
+});
+
+app.post('/api/auth/logout', async (c) => {
+  const session = readSession(c);
+  if (session) await logoutFromEtis(session);
+  deleteCookie(c, SESSION_COOKIE, { path: '/' });
+  return c.json({ ok: true });
+});
+
+app.get('/api/timetable', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const week = c.req.query('week');
+  const cons = c.req.query('cons') ?? 'y';
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.timetable', session, {
+      p_week: week,
+      p_cons: cons,
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+
+    return c.json({
+      ok: true,
+      data: {
+        timetable: parseTimeTable(html),
+        student: parseMenu(html),
+      },
+    });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+/* ==================== ОЦЕНКИ (ВСЕ 4 РЕЖИМА: current, session, rating, diplom) ==================== */
+app.get('/api/marks', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const term = c.req.query('term');
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+      p_mode: 'current',
+      p_term: term,
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parseSessionMarks(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+app.get('/api/marks/history', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+      p_mode: 'session',
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parseSessionHistory(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+app.get('/api/marks/rating', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const term = c.req.query('term');
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+      p_mode: 'rating',
+      p_term: term,
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parseMarksTablePage(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+app.get('/api/marks/diploma', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+      p_mode: 'diplom',
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parseMarksTablePage(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+/* ==================== УЧЕБНЫЙ ПЛАН (все подвкладки) ==================== */
+app.get('/api/teach-plan', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const mode = c.req.query('mode') ?? 'short';
+  let path = 'stu.teach_plan';
+  let params: Record<string, string | undefined> | undefined = { p_mode: mode };
+
+  if (mode === 'fcl') {
+    path = 'stu.fcl_choice';
+    params = undefined;
+  } else if (mode === 'ebl') {
+    path = 'ebl_stu.ebl_choice';
+    params = undefined;
+  } else if (mode === 'choose_dis') {
+    path = 'stu.teach_plan';
+    params = { p_mode: 'choose_dis' };
+  }
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage(path, session, params);
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+
+    if (mode === 'short' || mode === 'advanced') {
+      return c.json({
+        ok: true,
+        data: {
+          mode,
+          semesters: parseTeachPlan(html),
+          generic: parseGenericEtisPage(html, 'Мой учебный план'),
+        },
+      });
+    }
+
+    return c.json({
+      ok: true,
+      data: {
+        mode,
+        semesters: [],
+        generic: parseGenericEtisPage(html, 'Мой учебный план'),
+      },
+    });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+/* ==================== ОБЪЯВЛЕНИЯ И СООБЩЕНИЯ ==================== */
+app.get('/api/announces', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  try {
+    let page = await fetchEtisPage('stu.announce', session);
+    if (page.unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    let items = parseAnnounces(page.html);
+    if (items.length === 0) {
+      page = await fetchEtisPage('stu_ann.announces', session);
+      if (!page.unauthorized) items = parseAnnounces(page.html);
+    }
+    return c.json({ ok: true, data: items });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+app.get('/api/messages', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.teacher_notes', session);
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parseMessages(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+app.get('/api/absences', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const { html, unauthorized } = await fetchEtisPage('stu.absence', session);
+  if (unauthorized) {
+    deleteCookie(c, SESSION_COOKIE, { path: '/' });
+    return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+  }
+  return c.json({ ok: true, data: parseAbsences(html) });
+});
+
+/* ==================== УНИВЕРСАЛЬНЫЙ ПРОКСИ ДЛЯ ВСЕХ ОСТАЛЬНЫХ ВКЛАДОК ЕТИС ==================== */
+app.get('/api/page/:pageId', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const pageId = c.req.param('pageId');
+  const customHref = c.req.query('href');
+  const mapping = PAGE_ID_TO_ETIS[pageId];
+
+  const targetPath = customHref || mapping?.path;
+  if (!targetPath) {
+    return c.json({ ok: false, error: `Неизвестный раздел: ${pageId}` }, 404);
+  }
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage(targetPath, session);
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({
+      ok: true,
+      data: parseGenericEtisPage(html, mapping?.title ?? 'Раздел ЕТИС'),
+    });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+/* ==================== ПРОКСИ СКАЧИВАНИЯ ФАЙЛОВ ИЗ ЕТИС ==================== */
+app.get('/api/file', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.text('Необходима авторизация', 401);
+
+  const target = c.req.query('url');
+  if (!target) return c.text('Не указан url файла', 400);
+
+  try {
+    const upstream = await fetchEtisBinary(target, session);
+    const headers = new Headers();
+    const contentType = upstream.headers.get('content-type');
+    const contentDisposition = upstream.headers.get('content-disposition');
+    if (contentType) headers.set('Content-Type', contentType);
+    if (contentDisposition) headers.set('Content-Disposition', contentDisposition);
+    return new Response(upstream.body, { status: upstream.status, headers });
+  } catch {
+    return c.text('Не удалось скачать файл из ЕТИС', 502);
+  }
+});

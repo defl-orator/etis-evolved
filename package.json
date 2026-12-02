@@ -1,0 +1,16 @@
+{
+  "name": "etis-pwa",
+  "private": true,
+  "version": "0.1.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace=@etis-pwa/api & npm run dev --workspace=@etis-pwa/web",
+    "dev:api": "npm run dev --workspace=@etis-pwa/api",
+    "dev:web": "npm run dev --workspace=@etis-pwa/web",
+    "build": "npm run build --workspace=@etis-pwa/core && npm run build --workspace=@etis-pwa/web",
+    "typecheck": "npm run typecheck --workspace=@etis-pwa/core && npm run typecheck --workspace=@etis-pwa/api && npm run typecheck --workspace=@etis-pwa/web"
+  }
+}
