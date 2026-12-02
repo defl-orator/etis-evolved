@@ -12,9 +12,24 @@ const PAIR_TIMES: Record<number, [string, string]> = {
   8: ['20:25', '21:55'],
 };
 
+const RU_MONTHS: Record<string, number> = {
+  января: 0,
+  февраля: 1,
+  марта: 2,
+  апреля: 3,
+  мая: 4,
+  июня: 5,
+  июля: 6,
+  августа: 7,
+  сентября: 8,
+  октября: 9,
+  ноября: 10,
+  декабря: 11,
+};
+
 const disciplineRegex = /(.*)\s\(([а-яА-ЯёЁ.,\s]+)\)\s*$/s;
 const audienceRegex = /ауд\.?\s*([^/\s(]+)(?:\/[^\s(]*)?\s*\(([^)]*?)корпус/i;
-const dateRegex = /(\d{2}\.\d{2})\.\d{4}/g;
+const dateRegex = /(\d{2})\.(\d{2})\.(\d{4})/g;
 
 function clean(text: string): string {
   return text.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
@@ -47,8 +62,47 @@ function formatAudience(raw: string): { audience: string; building: string } {
   return { audience: trimmed, building: '' };
 }
 
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function parseIsoDateFromLabel(dateLabel: string, refYear: number, refMonth?: number): string | undefined {
+  const mText = dateLabel.match(/(\d{1,2})\s+([а-яА-ЯёЁ]+)/i);
+  if (mText) {
+    const day = Number.parseInt(mText[1], 10);
+    const month = RU_MONTHS[mText[2].toLowerCase()];
+    if (month !== undefined) {
+      let year = refYear;
+      if (refMonth !== undefined) {
+        if (refMonth === 11 && month === 0) year += 1;
+        else if (refMonth === 0 && month === 11) year -= 1;
+      }
+      return `${year}-${pad2(month + 1)}-${pad2(day)}`;
+    }
+  }
+  const mNum = dateLabel.match(/(\d{2})\.(\d{2})(?:\.(\d{4}))?/);
+  if (mNum) {
+    const day = Number.parseInt(mNum[1], 10);
+    const month = Number.parseInt(mNum[2], 10);
+    const year = mNum[3] ? Number.parseInt(mNum[3], 10) : refYear;
+    return `${year}-${pad2(month)}-${pad2(day)}`;
+  }
+  return undefined;
+}
+
+function computeIsPast(isoDate: string | undefined, timeEnd: string): boolean {
+  if (!isoDate) return false;
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  if (isoDate < todayIso) return true;
+  if (isoDate > todayIso) return false;
+  const [eh, em] = timeEnd.split(':').map(Number);
+  if (!Number.isFinite(eh) || !Number.isFinite(em)) return false;
+  return now.getHours() * 60 + now.getMinutes() >= eh * 60 + em;
+}
+
 /**
- * Полноценный парсер /pls/stu_cus_et/stu.timetable (по архитектуре Damego/ETIS-mobile).
+ * Полноценный парсер /pls/stu_cus_et/stu.timetable (по архитектуре Damego/ETIS-mobile + Reborn).
  */
 export function parseTimeTable(html: string): ITimeTable {
   const $ = cheerio.load(html);
@@ -68,13 +122,18 @@ export function parseTimeTable(html: string): ITimeTable {
   });
 
   const datesRaw = clean($('.week-select').children().last().text());
-  const dateMatches = [...datesRaw.matchAll(dateRegex)].map((m) => m[1]);
+  const fullDates = [...datesRaw.matchAll(dateRegex)];
   const dateRange =
-    dateMatches.length >= 2
-      ? `${dateMatches[0]} - ${dateMatches[1]}`
+    fullDates.length >= 2
+      ? `${fullDates[0][1]}.${fullDates[0][2]} - ${fullDates[1][1]}.${fullDates[1][2]}`
       : `Неделя ${selected}`;
 
-  const todayRu = new Date().toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }).toLowerCase();
+  const refYear = fullDates[0] ? Number.parseInt(fullDates[0][3], 10) : new Date().getFullYear();
+  const refMonth = fullDates[0] ? Number.parseInt(fullDates[0][2], 10) - 1 : undefined;
+
+  const now = new Date();
+  const todayIso = `${now.getFullYear()}-${pad2(now.getMonth() + 1)}-${pad2(now.getDate())}`;
+  const todayRu = now.toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }).toLowerCase();
   const days: ITimeTableDay[] = [];
 
   $('.day').each((dayIdx, dayEl) => {
@@ -85,7 +144,10 @@ export function parseTimeTable(html: string): ITimeTable {
     const commaIdx = header.indexOf(',');
     const weekday = capitalize(commaIdx >= 0 ? header.slice(0, commaIdx).trim() : header);
     const dateLabel = commaIdx >= 0 ? header.slice(commaIdx + 1).trim() : '';
-    const isToday = Boolean(dateLabel) && dateLabel.toLowerCase().includes(todayRu);
+    const isoDate = parseIsoDateFromLabel(dateLabel, refYear, refMonth);
+    const isToday = isoDate
+      ? isoDate === todayIso
+      : Boolean(dateLabel) && dateLabel.toLowerCase().includes(todayRu);
 
     const pairs: IPair[] = [];
 
@@ -96,7 +158,9 @@ export function parseTimeTable(html: string): ITimeTable {
         if (!pairInfo.length) return;
 
         const pairTimeRaw = clean(tr.find('.pair_num .eval').text());
-        const position = trIdx + 1;
+        const numText = clean(tr.find('.pair_num').text());
+        const parsedPos = Number.parseInt(numText.match(/\d+/)?.[0] ?? '', 10);
+        const position = Number.isFinite(parsedPos) && parsedPos >= 1 && parsedPos <= 8 ? parsedPos : trIdx + 1;
         const [defStart, defEnd] = PAIR_TIMES[position] ?? ['00:00', '00:00'];
         const timeStart = pairTimeRaw || defStart;
         const timeEnd = defEnd;
@@ -110,11 +174,16 @@ export function parseTimeTable(html: string): ITimeTable {
           const subject = execArr ? clean(execArr[1]) : disRaw;
           const { type, label, shortType } = detectPairType(execArr?.[2] ?? '');
 
-          const teacherAnchor = lesson.find('.teacher a').first();
-          const teacher = clean(teacherAnchor.length ? teacherAnchor.text() : lesson.find('.teacher').text());
+          const teacherEl = lesson.find('.teacher');
+          const teacherAnchor = teacherEl.find('a').first();
+          const teacher = clean(teacherAnchor.length ? teacherAnchor.text() : teacherEl.text());
+
+          const evalAnchor = lesson.find('a[href*="estimate"], .eval a').first();
+          const evalLink = evalAnchor.attr('href') || undefined;
 
           const audEl = lesson.find('.aud');
           const platformLink = audEl.find('a').first();
+          const platformHref = platformLink.attr('href') || undefined;
           const audText = clean(audEl.text());
           const isDistance =
             audText.toLowerCase().includes('дистанционно') ||
@@ -138,13 +207,16 @@ export function parseTimeTable(html: string): ITimeTable {
             audience,
             building,
             isDistance,
+            isPast: computeIsPast(isoDate, timeEnd),
+            onlineLink: isDistance && platformHref ? platformHref : undefined,
+            evalLink,
             source: 'etis',
           });
         });
       });
     }
 
-    days.push({ weekday, dateLabel, isToday, pairs });
+    days.push({ weekday, dateLabel, isoDate, isToday, pairs });
   });
 
   return {

@@ -2,7 +2,18 @@ import type {
   GenericEtisPage,
   GenericPageBlock,
   IAbsenceItem,
+  ICertificatesPage,
+  IGuestAudience,
+  IGuestFaculty,
+  IGuestGroup,
+  IGuestTeacher,
   IMessage,
+  IMessagesPage,
+  IPeSlotsPage,
+  IPersonalRecord,
+  IPointUpdate,
+  IQuestionnaireForm,
+  IQuestionnaireLink,
   ISemesterHistory,
   ISessionMarks,
   ITeachPlanSemester,
@@ -134,6 +145,17 @@ export async function login(
   return json.data ?? { student: null };
 }
 
+export async function recoverPassword(email: string): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(
+    '/api/auth/recover',
+    {
+      method: 'POST',
+      body: JSON.stringify({ email }),
+    },
+    { notifyOnUnauthorized: false },
+  );
+}
+
 export async function logout(): Promise<void> {
   await fetch(`${API_BASE}/api/auth/logout`, {
     method: 'POST',
@@ -157,6 +179,10 @@ export function fetchLiveMarksHistory(): Promise<ISemesterHistory[]> {
   return apiFetch<ISemesterHistory[]>('/api/marks/history');
 }
 
+export function fetchLivePointUpdates(url: string): Promise<IPointUpdate[]> {
+  return apiFetch<IPointUpdate[]>(`/api/marks/updates?url=${encodeURIComponent(url)}`);
+}
+
 export function fetchLiveMarksRating(
   term?: number,
 ): Promise<{ blocks: GenericPageBlock[]; semestersCount: number; currentSession: number }> {
@@ -178,19 +204,193 @@ export function fetchLiveTeachPlan(
   return apiFetch(`/api/teach-plan?mode=${encodeURIComponent(mode)}`);
 }
 
-export function fetchLiveMessages(): Promise<IMessage[]> {
-  return apiFetch<IMessage[]>('/api/messages');
+export function fetchLiveMessagesPage(page?: number): Promise<IMessagesPage> {
+  const qs = page ? `?page=${page}` : '';
+  return apiFetch<IMessagesPage>(`/api/messages${qs}`);
+}
+
+export async function fetchLiveMessages(page?: number): Promise<IMessage[]> {
+  const res = await fetchLiveMessagesPage(page);
+  return res.items;
+}
+
+export function replyToTeacherMessage(
+  answerID: string,
+  content: string,
+): Promise<{ sent: boolean }> {
+  return apiFetch<{ sent: boolean }>('/api/messages/reply', {
+    method: 'POST',
+    body: JSON.stringify({ answerID, content }),
+  });
 }
 
 export function fetchLiveAnnounces(): Promise<IMessage[]> {
   return apiFetch<IMessage[]>('/api/announces');
 }
 
-export function fetchLiveAbsences(): Promise<IAbsenceItem[]> {
-  return apiFetch<IAbsenceItem[]>('/api/absences');
+export function fetchLiveAbsences(term?: number): Promise<IAbsenceItem[]> {
+  const qs = term ? `?term=${term}` : '';
+  return apiFetch<IAbsenceItem[]>(`/api/absences${qs}`);
+}
+
+export function fetchPersonalRecords(): Promise<IPersonalRecord[]> {
+  return apiFetch<IPersonalRecord[]>('/api/personal-records');
+}
+
+export function switchPersonalRecord(
+  id: string,
+): Promise<{ switched: boolean; student: StudentInfo | null }> {
+  return apiFetch<{ switched: boolean; student: StudentInfo | null }>(
+    '/api/personal-records/switch',
+    {
+      method: 'POST',
+      body: JSON.stringify({ id }),
+    },
+  );
+}
+
+export function changeAccountPassword(
+  oldPassword: string,
+  newPassword: string,
+): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>('/api/account/password', {
+    method: 'POST',
+    body: JSON.stringify({ oldPassword, newPassword }),
+  });
+}
+
+export function changeAccountEmail(email: string): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>('/api/account/email', {
+    method: 'POST',
+    body: JSON.stringify({ email }),
+  });
 }
 
 export function fetchGenericEtisPage(pageId: string, href?: string): Promise<GenericEtisPage> {
   const qs = href ? `?href=${encodeURIComponent(href)}` : '';
   return apiFetch<GenericEtisPage>(`/api/page/${encodeURIComponent(pageId)}${qs}`);
+}
+
+/* ==================== СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
+export function fetchCertificates(): Promise<ICertificatesPage> {
+  return apiFetch<ICertificatesPage>('/api/certificates');
+}
+
+export function orderCertificate(payload: {
+  certificateId: string;
+  quantity: string;
+  delivery?: string;
+  place?: string;
+  note?: string;
+}): Promise<ICertificatesPage> {
+  return apiFetch<ICertificatesPage>('/api/certificates/order', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+}
+
+export function getCertificateViewUrl(id: string): string {
+  return `${API_BASE}/api/certificates/view?id=${encodeURIComponent(id)}`;
+}
+
+export function fetchPeSlots(): Promise<IPeSlotsPage> {
+  return apiFetch<IPeSlotsPage>('/api/pe-slots');
+}
+
+export function savePeSlots(
+  action: string | undefined,
+  fields: Record<string, string>,
+): Promise<IPeSlotsPage> {
+  return apiFetch<IPeSlotsPage>('/api/pe-slots/save', {
+    method: 'POST',
+    body: JSON.stringify({ action, fields }),
+  });
+}
+
+export function fetchQuestionnaires(): Promise<IQuestionnaireLink[]> {
+  return apiFetch<IQuestionnaireLink[]>('/api/questionnaires');
+}
+
+export function fetchQuestionnaireForm(url: string): Promise<IQuestionnaireForm> {
+  return apiFetch<IQuestionnaireForm>(`/api/questionnaires/form?url=${encodeURIComponent(url)}`);
+}
+
+export function submitQuestionnaire(fields: Record<string, string>): Promise<{ submitted: boolean }> {
+  return apiFetch<{ submitted: boolean }>('/api/questionnaires/submit', {
+    method: 'POST',
+    body: JSON.stringify({ fields }),
+  });
+}
+
+/* ==================== ГОСТЕВОЙ ПОИСК РАСПИСАНИЯ (БЕЗ АВТОРИЗАЦИИ) ==================== */
+export function fetchGuestFaculties(): Promise<IGuestFaculty[]> {
+  return apiFetch<IGuestFaculty[]>('/api/guest/faculties', undefined, { notifyOnUnauthorized: false });
+}
+
+export function searchGuestGroups(query: string, facultyId?: string): Promise<IGuestGroup[]> {
+  const qs = new URLSearchParams();
+  if (query) qs.set('query', query);
+  if (facultyId) qs.set('facultyId', facultyId);
+  return apiFetch<IGuestGroup[]>(`/api/guest/groups?${qs.toString()}`, undefined, {
+    notifyOnUnauthorized: false,
+  });
+}
+
+export function searchGuestTeachers(query: string): Promise<IGuestTeacher[]> {
+  return apiFetch<IGuestTeacher[]>(
+    `/api/guest/teachers?query=${encodeURIComponent(query)}`,
+    undefined,
+    { notifyOnUnauthorized: false },
+  );
+}
+
+export function searchGuestAudiences(query: string, building?: string): Promise<IGuestAudience[]> {
+  const qs = new URLSearchParams();
+  if (query) qs.set('query', query);
+  if (building) qs.set('building', building);
+  return apiFetch<IGuestAudience[]>(`/api/guest/audiences?${qs.toString()}`, undefined, {
+    notifyOnUnauthorized: false,
+  });
+}
+
+export function fetchGuestGroupTimetable(params: {
+  groupId: string;
+  facultyId?: string;
+  course?: number;
+  period?: number;
+  year?: number;
+  week?: number;
+}): Promise<ITimeTable> {
+  const qs = new URLSearchParams();
+  qs.set('groupId', params.groupId);
+  if (params.facultyId) qs.set('facultyId', params.facultyId);
+  if (params.course) qs.set('course', String(params.course));
+  if (params.period) qs.set('period', String(params.period));
+  if (params.year) qs.set('year', String(params.year));
+  if (params.week) qs.set('week', String(params.week));
+  return apiFetch<ITimeTable>(`/api/guest/timetable/group?${qs.toString()}`, undefined, {
+    notifyOnUnauthorized: false,
+  });
+}
+
+export function fetchGuestTeacherTimetable(params: {
+  teacherId: string;
+  cathedraId?: string;
+  week?: number;
+}): Promise<ITimeTable> {
+  const qs = new URLSearchParams();
+  qs.set('teacherId', params.teacherId);
+  if (params.cathedraId) qs.set('cathedraId', params.cathedraId);
+  if (params.week) qs.set('week', String(params.week));
+  return apiFetch<ITimeTable>(`/api/guest/timetable/teacher?${qs.toString()}`, undefined, {
+    notifyOnUnauthorized: false,
+  });
+}
+
+export function fetchGuestAudienceTimetable(audienceId: number, week = 1): Promise<ITimeTable> {
+  return apiFetch<ITimeTable>(
+    `/api/guest/timetable/audience?audienceId=${encodeURIComponent(String(audienceId))}&week=${week}`,
+    undefined,
+    { notifyOnUnauthorized: false },
+  );
 }

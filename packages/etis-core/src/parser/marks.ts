@@ -3,6 +3,7 @@ import type {
   GenericPageBlock,
   ICheckpoint,
   IHistoryGrade,
+  IPointUpdate,
   ISemesterHistory,
   ISessionMarks,
   ISubjectMarks,
@@ -28,6 +29,8 @@ export function estimateGrade(points: number, isCredit: boolean): string {
 
 /**
  * Реальный парсер /pls/stu_cus_et/stu.signs?p_mode=current (оценки в семестре / КТ).
+ * Парсит все 9 колонок ЕТИС (как в Damego/ETIS-mobile/src/parser/sessionPoints.ts):
+ * Тема, Вид работы, Вид контроля, Оценка, Проходной, Текущий макс, Макс, Дата, Преподаватель + data-url истории баллов.
  */
 export function parseSessionMarks(html: string): ISessionMarks {
   const $ = cheerio.load(html);
@@ -66,13 +69,20 @@ export function parseSessionMarks(html: string): ISessionMarks {
       if (!theme || theme.toLowerCase().includes('итого')) return;
 
       const typeWork = clean(tds.eq(1).text());
+      const controlType = clean(tds.eq(2).text()) || undefined;
       const rawPoints = clean(tds.eq(3).text());
       const passScore = parseNumber(tds.eq(4).text());
       const currentScore = parseNumber(tds.eq(5).text());
       const maxScore = parseNumber(tds.eq(6).text()) || currentScore || 100;
+      const date = clean(tds.eq(7).text()) || undefined;
+      const teacher = clean(tds.eq(8).text()) || undefined;
+      const rawDataUrl = tds.eq(3).attr('data-url')?.trim();
+      const updatesUrl = rawDataUrl ? rawDataUrl.replace(/^\/+/, '') : undefined;
 
+      const isAbsent = rawPoints.toLowerCase() === 'н';
       const isUnknown = rawPoints === '' || rawPoints === '-';
-      const points = isUnknown || rawPoints.toLowerCase() === 'н' ? 0 : parseNumber(rawPoints);
+      const points = isUnknown || isAbsent ? 0 : parseNumber(rawPoints);
+      const isFailed = Boolean(tr.attr('style'));
 
       if (currentScore > 0) currentMaxSum += currentScore;
       else if (!isUnknown && maxScore > 0) currentMaxSum += maxScore;
@@ -80,11 +90,18 @@ export function parseSessionMarks(html: string): ISessionMarks {
       checkpoints.push({
         theme,
         type: typeWork || 'КТ',
+        controlType,
         points,
         passScore,
+        currentScore: currentScore > 0 ? currentScore : undefined,
         maxScore,
-        isPassed: !isUnknown && points >= passScore,
+        date,
+        teacher,
+        updatesUrl,
+        isPassed: !isUnknown && !isAbsent && points >= passScore,
         isUnknown,
+        isAbsent,
+        isFailed,
       });
     });
 
@@ -126,8 +143,39 @@ export function parseSessionMarks(html: string): ISessionMarks {
 }
 
 /**
+ * Парсер истории изменений балла КТ (data-url ячейки оценки, как в ETIS-mobile/pointUpdates.ts).
+ */
+export function parsePointUpdates(html: string): IPointUpdate[] {
+  const $ = cheerio.load(html);
+  const updates: IPointUpdate[] = [];
+
+  $('table tr').each((_, trEl) => {
+    const tr = $(trEl);
+    if (tr.find('th').length > 0) return;
+    const tds = tr.find('td');
+    if (tds.length < 2) return;
+
+    const date = clean(tds.eq(0).text());
+    const points = clean(tds.eq(1).text());
+    const teacher = clean(tds.eq(2).text()) || undefined;
+    const comment = clean(tds.eq(3).text()) || undefined;
+    if (!date && !points) return;
+
+    updates.push({ date, points, teacher, comment });
+  });
+
+  if (updates.length === 0) {
+    const raw = clean($('body').text());
+    if (raw) {
+      updates.push({ date: 'История', points: raw });
+    }
+  }
+
+  return updates;
+}
+
+/**
  * Реальный парсер /pls/stu_cus_et/stu.signs?p_mode=session (оценки за сессии).
- * Поддерживает как одну общую таблицу, так и несколько таблиц по семестрам.
  */
 export function parseSessionHistory(html: string): ISemesterHistory[] {
   const $ = cheerio.load(html);

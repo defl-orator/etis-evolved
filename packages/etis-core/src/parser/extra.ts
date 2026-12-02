@@ -7,6 +7,9 @@ import type {
   IAbsenceItem,
   IAttachment,
   IMessage,
+  IMessageReply,
+  IMessagesPage,
+  IPersonalRecord,
   ITeachPlanRow,
   ITeachPlanSection,
   ITeachPlanSemester,
@@ -42,7 +45,7 @@ function isDownloadHref(href: string): boolean {
 
 function extractParagraphs($: cheerio.CheerioAPI, el: cheerio.Cheerio<any>): string[] {
   const clone = el.clone();
-  clone.find('a, script, style').remove();
+  clone.find('a, script, style, form, input, button').remove();
   const html = clone.html() ?? '';
   const withBreaks = html
     .replace(/<br\s*\/?>/gi, '\n')
@@ -59,14 +62,12 @@ function extractParagraphs($: cheerio.CheerioAPI, el: cheerio.Cheerio<any>): str
 
 /**
  * Парсер объявлений (/pls/stu_cus_et/stu.announce и stu_ann.announces).
- * Разбирает автора, дату (в формате «1 декабря, 10:42»), тему, абзацы и прикреплённые файлы!
  */
 export function parseAnnounces(html: string): IMessage[] {
   const $ = cheerio.load(html);
   const announces: IMessage[] = [];
   const root = $('.span9').last().length ? $('.span9').last() : $('body');
 
-  // В ЕТИС объявления — это <ul> внутри .span9 (иногда .msg / .announce)
   const items = root.children('ul');
   const targets = items.length ? items : root.find('.msg, .announce');
 
@@ -85,11 +86,9 @@ export function parseAnnounces(html: string): IMessage[] {
     const rawAllText = box.text().replace(/\u00A0/g, ' ').trim();
     if (!rawAllText || rawAllText.length < 5) return;
 
-    // Дата вида 01.12.2026 10:42:08
     const dateMatch = rawAllText.match(/(\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2})(?::\d{2})?/);
     const formattedDate = dateMatch ? formatRuDate(dateMatch[1]) : '';
 
-    // Заголовок обычно в <b> или <strong> или первой строке после даты
     const boldEls = box.find('b, strong, h3, h4');
     let subject = '';
     let author = '';
@@ -101,7 +100,6 @@ export function parseAnnounces(html: string): IMessage[] {
       else if (!author && t.length < 48) author = t;
     });
 
-    // Подпись автора часто стоит в конце вида «Грабевник М. В.» или «Мельникова Е. И.»
     const paragraphs = extractParagraphs($, box).filter(
       (p) => !p.toLowerCase().startsWith('прикреплённые файлы') && !p.toLowerCase().startsWith('прикрепленные файлы'),
     );
@@ -139,13 +137,103 @@ export function parseAnnounces(html: string): IMessage[] {
 }
 
 /**
- * Парсер сообщений от преподавателей (/pls/stu_cus_et/stu.teacher_notes).
+ * Полноценный парсер сообщений преподавателей с поддержкой веток ответов (repl_t / repl_s),
+ * answerID (для отправки ответа в stu.send_reply) и пагинации (как в Damego/ETIS-mobile/src/parser/messages.ts).
  */
-export function parseMessages(html: string): IMessage[] {
+export function parseMessagesPage(html: string): IMessagesPage {
   const $ = cheerio.load(html);
-  const messages: IMessage[] = [];
-  const root = $('.span9').last().length ? $('.span9').last() : $('body');
+  const page = Number.parseInt(clean($('.week.current').first().text()), 10) || 1;
+  const lastPage = Number.parseInt(clean($('.week').last().text()), 10) || page;
 
+  const navMsgs = $('.nav.msg');
+  const items: IMessage[] = [];
+
+  if (navMsgs.length > 0) {
+    navMsgs.each((idx, el) => {
+      const box = $(el);
+      const attachments: IAttachment[] = [];
+      box.find('a').each((_, aEl) => {
+        const a = $(aEl);
+        const href = a.attr('href') ?? '';
+        const name = clean(a.text());
+        if (href && name && !href.startsWith('#') && !href.startsWith('javascript:')) {
+          attachments.push({ name, url: href });
+        }
+      });
+
+      const fonts = box.find('font');
+      const rawDate = clean(fonts.eq(0).text());
+      const date = rawDate ? formatRuDate(rawDate) : '';
+      const author = clean(box.find('b').first().text());
+
+      if ((box.hasClass('repl_t') || box.hasClass('repl_s')) && items.length > 0) {
+        const isTeacher = box.hasClass('repl_t');
+        const paragraphs = extractParagraphs($, box)
+          .map((p) => p.replace(author, '').replace(rawDate, '').trim())
+          .filter(Boolean);
+        const reply: IMessageReply = {
+          id: `reply-${idx}`,
+          sender: isTeacher ? 'teacher' : 'student',
+          author: isTeacher ? author || 'Преподаватель' : 'Вы',
+          date,
+          text: paragraphs.join('\n\n'),
+          attachments: attachments.length > 0 ? attachments : undefined,
+        };
+        const parent = items[items.length - 1];
+        parent.replies = [...(parent.replies ?? []), reply];
+        return;
+      }
+
+      const subject = clean(fonts.eq(1).text());
+      const themeFont = fonts.eq(2);
+      const theme = themeFont.length && !themeFont.parent().is('form') ? clean(themeFont.text()) : undefined;
+
+      let answerID: string | undefined;
+      let messageID: string | undefined;
+      box.find('input').each((_, inEl) => {
+        const inp = $(inEl);
+        const type = inp.attr('type');
+        if (type === 'hidden' && inp.attr('value')) {
+          answerID = inp.attr('value');
+        } else if (type === 'button' && inp.attr('id')) {
+          messageID = inp.attr('id')?.split('_')[1];
+        }
+      });
+
+      const paragraphs = extractParagraphs($, box)
+        .map((p) =>
+          p
+            .replace(author, '')
+            .replace(rawDate, '')
+            .replace(subject, '')
+            .replace(theme ?? '', '')
+            .trim(),
+        )
+        .filter(Boolean);
+
+      const text = paragraphs.join('\n\n');
+      items.push({
+        id: messageID ? `msg-${messageID}` : `msg-${idx}`,
+        author: author || 'Преподаватель',
+        role: 'Сообщение преподавателя',
+        date,
+        subject: subject || (author ? `Сообщение от ${author}` : 'Сообщение'),
+        theme,
+        paragraphs: paragraphs.length > 0 ? paragraphs : [text],
+        text,
+        attachments: attachments.length > 0 ? attachments : undefined,
+        unread: box.hasClass('unread') || box.hasClass('answ'),
+        answerID,
+        messageID,
+        replies: [],
+      });
+    });
+
+    return { items, page, lastPage };
+  }
+
+  // Fallback для альтернативной разметки
+  const root = $('.span9').last().length ? $('.span9').last() : $('body');
   const blocks = root.find('.msg, .message, ul');
   const targets = blocks.length ? blocks : root.find('table.common tr');
 
@@ -166,14 +254,14 @@ export function parseMessages(html: string): IMessage[] {
     const author = clean(row.find('b, .author').first().text());
     const rawDate = clean(row.find('font, .date').first().text());
     const date = rawDate ? formatRuDate(rawDate) : '';
-    const paragraphs = extractParagraphs($, row).map((p) =>
-      p.replace(author, '').replace(rawDate, '').trim(),
-    ).filter(Boolean);
+    const paragraphs = extractParagraphs($, row)
+      .map((p) => p.replace(author, '').replace(rawDate, '').trim())
+      .filter(Boolean);
 
     const text = paragraphs.join('\n\n');
     if (!text && !author) return;
 
-    messages.push({
+    items.push({
       id: `msg-${idx}`,
       author: author || 'Преподаватель',
       role: 'Сообщение преподавателя',
@@ -186,12 +274,58 @@ export function parseMessages(html: string): IMessage[] {
     });
   });
 
-  return messages;
+  return { items, page, lastPage };
+}
+
+export function parseMessages(html: string): IMessage[] {
+  return parseMessagesPage(html).items;
+}
+
+/**
+ * Парсер личных записей студента (/pls/stu_cus_et/stu.change_pr_page, из ETIS-mobile).
+ */
+export function parsePersonalRecords(html: string): IPersonalRecord[] {
+  const $ = cheerio.load(html);
+  const data: IPersonalRecord[] = [];
+  const table = $('table.common').first();
+
+  table.find('tr').each((index, trEl) => {
+    if (index === 0) return;
+    const tr = $(trEl);
+    const tds = tr.find('td');
+    if (tds.length < 5) return;
+
+    const year = clean(tds.eq(0).text());
+    const speciality = clean(tds.eq(1).text());
+    const faculty = clean(tds.eq(2).text());
+    const educationForm = clean(tds.eq(3).text());
+    const status = clean(tds.eq(4).text());
+    const noteCell = tds.eq(5);
+    const note = clean(noteCell.text()).toLowerCase();
+
+    const href = noteCell.find('a').first().attr('href') ?? '';
+    const idMatch = href.match(/p_pr_id=([^&]+)/i) ?? href.split('=');
+    const id = Array.isArray(idMatch) ? idMatch[1] : undefined;
+
+    if (!speciality && !faculty) return;
+
+    data.push({
+      id,
+      index: index - 1,
+      year,
+      speciality,
+      faculty,
+      educationForm,
+      status,
+      isCurrent: note.includes('выбрана') || !id,
+    });
+  });
+
+  return data;
 }
 
 /**
  * Реальный парсер учебного плана (/pls/stu_cus_et/stu.teach_plan?p_mode=short|advanced).
- * Точно повторяет структуру 5 колонок и группировку по семестрам и секциям (Image 6!).
  */
 export function parseTeachPlan(html: string): ITeachPlanSemester[] {
   const $ = cheerio.load(html);
@@ -236,7 +370,6 @@ export function parseTeachPlan(html: string): ITeachPlanSemester[] {
         const tds = tr.find('td');
         if (tds.length < 2) return;
 
-        // Пропускаем скобку «{» у дисциплин по выбору (как в ETIS-mobile/src/parser/teachPlan.ts)
         let offset = 0;
         while (offset < tds.length && clean(tds.eq(offset).text()) === '{') {
           offset += 1;
@@ -311,8 +444,7 @@ export function parseAbsences(html: string): IAbsenceItem[] {
 }
 
 /**
- * Универсальный парсер для ЛЮБОЙ страницы student.psu.ru (.span9):
- * вытаскивает подменю, заголовки, таблицы, карточки, ссылки и файлы.
+ * Универсальный парсер для ЛЮБОЙ страницы student.psu.ru (.span9).
  */
 export function parseGenericEtisPage(html: string, fallbackTitle: string): GenericEtisPage {
   const $ = cheerio.load(html);

@@ -83,6 +83,7 @@ interface SidebarProps {
   onOpenSettings: () => void;
   onOpenProfile: () => void;
   onOpenDiary: () => void;
+  onOpenGuestSearch: () => void;
   onOpenFeedback: () => void;
   onOpenLogin: () => void;
   onLogout: () => void;
@@ -121,6 +122,7 @@ export function Sidebar({
   onOpenSettings,
   onOpenProfile,
   onOpenDiary,
+  onOpenGuestSearch,
   onOpenFeedback,
   onOpenLogin,
   onLogout,
@@ -368,6 +370,12 @@ export function Sidebar({
         </span>
         <span>Дневник</span>
       </button>
+      <button className="sidebar-nav-item" onClick={onOpenGuestSearch}>
+        <span className="sidebar-nav-icon">
+          <MagnifyingGlass size={22} weight="regular" />
+        </span>
+        <span>Поиск расписания</span>
+      </button>
 
       <div className="sidebar-footer">
         <div className="sidebar-footer-title">ЕТИС EVOLVED</div>
@@ -501,6 +509,17 @@ export function Sidebar({
         >
           <BookOpenText size={22} />
           <span>Дневник</span>
+          <CaretRight size={16} color="var(--color-text-muted)" />
+        </button>
+        <button
+          className="mobile-sheet-row"
+          onClick={() => {
+            onToggleMobileDrawer(false);
+            onOpenGuestSearch();
+          }}
+        >
+          <MagnifyingGlass size={22} />
+          <span>Поиск расписания (гость)</span>
           <CaretRight size={16} color="var(--color-text-muted)" />
         </button>
       </div>

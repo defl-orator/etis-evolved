@@ -118,6 +118,51 @@ export async function fetchEtisBinary(
   });
 }
 
+export async function postEtisForm(
+  pathOrHref: string,
+  cookieHeader: string | null,
+  fields: Record<string, string>,
+): Promise<{ html: string; unauthorized: boolean; status: number; updatedCookie?: string }> {
+  const url = resolveEtisUrl(pathOrHref);
+  const body = encodeWindows1251Form(fields);
+
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/x-www-form-urlencoded',
+    'User-Agent': USER_AGENT,
+    Origin: 'https://student.psu.ru',
+    Referer: `${ETIS_BASE_URL}/stu.timetable`,
+  };
+  if (cookieHeader) {
+    headers.Cookie = cookieHeader;
+  }
+
+  const res = await fetch(url.toString(), {
+    method: 'POST',
+    headers,
+    body,
+    redirect: 'manual',
+  });
+
+  const location = res.headers.get('location') ?? '';
+  if (res.status >= 300 && res.status < 400 && location.includes('stu.login')) {
+    return { html: '', unauthorized: true, status: res.status };
+  }
+
+  const html = decodeWindows1251(await res.arrayBuffer());
+  const unauthorized =
+    Boolean(cookieHeader) &&
+    ((html.includes('name="p_username"') && html.includes('name="p_password"')) ||
+      html.includes('action="stu.login"'));
+
+  const fresh = extractCookies(res.headers);
+  return {
+    html,
+    unauthorized,
+    status: res.status,
+    updatedCookie: fresh && cookieHeader ? mergeCookieHeaders(cookieHeader, fresh) : undefined,
+  };
+}
+
 function mergeCookieHeaders(existing: string, incoming: string): string {
   if (!incoming) return existing;
   const map = new Map<string, string>();
@@ -178,4 +223,26 @@ export async function logoutFromEtis(cookieHeader: string): Promise<void> {
     },
     redirect: 'manual',
   }).catch(() => {});
+}
+
+export async function fetchPublicEtisPage(
+  pathOrHref: string,
+  params?: Record<string, string | number | undefined>,
+): Promise<string> {
+  const url = pathOrHref.startsWith('http')
+    ? new URL(pathOrHref)
+    : new URL(`https://etis.psu.ru/pls/stu_cus_et/${pathOrHref.replace(/^\/+/, '')}`);
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      if (v !== undefined) url.searchParams.set(k, String(v));
+    }
+  }
+  const res = await fetch(url.toString(), {
+    method: 'GET',
+    headers: {
+      'User-Agent': USER_AGENT,
+      Accept: 'text/html,application/xhtml+xml',
+    },
+  });
+  return decodeWindows1251(await res.arrayBuffer());
 }

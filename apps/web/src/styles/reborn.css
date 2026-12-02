@@ -2415,3 +2415,309 @@ textarea {
     justify-content: space-between;
   }
 }
+
+
+/* ==================== НОВЫЕ ФИЧИ REBORN + ETIS-MOBILE ==================== */
+.login-demo-chip {
+  margin-top: 14px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-border);
+  background: var(--color-highlight);
+  color: var(--color-accent-primary);
+  font-weight: 700;
+  font-size: 0.84rem;
+  padding: 7px 14px;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: transform var(--transition), background var(--transition);
+}
+.login-demo-chip:hover {
+  background: var(--color-highlight-hover);
+  transform: translateY(-1px);
+}
+
+.login-success-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--color-green-soft);
+  color: var(--color-green);
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+
+.offline-banner,
+.demo-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.offline-banner {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+  justify-content: flex-start;
+}
+
+.demo-banner {
+  background: var(--color-red-soft);
+  color: var(--color-red);
+}
+
+.demo-exit-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: var(--color-red);
+  color: #ffffff;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.day-mini-count {
+  margin-left: 4px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+/* Важная пара, живой светофор и таймер */
+.pair-tag-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pair-important-btn {
+  position: absolute;
+  inset: 0;
+  border: none;
+  border-radius: 8px;
+  background: var(--color-red);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity var(--transition);
+}
+
+.pair-row:hover .pair-important-btn,
+.pair-important-btn.active {
+  opacity: 1;
+}
+
+.pair-row.is-important {
+  background: var(--color-red-soft);
+  border-radius: 14px;
+}
+
+.pair-row.is-important .pair-subject {
+  color: var(--color-red);
+}
+
+.pair-row.is-live {
+  background: var(--color-accent-active);
+  border-radius: 14px;
+}
+
+.pair-subject-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.live-pair-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--color-red-soft);
+  color: var(--color-red);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.live-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--color-accent-active);
+  color: var(--color-accent-primary);
+  font-size: 0.74rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.lunch-pill {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.pair-online-pill,
+.pair-eval-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.pair-online-pill {
+  background: var(--color-blue-soft);
+  color: var(--color-blue);
+}
+
+.pair-eval-pill {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.window-row.is-past {
+  opacity: 0.45;
+}
+
+/* Прогноз оценок и кликабельные капсулы истории КТ */
+.subject-forecast-sub {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+  font-weight: 600;
+}
+
+.cp-score-pill.clickable {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition: transform var(--transition);
+}
+.cp-score-pill.clickable:hover {
+  transform: scale(1.05);
+}
+
+/* Ветки ответов и форма ответа на сообщения преподавателей */
+.message-replies-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.message-reply-bubble {
+  padding: 10px 13px;
+  border-radius: 14px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  background: var(--color-highlight);
+}
+
+.message-reply-bubble.student {
+  background: var(--color-accent-active);
+  border-left: 3px solid var(--color-accent-primary);
+}
+
+.message-reply-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.78rem;
+  margin-bottom: 4px;
+}
+
+.message-reply-form {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-divider);
+}
+
+/* Всплывающие псевдо-пуши (Reborn style) */
+.reborn-toast-stack {
+  position: fixed;
+  top: 18px;
+  right: 20px;
+  z-index: 400;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 340px;
+  pointer-events: none;
+}
+
+.reborn-toast {
+  padding: 11px 15px;
+  border-radius: 16px;
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  box-shadow: var(--shadow-dialog);
+  border: 1px solid var(--color-divider);
+  border-left: 4px solid var(--color-accent-primary);
+  animation: toastSlideIn 0.22s ease;
+}
+
+.reborn-toast.success {
+  border-left-color: var(--color-green);
+}
+
+.reborn-toast.warning {
+  border-left-color: var(--color-warning);
+}
+
+.reborn-toast.error {
+  border-left-color: var(--color-red);
+}
+
+.reborn-toast-title {
+  font-weight: 700;
+  font-size: 0.88rem;
+}
+
+.reborn-toast-sub {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (max-width: 900px) {
+  .reborn-toast-stack {
+    top: max(12px, env(safe-area-inset-top));
+    left: 12px;
+    right: 12px;
+    max-width: none;
+  }
+}

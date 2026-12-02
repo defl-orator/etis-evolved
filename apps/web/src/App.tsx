@@ -1,12 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { DiaryNote, IPair, ITimeTable, StudentInfo } from '@etis-pwa/core';
+import { WifiSlash } from '@phosphor-icons/react';
+import type {
+  DiaryNote,
+  IMessage,
+  IMessagesPage,
+  IPair,
+  ISemesterHistory,
+  ISessionMarks,
+  ITimeTable,
+  StudentInfo,
+} from '@etis-pwa/core';
 import {
   checkAuth,
   fetchLiveAnnounces,
   fetchLiveMarks,
   fetchLiveMarksHistory,
-  fetchLiveMessages,
+  fetchLiveMessagesPage,
   fetchLiveTimeTable,
   getLastApiActivityAt,
   keepAliveSession,
@@ -16,6 +26,7 @@ import {
 } from './api/client';
 import { applyVisualSettings } from './features/theme';
 import {
+  generateRecoveryKey,
   loadLocalData,
   saveLocalData,
   type ConsultationItem,
@@ -25,7 +36,23 @@ import {
   type RebornSettings,
 } from './features/store';
 import type { ImportedCalendarEvent } from './features/ics';
+import {
+  clearAllOfflineCache,
+  readOfflineCache,
+  writeOfflineCache,
+} from './features/offlineCache';
+import {
+  buildDemoTimetable,
+  DEMO_ANNOUNCES,
+  DEMO_HISTORY,
+  DEMO_MARKS,
+  DEMO_MESSAGES_PAGE,
+  DEMO_STUDENT,
+} from './features/demoData';
+import { emitPush, subscribePush, type PushToast } from './features/push';
+import { getLastCloudSyncTs, pullCloudSync, pushCloudSync } from './features/cloudSync';
 import { LoginPage } from './components/LoginPage';
+import { GuestTimetableModal } from './components/GuestTimetableModal';
 import { Sidebar, type PageId } from './components/Sidebar';
 import { TimetableView, type TimetableModalType } from './components/TimetableView';
 import { MarksView } from './components/MarksView';
@@ -38,6 +65,7 @@ import {
   SettingsModal,
 } from './components/Modals';
 import {
+  BellScheduleModal,
   CalendarSyncModal,
   ConsultationsModal,
   DetailedScheduleModal,
@@ -47,27 +75,6 @@ import {
 } from './components/TimetableModals';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
 import { ReauthModal } from './components/ReauthModal';
-
-const WEEK_CACHE_KEY = 'etis_evolved_week_cache_v1';
-
-function readCachedWeeks(): Record<string, { timetable: ITimeTable; student: StudentInfo }> {
-  try {
-    const raw = localStorage.getItem(WEEK_CACHE_KEY);
-    return raw ? (JSON.parse(raw) as Record<string, { timetable: ITimeTable; student: StudentInfo }>) : {};
-  } catch {
-    return {};
-  }
-}
-
-function writeCachedWeek(week: number, data: { timetable: ITimeTable; student: StudentInfo }): void {
-  try {
-    const all = readCachedWeeks();
-    all[String(week)] = data;
-    localStorage.setItem(WEEK_CACHE_KEY, JSON.stringify(all));
-  } catch {
-    // ignore storage quota
-  }
-}
 
 const DEFAULT_STUDENT: StudentInfo = {
   name: 'Студент ПГНИУ',
@@ -80,10 +87,32 @@ const DEFAULT_STUDENT: StudentInfo = {
   email: '',
 };
 
+const SEARCHABLE_SECTIONS: { id: PageId; title: string; subtitle: string }[] = [
+  { id: 'timetable', title: 'Моё расписание', subtitle: 'Занятия, окна, экспорт PNG и .ics' },
+  { id: 'marks', title: 'Мои оценки', subtitle: 'КТ в семестре, сессии, рейтинг, диплом' },
+  { id: 'teach-plan', title: 'Мой учебный план', subtitle: 'Дисциплины, часы, элективы' },
+  { id: 'announces', title: 'Объявления', subtitle: 'Новости деканата и ПГНИУ' },
+  { id: 'messages', title: 'Сообщения от преподавателей', subtitle: 'Диалоги и ответы' },
+  { id: 'teachers', title: 'Преподаватели', subtitle: 'Список преподавателей' },
+  { id: 'attendance', title: 'Пропущенные занятия', subtitle: 'Статистика пропусков' },
+  { id: 'visits-journal', title: 'Журнал посещений', subtitle: 'Учёт посещаемости' },
+  { id: 'pe-slots', title: 'Запись на физкультуру', subtitle: 'Слоты по физкультуре' },
+  { id: 'certificates', title: 'Заказ справок', subtitle: 'Справки об обучении и доходах' },
+  { id: 'orders', title: 'Приказы', subtitle: 'Приказы по студенту' },
+  { id: 'contracts', title: 'Договоры', subtitle: 'Оплата и договоры' },
+  { id: 'library', title: 'Библиотека', subtitle: 'Электронный каталог ПГНИУ' },
+  { id: 'portfolio', title: 'Портфолио', subtitle: 'Достижения и документы' },
+  { id: 'personal-records', title: 'Смена личной записи', subtitle: 'Переключение профиля обучения' },
+  { id: 'change-password', title: 'Смена пароля', subtitle: 'Безопасность аккаунта ЕТИС' },
+  { id: 'change-email', title: 'Указать email', subtitle: 'Привязка электронной почты' },
+];
+
 export function App() {
   const queryClient = useQueryClient();
 
   const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>('checking');
+  const [demoMode, setDemoMode] = useState(false);
+  const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [reauthOpen, setReauthOpen] = useState(false);
@@ -93,7 +122,9 @@ export function App() {
   const [activePage, setActivePage] = useState<PageId>('timetable');
   const [selectedWeek, setSelectedWeek] = useState<number | undefined>(undefined);
   const [selectedTerm, setSelectedTerm] = useState<number | undefined>(undefined);
+  const [messagesPageNum, setMessagesPageNum] = useState(1);
   const [localData, setLocalData] = useState<RebornLocalData>(loadLocalData);
+  const [toasts, setToasts] = useState<PushToast[]>([]);
 
   // Modals & mobile drawer
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
@@ -102,8 +133,40 @@ export function App() {
   const [diaryOpen, setDiaryOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const [guestSearchOpen, setGuestSearchOpen] = useState(false);
   const [timetableModal, setTimetableModal] = useState<TimetableModalType | null>(null);
-  const [activePair, setActivePair] = useState<IPair | null>(null);
+  const [shareScope, setShareScope] = useState<string | undefined>(undefined);
+  const [activePair, setActivePair] = useState<{ pair: IPair; dayIso?: string } | null>(null);
+
+  const prevMarksSignatureRef = useRef<string | null>(null);
+  const skipNextAutoPushRef = useRef(true);
+  const initialCloudPulledRef = useRef(false);
+
+  // Онлайн/оффлайн индикатор
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => {
+      setIsOffline(true);
+      emitPush('Нет сети', 'Показываем сохранённые данные из оффлайн-кэша', 'warning');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  // Подписка на псевдо-пуши (учитывает settings.notificationsEnabled!)
+  useEffect(() => {
+    return subscribePush((toast) => {
+      if (!localData.settings.notificationsEnabled) return;
+      setToasts((prev) => [...prev.slice(-2), toast]);
+      window.setTimeout(() => {
+        setToasts((prev) => prev.filter((t) => t.id !== toast.id));
+      }, 3800);
+    });
+  }, [localData.settings.notificationsEnabled]);
 
   useEffect(() => {
     let active = true;
@@ -119,7 +182,14 @@ export function App() {
       })
       .catch(() => {
         if (!active) return;
-        setAuthStatus('unauthenticated');
+        // Если нет интернета, но есть кэшированное расписание — даём войти в оффлайн-просмотр
+        const cachedStudent = readOfflineCache<StudentInfo>('student')?.data;
+        if (!navigator.onLine && cachedStudent) {
+          setStudent(cachedStudent);
+          setAuthStatus('authenticated');
+        } else {
+          setAuthStatus('unauthenticated');
+        }
       });
     return () => {
       active = false;
@@ -156,6 +226,44 @@ export function App() {
     media.addEventListener('change', onSystemThemeChange);
     return () => media.removeEventListener('change', onSystemThemeChange);
   }, [localData]);
+
+  // Авто-подгрузка более свежих зашифрованных данных из Cloudflare KV при старте
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || demoMode || !localData.syncEnabled || initialCloudPulledRef.current) {
+      return;
+    }
+    initialCloudPulledRef.current = true;
+    const lastLocalTs = getLastCloudSyncTs();
+    pullCloudSync(localData.recoveryKey)
+      .then((res) => {
+        if (res.exists && res.payload && (res.updatedAt ?? 0) > lastLocalTs) {
+          skipNextAutoPushRef.current = true;
+          setLocalData((prev) => ({
+            ...prev,
+            ...res.payload!,
+            usedEncryption: true,
+          }));
+        }
+      })
+      .catch(() => {
+        // silent offline fallback
+      });
+  }, [authStatus, demoMode, localData.syncEnabled, localData.recoveryKey]);
+
+  // Фоновая тихая E2EE-выгрузка в Cloudflare KV с дебаунсом 3.5 сек при изменении данных
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || demoMode || !localData.syncEnabled || !navigator.onLine) {
+      return;
+    }
+    if (skipNextAutoPushRef.current) {
+      skipNextAutoPushRef.current = false;
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      void pushCloudSync(localData).catch(() => {});
+    }, 3500);
+    return () => window.clearTimeout(timer);
+  }, [authStatus, demoMode, localData]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -196,6 +304,7 @@ export function App() {
         setProfileOpen(false);
         setDiaryOpen(false);
         setNotificationsOpen(false);
+        setGuestSearchOpen(false);
         setTimetableModal(null);
         setMobileDrawerOpen(false);
         setActivePair(null);
@@ -207,17 +316,21 @@ export function App() {
 
   const isAuth = authStatus === 'authenticated';
 
-  // Кэшированное расписание: показывает прошлую неделю, пока грузится новая, и кэширует открытые недели в localStorage!
+  // Кэшированное расписание (реальное + оффлайн-кэш + демо-режим)
   const timetableQuery = useQuery({
-    queryKey: ['live-timetable', selectedWeek],
+    queryKey: ['live-timetable', demoMode ? 'demo' : 'live', selectedWeek],
     queryFn: async () => {
+      if (demoMode) return buildDemoTimetable(selectedWeek ?? 12);
       const res = await fetchLiveTimeTable(selectedWeek);
-      writeCachedWeek(res.timetable.week, res);
+      writeOfflineCache(`week:${res.timetable.week}`, res);
+      writeOfflineCache('week:latest', res);
+      writeOfflineCache('student', res.student);
       return res;
     },
     initialData: () => {
-      if (selectedWeek === undefined) return undefined;
-      return readCachedWeeks()[String(selectedWeek)];
+      if (demoMode) return buildDemoTimetable(selectedWeek ?? 12);
+      const key = selectedWeek !== undefined ? `week:${selectedWeek}` : 'week:latest';
+      return readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>(key)?.data;
     },
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 15,
@@ -225,29 +338,75 @@ export function App() {
   });
 
   const marksQuery = useQuery({
-    queryKey: ['live-marks', selectedTerm],
-    queryFn: () => fetchLiveMarks(selectedTerm),
+    queryKey: ['live-marks', demoMode ? 'demo' : 'live', selectedTerm],
+    queryFn: async () => {
+      if (demoMode) return DEMO_MARKS;
+      const res = await fetchLiveMarks(selectedTerm);
+      writeOfflineCache(`marks:${selectedTerm ?? 'cur'}`, res);
+      return res;
+    },
+    initialData: () =>
+      demoMode
+        ? DEMO_MARKS
+        : readOfflineCache<ISessionMarks>(`marks:${selectedTerm ?? 'cur'}`)?.data,
     placeholderData: keepPreviousData,
     enabled: isAuth && (activePage === 'marks' || searchOpen),
   });
 
   const historyQuery = useQuery({
-    queryKey: ['live-history'],
-    queryFn: fetchLiveMarksHistory,
+    queryKey: ['live-history', demoMode ? 'demo' : 'live'],
+    queryFn: async () => {
+      if (demoMode) return DEMO_HISTORY;
+      const res = await fetchLiveMarksHistory();
+      writeOfflineCache('marks-history', res);
+      return res;
+    },
+    initialData: () =>
+      demoMode ? DEMO_HISTORY : readOfflineCache<ISemesterHistory[]>('marks-history')?.data,
     enabled: isAuth && (activePage === 'marks' || profileOpen || searchOpen),
   });
 
   const messagesQuery = useQuery({
-    queryKey: ['live-messages'],
-    queryFn: fetchLiveMessages,
+    queryKey: ['live-messages', demoMode ? 'demo' : 'live', messagesPageNum],
+    queryFn: async () => {
+      if (demoMode) return DEMO_MESSAGES_PAGE;
+      const res = await fetchLiveMessagesPage(messagesPageNum);
+      writeOfflineCache(`messages:${messagesPageNum}`, res);
+      return res;
+    },
+    initialData: () =>
+      demoMode
+        ? DEMO_MESSAGES_PAGE
+        : readOfflineCache<IMessagesPage>(`messages:${messagesPageNum}`)?.data,
     enabled: isAuth && activePage === 'messages',
   });
 
   const announcesQuery = useQuery({
-    queryKey: ['live-announces'],
-    queryFn: fetchLiveAnnounces,
+    queryKey: ['live-announces', demoMode ? 'demo' : 'live'],
+    queryFn: async () => {
+      if (demoMode) return DEMO_ANNOUNCES;
+      const res = await fetchLiveAnnounces();
+      writeOfflineCache('announces', res);
+      return res;
+    },
+    initialData: () =>
+      demoMode ? DEMO_ANNOUNCES : readOfflineCache<IMessage[]>('announces')?.data,
     enabled: isAuth && activePage === 'announces',
   });
+
+  // Детектор обновления баллов КТ → псевдо-пуш (как в ETIS-mobile/Reborn)
+  useEffect(() => {
+    if (!marksQuery.data || demoMode) return;
+    const sig = marksQuery.data.subjects
+      .map((s) => `${s.name}:${s.totalPoints}`)
+      .join('|');
+    if (prevMarksSignatureRef.current && prevMarksSignatureRef.current !== sig) {
+      if (localData.settings.notifyMarks) {
+        emitPush('Обновились баллы в семестре', 'Проверьте вкладку «Мои оценки»', 'info');
+      }
+    }
+    prevMarksSignatureRef.current = sig;
+  }, [marksQuery.data, demoMode, localData.settings.notifyMarks]);
 
   useEffect(() => {
     if (timetableQuery.data?.student) {
@@ -258,22 +417,22 @@ export function App() {
     }
   }, [timetableQuery.data, selectedWeek]);
 
-  // Глобальный перехват 401: вместо выкидывания на LoginPage и сброса данных открываем окно продления сессии поверх текущей вкладки
+  // Глобальный перехват 401: бесшовное окно продления сессии поверх вкладки
   useEffect(() => {
-    if (authStatus !== 'authenticated') return;
+    if (authStatus !== 'authenticated' || demoMode) return;
     return onUnauthorized((reason) => {
       setSessionExpired(true);
       setReauthReason(reason);
       setReauthOpen(true);
     });
-  }, [authStatus]);
+  }, [authStatus, demoMode]);
 
-  // Умное фоновое продление сессии ЕТИС (keep-alive раз в 10 минут и при возвращении на вкладку)
+  // Умное фоновое продление сессии ЕТИС (keep-alive раз в 10 минут)
   useEffect(() => {
-    if (authStatus !== 'authenticated' || sessionExpired) return;
+    if (authStatus !== 'authenticated' || sessionExpired || demoMode) return;
 
     const pingIfIdle = async (idleMs: number) => {
-      if (document.visibilityState !== 'visible') return;
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
       if (Date.now() - getLastApiActivityAt() < idleMs) return;
       const alive = await keepAliveSession();
       if (!alive) {
@@ -299,7 +458,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onReturn);
       window.removeEventListener('focus', onReturn);
     };
-  }, [authStatus, sessionExpired]);
+  }, [authStatus, sessionExpired, demoMode]);
 
   const updateSettings = (patch: Partial<RebornSettings>) => {
     setLocalData((prev) => ({
@@ -308,8 +467,19 @@ export function App() {
     }));
   };
 
+  const handleEnterDemo = () => {
+    setDemoMode(true);
+    setStudent(DEMO_STUDENT);
+    setSelectedWeek(12);
+    setSelectedTerm(3);
+    setActivePage('timetable');
+    setAuthStatus('authenticated');
+    emitPush('Демо-режим активирован', 'Показаны демонстрационные данные ПГНИУ', 'info');
+  };
+
   const handleLogin = async (username: string, password: string) => {
     const res = await login(username, password);
+    setDemoMode(false);
     if (res.student) setStudent(res.student);
     setSessionNotice(null);
     setSessionExpired(false);
@@ -317,7 +487,7 @@ export function App() {
     setReauthReason(null);
     setSelectedWeek(undefined);
     setSelectedTerm(undefined);
-    localStorage.removeItem(WEEK_CACHE_KEY);
+    clearAllOfflineCache();
     queryClient.clear();
     setAuthStatus('authenticated');
   };
@@ -328,13 +498,14 @@ export function App() {
     setSessionExpired(false);
     setReauthOpen(false);
     setReauthReason(null);
-    // Перезапрашиваем активные вкладки прямо на месте, ничего не сбрасывая и не перезагружая!
     await queryClient.refetchQueries({ type: 'active' });
+    emitPush('Сессия продлена', 'Данные обновлены без перезагрузки', 'success');
   };
 
   const handleLogout = async () => {
-    await logout();
-    localStorage.removeItem(WEEK_CACHE_KEY);
+    if (!demoMode) await logout();
+    setDemoMode(false);
+    clearAllOfflineCache();
     queryClient.clear();
     setStudent(DEFAULT_STUDENT);
     setSelectedWeek(undefined);
@@ -360,16 +531,25 @@ export function App() {
     }));
   };
 
+  const updateNote = (id: string, patch: Partial<Omit<DiaryNote, 'id' | 'createdAt'>>) => {
+    setLocalData((prev) => ({
+      ...prev,
+      notes: prev.notes.map((n) => (n.id === id ? { ...n, ...patch } : n)),
+    }));
+  };
+
   const upsertPairNote = (
     pair: IPair,
+    dayIso: string | undefined,
     text: string,
     dueDate: string,
     details?: string,
     carryOver?: boolean,
   ) => {
+    const dayIdx = dayIso ? (new Date(`${dayIso}T12:00:00`).getDay() + 6) % 7 : undefined;
     setLocalData((prev) => {
       const existing = prev.notes.find(
-        (n) => !n.done && (n.pairId === pair.id || n.subject === pair.subject),
+        (n) => !n.done && (n.pairId === pair.id || (n.carryOver && n.subject === pair.subject)),
       );
       if (existing) {
         return {
@@ -390,6 +570,9 @@ export function App() {
             details,
             carryOver,
             dueDate,
+            week: selectedWeek ?? timetableQuery.data?.timetable.week,
+            dayIdx,
+            isoDate: dayIso,
             done: false,
             createdAt: new Date().toISOString(),
           },
@@ -411,6 +594,23 @@ export function App() {
       ...prev,
       notes: prev.notes.filter((n) => n.id !== id),
     }));
+  };
+
+  const toggleImportantPair = (pairId: string) => {
+    setLocalData((prev) => {
+      const exists = prev.importantPairIds.includes(pairId);
+      emitPush(
+        exists ? 'Отметка «Важное» снята' : 'Пара отмечена важной',
+        undefined,
+        'info',
+      );
+      return {
+        ...prev,
+        importantPairIds: exists
+          ? prev.importantPairIds.filter((id) => id !== pairId)
+          : [...prev.importantPairIds, pairId],
+      };
+    });
   };
 
   const savePairOverride = (pairId: string, override: PairOverride) => {
@@ -442,6 +642,16 @@ export function App() {
     }));
   };
 
+  const addConsultationsMany = (items: Omit<ConsultationItem, 'id'>[]) => {
+    setLocalData((prev) => ({
+      ...prev,
+      consultations: [
+        ...items.map((item) => ({ ...item, id: crypto.randomUUID() })),
+        ...prev.consultations,
+      ],
+    }));
+  };
+
   const deleteConsultation = (id: string) => {
     setLocalData((prev) => ({
       ...prev,
@@ -462,8 +672,46 @@ export function App() {
 
   const timetable = timetableQuery.data?.timetable;
 
+  const overallGpa = useMemo(() => {
+    const nums = (historyQuery.data ?? []).flatMap((s) =>
+      s.grades.map((g) => g.numericValue).filter((v): v is number => typeof v === 'number'),
+    );
+    if (nums.length === 0) return 0;
+    return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100;
+  }, [historyQuery.data]);
+
   const searchItems = useMemo(() => {
     const list: { kind: string; title: string; subtitle: string; onSelect: () => void }[] = [];
+
+    for (const sec of SEARCHABLE_SECTIONS) {
+      list.push({
+        kind: 'Раздел',
+        title: sec.title,
+        subtitle: sec.subtitle,
+        onSelect: () => setActivePage(sec.id),
+      });
+    }
+
+    list.push(
+      {
+        kind: 'Инструмент',
+        title: 'Гостевой поиск расписания (группы / преподаватели / аудитории)',
+        subtitle: 'Просмотр расписания любого потока без авторизации',
+        onSelect: () => setGuestSearchOpen(true),
+      },
+      {
+        kind: 'Инструмент',
+        title: 'Расписание звонков ПГНИУ',
+        subtitle: 'Университет, Лицей, Лыжная база',
+        onSelect: () => setTimetableModal('bells'),
+      },
+      {
+        kind: 'Инструмент',
+        title: 'Консультации кафедр',
+        subtitle: 'Импорт DOCX и личный список',
+        onSelect: () => setTimetableModal('consultations'),
+      },
+    );
 
     for (const day of timetable?.days ?? []) {
       for (const pair of day.pairs) {
@@ -514,19 +762,32 @@ export function App() {
   }
 
   if (authStatus === 'unauthenticated') {
-    return <LoginPage onLogin={handleLogin} sessionNotice={sessionNotice} />;
+    return (
+      <>
+        <LoginPage
+          onLogin={handleLogin}
+          onEnterDemo={handleEnterDemo}
+          onOpenGuestSearch={() => setGuestSearchOpen(true)}
+          sessionNotice={sessionNotice}
+        />
+        {guestSearchOpen && (
+          <GuestTimetableModal onClose={() => setGuestSearchOpen(false)} />
+        )}
+      </>
+    );
   }
 
   const unreadCount = (student.messageCount ?? 0) + (student.announceCount ?? 0);
 
   const activePairNote = activePair
     ? localData.notes.find(
-        (n) => !n.done && (n.pairId === activePair.id || n.subject === activePair.subject),
+        (n) =>
+          !n.done &&
+          (n.pairId === activePair.pair.id ||
+            (n.carryOver && n.subject === activePair.pair.subject)),
       )
     : undefined;
 
-  const displayedMessages =
-    activePage === 'announces' ? (announcesQuery.data ?? []) : (messagesQuery.data ?? []);
   const messagesLoading =
     activePage === 'announces' ? announcesQuery.isLoading : messagesQuery.isLoading;
 
@@ -540,17 +801,44 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
         onOpenDiary={() => setDiaryOpen(true)}
+        onOpenGuestSearch={() => setGuestSearchOpen(true)}
         onOpenFeedback={() => setTimetableModal('feedback')}
-        onOpenLogin={() => setAuthStatus('unauthenticated')}
+        onOpenLogin={() => {
+          setDemoMode(false);
+          setAuthStatus('unauthenticated');
+        }}
         onLogout={handleLogout}
-        demoMode={false}
+        demoMode={demoMode}
         student={student}
-        unreadCount={unreadCount}
+        unreadCount={localData.settings.notifyAnnounces ? unreadCount : 0}
         mobileDrawerOpen={mobileDrawerOpen}
         onToggleMobileDrawer={setMobileDrawerOpen}
       />
 
       <main className="reborn-main">
+        {isOffline && (
+          <div className="offline-banner">
+            <WifiSlash size={17} weight="bold" />
+            <span>Нет подключения к интернету — отображаются данные из оффлайн-кэша</span>
+          </div>
+        )}
+
+        {demoMode && (
+          <div className="demo-banner">
+            <span>Демо-режим ЕТИС EVOLVED (тестовые данные ПГНИУ)</span>
+            <button
+              type="button"
+              className="demo-exit-btn"
+              onClick={() => {
+                setDemoMode(false);
+                setAuthStatus('unauthenticated');
+              }}
+            >
+              Войти в свой ЕТИС
+            </button>
+          </div>
+        )}
+
         {activePage === 'timetable' && (
           <>
             {!timetable && timetableQuery.isLoading && (
@@ -573,8 +861,13 @@ export function App() {
                 customPairs={localData.customPairs}
                 icsEvents={localData.icsEvents}
                 pairOverrides={localData.pairOverrides}
-                onOpenTimetableModal={setTimetableModal}
-                onOpenPairModal={setActivePair}
+                importantPairIds={localData.importantPairIds}
+                onToggleImportantPair={toggleImportantPair}
+                onOpenTimetableModal={(modal, weekday) => {
+                  setShareScope(weekday);
+                  setTimetableModal(modal);
+                }}
+                onOpenPairModal={(pair, dayIso) => setActivePair({ pair, dayIso })}
               />
             )}
           </>
@@ -597,7 +890,8 @@ export function App() {
                 historyLoading={historyQuery.isLoading}
                 selectedTerm={selectedTerm ?? marksQuery.data.currentSession}
                 onSelectTerm={setSelectedTerm}
-                showGpaBadges={localData.settings.showGpaBadges}
+                settings={localData.settings}
+                demoMode={demoMode}
               />
             )}
           </>
@@ -606,23 +900,36 @@ export function App() {
         {activePage !== 'timetable' && activePage !== 'marks' && (
           <SectionsView
             page={activePage}
-            messages={displayedMessages}
+            messagesPage={messagesQuery.data}
+            announces={announcesQuery.data ?? []}
             messagesLoading={messagesLoading}
+            messagesPageNum={messagesPageNum}
+            onSelectMessagesPage={setMessagesPageNum}
+            onRefreshMessages={() => {
+              void messagesQuery.refetch();
+            }}
+            onPersonalRecordSwitched={(nextStudent) => {
+              if (nextStudent) setStudent(nextStudent);
+            }}
+            demoMode={demoMode}
           />
         )}
       </main>
 
       {activePair && (
         <PairModal
-          pair={activePair}
+          pair={activePair.pair}
+          dayIso={activePair.dayIso}
+          isImportant={localData.importantPairIds.includes(activePair.pair.id)}
+          onToggleImportant={() => toggleImportantPair(activePair.pair.id)}
           existingNote={activePairNote}
-          existingOverride={localData.pairOverrides[activePair.id]}
+          existingOverride={localData.pairOverrides[activePair.pair.id]}
           onSaveNote={(text, dueDate, details, carryOver) =>
-            upsertPairNote(activePair, text, dueDate, details, carryOver)
+            upsertPairNote(activePair.pair, activePair.dayIso, text, dueDate, details, carryOver)
           }
           onDeleteNote={deleteNote}
-          onSaveOverride={(ov) => savePairOverride(activePair.id, ov)}
-          onResetOverride={() => resetPairOverride(activePair.id)}
+          onSaveOverride={(ov) => savePairOverride(activePair.pair.id, ov)}
+          onResetOverride={() => resetPairOverride(activePair.pair.id)}
           onClose={() => setActivePair(null)}
         />
       )}
@@ -641,9 +948,17 @@ export function App() {
           student={student}
           localData={localData}
           marksCount={(historyQuery.data ?? []).reduce((acc, s) => acc + s.grades.length, 0)}
+          overallGpa={overallGpa}
           onClearNotes={() => setLocalData((prev) => ({ ...prev, notes: [] }))}
           onClearCustomPairs={() => setLocalData((prev) => ({ ...prev, customPairs: [] }))}
-          onOpenSyncSettings={() => setSettingsOpen(true)}
+          onToggleSync={(enabled) => setLocalData((prev) => ({ ...prev, syncEnabled: enabled }))}
+          onRegenerateKey={() =>
+            setLocalData((prev) => ({ ...prev, recoveryKey: generateRecoveryKey() }))
+          }
+          onMarkEncrypted={() =>
+            setLocalData((prev) => ({ ...prev, usedEncryption: true }))
+          }
+          onRestoreData={(restored) => setLocalData(restored)}
           onClose={() => setProfileOpen(false)}
         />
       )}
@@ -652,8 +967,11 @@ export function App() {
         <DiaryModal
           notes={localData.notes}
           currentWeek={selectedWeek ?? timetable?.week ?? 1}
+          firstWeek={timetable?.weekInfo.first ?? 1}
+          lastWeek={timetable?.weekInfo.last ?? 18}
           dateRange={timetable?.dateRange ?? ''}
           onAddNote={addNote}
+          onUpdateNote={updateNote}
           onToggleNote={toggleNote}
           onDeleteNote={deleteNote}
           onClose={() => setDiaryOpen(false)}
@@ -668,6 +986,7 @@ export function App() {
         <NotificationsModal
           notes={localData.notes}
           unreadMessages={unreadCount}
+          settings={localData.settings}
           onClose={() => setNotificationsOpen(false)}
         />
       )}
@@ -680,6 +999,7 @@ export function App() {
         <ConsultationsModal
           consultations={localData.consultations}
           onAdd={addConsultation}
+          onAddMany={addConsultationsMany}
           onDelete={deleteConsultation}
           onClose={() => setTimetableModal(null)}
         />
@@ -700,18 +1020,43 @@ export function App() {
       )}
 
       {timetableModal === 'share' && timetable && (
-        <ShareScheduleModal timetable={timetable} onClose={() => setTimetableModal(null)} />
+        <ShareScheduleModal
+          timetable={timetable}
+          initialScope={shareScope}
+          settings={localData.settings}
+          onClose={() => setTimetableModal(null)}
+        />
       )}
 
       {timetableModal === 'detailed' && timetable && (
         <DetailedScheduleModal timetable={timetable} onClose={() => setTimetableModal(null)} />
       )}
 
+      {timetableModal === 'bells' && (
+        <BellScheduleModal onClose={() => setTimetableModal(null)} />
+      )}
+
       {timetableModal === 'feedback' && (
         <FeedbackModal onClose={() => setTimetableModal(null)} />
       )}
 
-      {sessionExpired && !reauthOpen && (
+      {guestSearchOpen && (
+        <GuestTimetableModal onClose={() => setGuestSearchOpen(false)} />
+      )}
+
+      {/* Всплывающие псевдо-пуши в стиле ЕТИС REBORN */}
+      {toasts.length > 0 && (
+        <div className="reborn-toast-stack" aria-live="polite">
+          {toasts.map((t) => (
+            <div key={t.id} className={`reborn-toast ${t.kind}`}>
+              <div className="reborn-toast-title">{t.title}</div>
+              {t.subtitle && <div className="reborn-toast-sub">{t.subtitle}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {sessionExpired && !reauthOpen && !demoMode && (
         <div className="reauth-floating-bar">
           <span>Сессия ЕТИС истекла</span>
           <button

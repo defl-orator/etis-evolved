@@ -47,6 +47,7 @@ export interface RebornSettings {
   showLunchBreak: boolean;
   showPairTimer: boolean;
   showSunday: boolean;
+  scheduleViewMode: 'week' | 'day';
 
   // Оценки
   absoluteScores: boolean;
@@ -84,9 +85,21 @@ export interface RebornLocalData {
   icsEvents: ImportedCalendarEvent[];
   consultations: ConsultationItem[];
   pairOverrides: Record<string, PairOverride>;
+  importantPairIds: string[];
+  joinedAt: string;
+  recoveryKey: string;
+  syncEnabled: boolean;
+  usedEncryption?: boolean;
 }
 
 const STORAGE_KEY = 'etis_evolved_state_v4';
+
+export function generateRecoveryKey(): string {
+  const bytes = new Uint8Array(10);
+  crypto.getRandomValues(bytes);
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join('');
+  return `EVLD-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}`;
+}
 
 export const DEFAULT_MARKS_COLUMNS: MarksColumnsConfig = {
   workType: false,
@@ -128,6 +141,7 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   showLunchBreak: true,
   showPairTimer: true,
   showSunday: true,
+  scheduleViewMode: 'week',
 
   // Оценки
   absoluteScores: false,
@@ -136,57 +150,39 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   showGpaBadges: true,
 };
 
-const SEED_NOTES: DiaryNote[] = [
-  {
-    id: 'seed-1',
-    subject: 'Научно-исследовательский семинар по экономическим исследованиям',
-    pairId: 'demo-p3',
-    text: 'Подготовить презентацию и список источников (до 10 слайдов)',
-    dueDate: '2026-11-06 16:00',
-    done: false,
-    createdAt: new Date().toISOString(),
-  },
-  {
-    id: 'seed-2',
-    subject: 'Операционные системы (зачёт)',
-    text: 'Досдать лабораторную по синхронизации потоков (+3 балла до зачёта)',
-    dueDate: '2026-11-10 12:00',
-    done: false,
-    createdAt: new Date().toISOString(),
-  },
-];
-
-const SEED_CONSULTATIONS: ConsultationItem[] = [
-  {
-    id: 'c1',
-    teacher: 'Сидорова К. П.',
-    department: 'Кафедра ПМИ',
-    schedule: 'Вторник, 14:00–15:00',
-    room: '302/8',
-  },
-  {
-    id: 'c2',
-    teacher: 'Иванов Н. В.',
-    department: 'Кафедра ИТ',
-    schedule: 'Четверг, 15:15–16:45',
-    room: '309/2',
-  },
-];
+function createFreshData(): RebornLocalData {
+  return {
+    settings: DEFAULT_SETTINGS,
+    notes: [],
+    customPairs: [],
+    icsEvents: [],
+    consultations: [],
+    pairOverrides: {},
+    importantPairIds: [],
+    joinedAt: new Date().toISOString(),
+    recoveryKey: generateRecoveryKey(),
+    syncEnabled: true,
+    usedEncryption: false,
+  };
+}
 
 export function loadLocalData(): RebornLocalData {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) {
-      return {
-        settings: DEFAULT_SETTINGS,
-        notes: SEED_NOTES,
-        customPairs: [],
-        icsEvents: [],
-        consultations: SEED_CONSULTATIONS,
-        pairOverrides: {},
-      };
+      return createFreshData();
     }
     const parsed = JSON.parse(raw) as Partial<RebornLocalData>;
+    // Очищаем устаревшие демо-заглушки из ранних версий, если они остались
+    const cleanNotes = Array.isArray(parsed.notes)
+      ? parsed.notes.filter((n) => n.id !== 'seed-1' && n.id !== 'seed-2')
+      : [];
+    const cleanConsultations = Array.isArray(parsed.consultations)
+      ? parsed.consultations.filter(
+          (c) => !(c.id === 'c1' && c.teacher === 'Сидорова К. П.') && !(c.id === 'c2' && c.teacher === 'Иванов Н. В.'),
+        )
+      : [];
+
     return {
       settings: {
         ...DEFAULT_SETTINGS,
@@ -200,26 +196,26 @@ export function loadLocalData(): RebornLocalData {
           ...(parsed.settings?.marksColumns ?? {}),
         },
       },
-      notes: Array.isArray(parsed.notes) ? parsed.notes : SEED_NOTES,
+      notes: cleanNotes,
       customPairs: Array.isArray(parsed.customPairs) ? parsed.customPairs : [],
       icsEvents: Array.isArray(parsed.icsEvents) ? parsed.icsEvents : [],
-      consultations: Array.isArray(parsed.consultations)
-        ? parsed.consultations
-        : SEED_CONSULTATIONS,
+      consultations: cleanConsultations,
       pairOverrides: parsed.pairOverrides ?? {},
+      importantPairIds: Array.isArray(parsed.importantPairIds) ? parsed.importantPairIds : [],
+      joinedAt: parsed.joinedAt || new Date().toISOString(),
+      recoveryKey: parsed.recoveryKey || generateRecoveryKey(),
+      syncEnabled: parsed.syncEnabled ?? true,
+      usedEncryption: Boolean(parsed.usedEncryption),
     };
   } catch {
-    return {
-      settings: DEFAULT_SETTINGS,
-      notes: SEED_NOTES,
-      customPairs: [],
-      icsEvents: [],
-      consultations: SEED_CONSULTATIONS,
-      pairOverrides: {},
-    };
+    return createFreshData();
   }
 }
 
 export function saveLocalData(data: RebornLocalData): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // ignore quota errors
+  }
 }

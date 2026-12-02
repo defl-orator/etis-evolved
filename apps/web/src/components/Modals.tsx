@@ -47,6 +47,10 @@ import type {
   RebornLocalData,
   RebornSettings,
 } from '../features/store';
+import {
+  openExternalPairReminder,
+  type CalendarProvider,
+} from '../features/reminders';
 
 function IosToggle({ checked, onChange }: { checked: boolean; onChange: (val: boolean) => void }) {
   return (
@@ -1045,9 +1049,12 @@ export function SettingsModal({
   );
 }
 
-/* ==================== PAIR MODAL (ТОЧНО КАК IMAGE 8!) ==================== */
+/* ==================== PAIR MODAL (ТОЧНО КАК IMAGE 8 + Apple/Google/Яндекс Календарь из Reborn!) ==================== */
 interface PairModalProps {
   pair: IPair;
+  dayIso?: string;
+  isImportant?: boolean;
+  onToggleImportant?: () => void;
   existingNote?: DiaryNote;
   existingOverride?: PairOverride;
   onSaveNote: (text: string, dueDate: string, details?: string, carryOver?: boolean) => void;
@@ -1059,6 +1066,9 @@ interface PairModalProps {
 
 export function PairModal({
   pair,
+  dayIso,
+  isImportant,
+  onToggleImportant,
   existingNote,
   existingOverride,
   onSaveNote,
@@ -1072,13 +1082,15 @@ export function PairModal({
   const [noteDetails, setNoteDetails] = useState(existingNote?.details ?? '');
   const [carryOver, setCarryOver] = useState(Boolean(existingNote?.carryOver));
   const [reminderEnabled, setReminderEnabled] = useState(Boolean(existingNote?.dueDate));
+  const [calendarProvider, setCalendarProvider] = useState<CalendarProvider>('apple_ics');
+  const [alarmMinutes, setAlarmMinutes] = useState(30);
   const [dueDate, setDueDate] = useState(
     existingNote?.dueDate && existingNote.dueDate.includes('-')
       ? existingNote.dueDate.slice(0, 10)
-      : '',
+      : dayIso || new Date().toISOString().slice(0, 10),
   );
   const [dueTime, setDueTime] = useState(
-    existingNote?.dueDate?.match(/\d{2}:\d{2}/)?.[0] ?? '18:00',
+    existingNote?.dueDate?.match(/\d{2}:\d{2}/)?.[0] ?? pair.timeStart ?? '18:00',
   );
 
   const [subject, setSubject] = useState(existingOverride?.subject ?? pair.subject);
@@ -1093,6 +1105,17 @@ export function PairModal({
     const due = reminderEnabled && dueDate ? `${dueDate} ${dueTime}` : 'К ближайшей паре';
     onSaveNote(noteText.trim() || 'Заметка к паре', due, noteDetails.trim(), carryOver);
     onClose();
+  };
+
+  const handleExportExternalReminder = () => {
+    openExternalPairReminder({
+      provider: calendarProvider,
+      pair,
+      isoDate: dueDate || dayIso || new Date().toISOString().slice(0, 10),
+      title: noteText.trim() ? `${pair.subject}: ${noteText.trim()}` : pair.subject,
+      description: noteDetails.trim() || noteText.trim(),
+      alarmMinutesBefore: alarmMinutes,
+    });
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
@@ -1214,17 +1237,65 @@ export function PairModal({
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
-              <button type="button" className="btn" onClick={onClose}>Закрыть</button>
-              <button type="submit" className="btn btn-gradient" style={{ padding: '9px 20px' }}>
-                Сохранить
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+              <div>
+                <div className="pair-modal-label">СЕРВИС КАЛЕНДАРЯ:</div>
+                <select
+                  className="select"
+                  value={calendarProvider}
+                  onChange={(e) => setCalendarProvider(e.target.value as CalendarProvider)}
+                >
+                  <option value="apple_ics">Apple / Файл (.ics)</option>
+                  <option value="google">Google Календарь</option>
+                  <option value="yandex">Яндекс Календарь</option>
+                </select>
+              </div>
+              <div>
+                <div className="pair-modal-label">УВЕДОМИТЬ ЗА (МИН):</div>
+                <select
+                  className="select"
+                  value={alarmMinutes}
+                  onChange={(e) => setAlarmMinutes(Number(e.target.value))}
+                >
+                  <option value={10}>10 минут</option>
+                  <option value={15}>15 минут</option>
+                  <option value={30}>30 минут</option>
+                  <option value={60}>1 час</option>
+                </select>
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
+              <button
+                type="button"
+                className="btn"
+                onClick={handleExportExternalReminder}
+              >
+                <ArrowSquareOut size={15} /> В календарь
               </button>
+              <div style={{ display: 'flex', gap: 8 }}>
+                <button type="button" className="btn" onClick={onClose}>Закрыть</button>
+                <button type="submit" className="btn btn-gradient" style={{ padding: '9px 20px' }}>
+                  Сохранить
+                </button>
+              </div>
             </div>
           </form>
         )}
 
         {tab === 'edit' && (
           <form onSubmit={handleSaveEdit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+            {onToggleImportant && (
+              <div className="modal-group-card">
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Важная пара</div>
+                    <div className="modal-row-sub">Выделяет занятие красным акцентом в расписании</div>
+                  </div>
+                  <IosToggle checked={Boolean(isImportant)} onChange={() => onToggleImportant()} />
+                </div>
+              </div>
+            )}
             <div>
               <div className="pair-modal-label">НАЗВАНИЕ ПРЕДМЕТА:</div>
               <input className="input" placeholder="Название предмета" value={subject} onChange={(e) => setSubject(e.target.value)} required />
@@ -1404,11 +1475,18 @@ export function GlobalSearchModal({ items, onClose }: GlobalSearchModalProps) {
 interface NotificationsModalProps {
   notes: DiaryNote[];
   unreadMessages: number;
+  settings: RebornSettings;
   onClose: () => void;
 }
 
-export function NotificationsModal({ notes, unreadMessages, onClose }: NotificationsModalProps) {
-  const activeNotes = notes.filter((n) => !n.done);
+export function NotificationsModal({
+  notes,
+  unreadMessages,
+  settings,
+  onClose,
+}: NotificationsModalProps) {
+  const activeNotes = settings.notifyReminders ? notes.filter((n) => !n.done) : [];
+  const showUnread = settings.notifyAnnounces && unreadMessages > 0;
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -1418,27 +1496,33 @@ export function NotificationsModal({ notes, unreadMessages, onClose }: Notificat
         </div>
 
         <div className="modal-group-card">
-          {unreadMessages > 0 && (
-            <div className="modal-row">
-              <div>
-                <div className="modal-row-title">Новые сообщения в ЕТИС: {unreadMessages}</div>
-                <div className="modal-row-sub">Проверьте папку «Сообщения»</div>
-              </div>
-            </div>
-          )}
-
-          {activeNotes.length > 0 ? (
-            activeNotes.map((n) => (
-              <div key={n.id} className="modal-row">
-                <div>
-                  <div className="modal-row-title">{n.subject}</div>
-                  <div style={{ fontSize: '0.86rem', marginTop: 2 }}>{n.text}</div>
-                  <div className="modal-row-sub">Напоминание: {n.dueDate}</div>
-                </div>
-              </div>
-            ))
+          {!settings.notificationsEnabled ? (
+            <div className="modal-row muted">Уведомления отключены в настройках</div>
           ) : (
-            <div className="modal-row muted">Активных напоминаний нет</div>
+            <>
+              {showUnread && (
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Новые сообщения и объявления в ЕТИС: {unreadMessages}</div>
+                    <div className="modal-row-sub">Проверьте папку «Сообщения»</div>
+                  </div>
+                </div>
+              )}
+
+              {activeNotes.length > 0 ? (
+                activeNotes.map((n) => (
+                  <div key={n.id} className="modal-row">
+                    <div>
+                      <div className="modal-row-title">{n.subject}</div>
+                      <div style={{ fontSize: '0.86rem', marginTop: 2 }}>{n.text}</div>
+                      <div className="modal-row-sub">Напоминание: {n.dueDate}</div>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                !showUnread && <div className="modal-row muted">Активных уведомлений нет</div>
+              )}
+            </>
           )}
         </div>
       </div>

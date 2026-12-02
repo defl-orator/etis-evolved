@@ -13,6 +13,8 @@ export interface IPair {
   isDistance?: boolean;
   isPast?: boolean;
   isCustom?: boolean;
+  onlineLink?: string;
+  evalLink?: string;
   source?: 'etis' | 'custom' | 'ics' | 'docx';
 }
 
@@ -39,11 +41,25 @@ export interface ITimeTable {
 export interface ICheckpoint {
   theme: string;
   type: string;
+  controlType?: string;
   points: number;
   passScore: number;
+  currentScore?: number;
   maxScore: number;
+  date?: string;
+  teacher?: string;
+  updatesUrl?: string;
   isPassed: boolean;
   isUnknown?: boolean;
+  isAbsent?: boolean;
+  isFailed?: boolean;
+}
+
+export interface IPointUpdate {
+  date: string;
+  points: string;
+  teacher?: string;
+  comment?: string;
 }
 
 export interface ISubjectMarks {
@@ -87,16 +103,35 @@ export interface IAttachment {
   url: string;
 }
 
+export interface IMessageReply {
+  id: string;
+  sender: 'teacher' | 'student';
+  author: string;
+  date: string;
+  text: string;
+  attachments?: IAttachment[];
+}
+
 export interface IMessage {
   id: string;
   author: string;
   role: string;
   date: string;
   subject: string;
+  theme?: string;
   paragraphs: string[];
   text: string;
   attachments?: IAttachment[];
   unread?: boolean;
+  answerID?: string;
+  messageID?: string;
+  replies?: IMessageReply[];
+}
+
+export interface IMessagesPage {
+  items: IMessage[];
+  page: number;
+  lastPage: number;
 }
 
 export interface ITeachPlanRow {
@@ -111,13 +146,13 @@ export interface ITeachPlanRow {
 
 export interface ITeachPlanSection {
   id: string;
-  sectionTitle: string; // e.g. 'ПРОГРАММЫ ДИСЦИПЛИН', 'ПРОИЗВОДСТВЕННЫЕ ПРАКТИКИ'
+  sectionTitle: string;
   rows: ITeachPlanRow[];
 }
 
 export interface ITeachPlanSemester {
   id: string;
-  title: string; // e.g. '1 семестр'
+  title: string;
   sections: ITeachPlanSection[];
 }
 
@@ -128,6 +163,17 @@ export interface IAbsenceItem {
   pairNumber: number;
   type: string;
   reason?: string;
+}
+
+export interface IPersonalRecord {
+  id?: string;
+  index: number;
+  year: string;
+  speciality: string;
+  faculty: string;
+  educationForm: string;
+  status: string;
+  isCurrent: boolean;
 }
 
 export interface GenericPageLink {
@@ -175,6 +221,117 @@ export interface DiaryNote {
   details?: string;
   carryOver?: boolean;
   dueDate: string;
+  week?: number;
+  dayIdx?: number; // 0 = Пн ... 6 = Вс
+  isoDate?: string;
   done: boolean;
   createdAt: string;
+}
+
+/* ==================== СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
+export interface ICertificateItem {
+  id: string;
+  date: string;
+  name: string;
+  status: string;
+}
+
+export interface IAvailableCertificate {
+  id: string;
+  name: string;
+  requiresPlace?: boolean;
+  maxQuantity?: number;
+}
+
+export interface ICertificatesPage {
+  certificates: ICertificateItem[];
+  available: IAvailableCertificate[];
+  headerNotice?: string;
+  footerNotice?: string;
+}
+
+export interface IPeSlotOption {
+  value: string;
+  label: string;
+  selected?: boolean;
+}
+
+export interface IPeSlotField {
+  name: string;
+  label: string;
+  kind: 'select' | 'checkbox' | 'radio' | 'text' | 'hidden';
+  value: string;
+  checked?: boolean;
+  options?: IPeSlotOption[];
+}
+
+export interface IPeSlotsPage {
+  title: string;
+  tableHeaders: string[];
+  tableRows: string[][];
+  rules: string[];
+  formAction?: string;
+  formFields: IPeSlotField[];
+  submitLabel?: string;
+  notice?: string;
+}
+
+export interface IQuestionnaireLink {
+  id: string;
+  name: string;
+  url?: string;
+  completed?: boolean;
+}
+
+export interface IQuestionnaireAnswerOption {
+  name: string;
+  value: string;
+}
+
+export interface IQuestionnaireQuestion {
+  text: string;
+  options: IQuestionnaireAnswerOption[];
+}
+
+export interface IQuestionnaireTheme {
+  title: string;
+  answerTitles: string[];
+  questions: IQuestionnaireQuestion[];
+}
+
+export interface IQuestionnaireForm {
+  meta: Record<string, string>;
+  teacherName?: string;
+  teacherId?: string;
+  themes: IQuestionnaireTheme[];
+  commentFieldName?: string;
+}
+
+/* ==================== ГОСТЕВОЙ ПОИСК РАСПИСАНИЯ ==================== */
+export interface IGuestFaculty {
+  id: string;
+  name: string;
+}
+
+export interface IGuestGroup {
+  id: string;
+  name: string;
+  facultyId?: string;
+  facultyName?: string;
+  course?: number;
+  period?: number;
+  year?: number;
+}
+
+export interface IGuestTeacher {
+  id: string;
+  name: string;
+  cathedraId?: string;
+  cathedraName?: string;
+}
+
+export interface IGuestAudience {
+  id: number;
+  name: string;
+  building?: string;
 }

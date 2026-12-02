@@ -1,3 +1,4 @@
+import * as cheerio from 'cheerio';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
@@ -7,7 +8,9 @@ import {
   parseGenericEtisPage,
   parseMarksTablePage,
   parseMenu,
-  parseMessages,
+  parseMessagesPage,
+  parsePersonalRecords,
+  parsePointUpdates,
   parseSessionHistory,
   parseSessionMarks,
   parseTeachPlan,
@@ -19,7 +22,9 @@ import {
   loginToEtis,
   logoutFromEtis,
   pingEtisSession,
+  postEtisForm,
 } from './etis-client.ts';
+import { registerExtensionRoutes, type WorkerBindings } from './extensions.ts';
 
 const SESSION_COOKIE = 'etis_session';
 
@@ -46,7 +51,7 @@ const PAGE_ID_TO_ETIS: Record<string, { path: string; title: string }> = {
   'personal-records': { path: 'stu.change_pr_page', title: 'Смена личной записи' },
 };
 
-export const app = new Hono();
+export const app = new Hono<{ Bindings: WorkerBindings }>();
 
 app.use(
   '/api/*',
@@ -55,6 +60,8 @@ app.use(
     credentials: true,
   }),
 );
+
+registerExtensionRoutes(app);
 
 function readSession(c: Parameters<typeof getCookie>[0]): string | null {
   const raw = getCookie(c, SESSION_COOKIE);
@@ -168,6 +175,34 @@ app.post('/api/auth/logout', async (c) => {
   return c.json({ ok: true });
 });
 
+app.post('/api/auth/recover', async (c) => {
+  const body = await c.req.json<{ email?: string }>().catch(() => ({} as { email?: string }));
+  const email = body.email?.trim() ?? '';
+  if (!email) {
+    return c.json({ ok: false, error: 'Введите email для восстановления пароля' }, 400);
+  }
+  try {
+    const { html } = await postEtisForm('stu_email_pkg.send_r_email', null, {
+      p_step: '1',
+      p_email: email,
+    });
+    const $ = cheerio.load(html);
+    const errText = $('.error_message').text().replace(/\s+/g, ' ').trim();
+    if (errText) {
+      return c.json({ ok: false, error: errText }, 400);
+    }
+    return c.json({
+      ok: true,
+      data: { message: 'Инструкция для восстановления пароля отправлена на указанный email.' },
+    });
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Ошибка соединения с student.psu.ru' },
+      502,
+    );
+  }
+});
+
 app.get('/api/timetable', async (c) => {
   const session = readSession(c);
   if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
@@ -274,6 +309,25 @@ app.get('/api/marks/diploma', async (c) => {
   }
 });
 
+app.get('/api/marks/updates', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const targetUrl = c.req.query('url');
+  if (!targetUrl) return c.json({ ok: false, error: 'Не указан url истории баллов' }, 400);
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage(targetUrl, session);
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parsePointUpdates(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
 /* ==================== УЧЕБНЫЙ ПЛАН (все подвкладки) ==================== */
 app.get('/api/teach-plan', async (c) => {
   const session = readSession(c);
@@ -351,15 +405,51 @@ app.get('/api/messages', async (c) => {
   const session = readSession(c);
   if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
+  const pageParam = c.req.query('page');
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.teacher_notes', session);
+    const { html, unauthorized } = await fetchEtisPage('stu.teacher_notes', session, {
+      p_page: pageParam,
+    });
     if (unauthorized) {
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
       return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
     }
-    return c.json({ ok: true, data: parseMessages(html) });
+    return c.json({ ok: true, data: parseMessagesPage(html) });
   } catch (err) {
     return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+app.post('/api/messages/reply', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const body = await c.req
+    .json<{ answerID?: string; content?: string }>()
+    .catch(() => ({} as { answerID?: string; content?: string }));
+  const answerID = body.answerID?.trim() ?? '';
+  const content = body.content?.trim() ?? '';
+  if (!answerID || !content) {
+    return c.json({ ok: false, error: 'Введите текст ответа' }, 400);
+  }
+
+  try {
+    const { html, unauthorized } = await postEtisForm('stu.send_reply', session, {
+      p_anv_id: answerID,
+      p_msg_txt: content,
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    const $ = cheerio.load(html);
+    const errText = $('.error_message').text().replace(/\s+/g, ' ').trim();
+    if (errText) {
+      return c.json({ ok: false, error: errText }, 400);
+    }
+    return c.json({ ok: true, data: { sent: true } });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка отправки ответа' }, 502);
   }
 });
 
@@ -367,12 +457,122 @@ app.get('/api/absences', async (c) => {
   const session = readSession(c);
   if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
-  const { html, unauthorized } = await fetchEtisPage('stu.absence', session);
-  if (unauthorized) {
-    deleteCookie(c, SESSION_COOKIE, { path: '/' });
-    return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+  const term = c.req.query('term');
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.absence', session, {
+      p_term: term,
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parseAbsences(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
   }
-  return c.json({ ok: true, data: parseAbsences(html) });
+});
+
+/* ==================== ЛИЧНЫЕ ЗАПИСИ И НАСТРОЙКИ АККАУНТА (POST из ETIS-mobile) ==================== */
+app.get('/api/personal-records', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  try {
+    const { html, unauthorized } = await fetchEtisPage('stu.change_pr_page', session);
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    return c.json({ ok: true, data: parsePersonalRecords(html) });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
+  }
+});
+
+app.post('/api/personal-records/switch', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const body = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
+  const id = body.id?.trim();
+  if (!id) return c.json({ ok: false, error: 'Не указан ID личной записи' }, 400);
+
+  try {
+    const { unauthorized } = await fetchEtisPage('stu.change_pr', session, { p_pr_id: id });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    const page = await fetchEtisPage('stu.timetable', session);
+    const student = page.unauthorized ? null : parseMenu(page.html);
+    return c.json({ ok: true, data: { switched: true, student } });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка переключения записи' }, 502);
+  }
+});
+
+app.post('/api/account/password', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const body = await c.req
+    .json<{ oldPassword?: string; newPassword?: string }>()
+    .catch(() => ({} as { oldPassword?: string; newPassword?: string }));
+  const oldPassword = body.oldPassword?.trim() ?? '';
+  const newPassword = body.newPassword?.trim() ?? '';
+  if (!oldPassword || !newPassword) {
+    return c.json({ ok: false, error: 'Заполните старый и новый пароль' }, 400);
+  }
+
+  try {
+    const { html, unauthorized } = await postEtisForm('stu.change_pass', session, {
+      p_old: oldPassword,
+      p_new: newPassword,
+      p_new_confirm: newPassword,
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    const $ = cheerio.load(html);
+    const errText = $('.error_message').text().replace(/\s+/g, ' ').trim();
+    if (errText) {
+      return c.json({ ok: false, error: errText }, 400);
+    }
+    return c.json({ ok: true, data: { message: 'Пароль успешно изменён' } });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка смены пароля' }, 502);
+  }
+});
+
+app.post('/api/account/email', async (c) => {
+  const session = readSession(c);
+  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+  const body = await c.req.json<{ email?: string }>().catch(() => ({} as { email?: string }));
+  const email = body.email?.trim() ?? '';
+  if (!email) {
+    return c.json({ ok: false, error: 'Введите корректный email' }, 400);
+  }
+
+  try {
+    const { html, unauthorized } = await postEtisForm('stu_email_pkg.change_email', session, {
+      p_step: '1',
+      p_email: email,
+    });
+    if (unauthorized) {
+      deleteCookie(c, SESSION_COOKIE, { path: '/' });
+      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+    const $ = cheerio.load(html);
+    const errText = $('.error_message').text().replace(/\s+/g, ' ').trim();
+    if (errText) {
+      return c.json({ ok: false, error: errText }, 400);
+    }
+    return c.json({ ok: true, data: { message: 'Запрос на смену email отправлен. Проверьте почту для подтверждения.' } });
+  } catch (err) {
+    return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка смены email' }, 502);
+  }
 });
 
 /* ==================== УНИВЕРСАЛЬНЫЙ ПРОКСИ ДЛЯ ВСЕХ ОСТАЛЬНЫХ ВКЛАДОК ЕТИС ==================== */

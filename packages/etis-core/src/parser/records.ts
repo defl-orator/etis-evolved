@@ -1,0 +1,452 @@
+import * as cheerio from 'cheerio';
+import type {
+  IAvailableCertificate,
+  ICertificateItem,
+  ICertificatesPage,
+  IPair,
+  IPeSlotField,
+  IPeSlotOption,
+  IPeSlotsPage,
+  IQuestionnaireForm,
+  IQuestionnaireLink,
+  IQuestionnaireQuestion,
+  IQuestionnaireTheme,
+  ITimeTable,
+  ITimeTableDay,
+} from '../models/index.ts';
+
+function clean(text: string): string {
+  return text.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+const KNOWN_CERT_META: Record<string, { requiresPlace?: boolean; maxQuantity?: number }> = {
+  '13': { requiresPlace: false, maxQuantity: 3 }, // справка об обучении
+  '7': { requiresPlace: true, maxQuantity: 1 },   // справка-вызов
+  '5': { requiresPlace: false, maxQuantity: 3 },  // Сбербанк
+  '12': { requiresPlace: false, maxQuantity: 1 }, // карта МИР
+};
+
+/**
+ * Парсер страницы заказа справок (/pls/stu_cus_et/cert_pkg.stu_certif), портировано из ETIS-mobile.
+ */
+export function parseCertificatesPage(html: string): ICertificatesPage {
+  const $ = cheerio.load(html);
+  const certificates: ICertificateItem[] = [];
+
+  $('.ord').each((_, orderEl) => {
+    const order = $(orderEl).find('.ord-name');
+    const rawText = clean(order.text());
+    const parsed =
+      /(\d{2}\.\d{2}\.\d{4})\s+(.+?)\s*\(код запроса:\s*#(\d+),\s*статус:\s*([^)]+)\)/i.exec(
+        rawText,
+      );
+    if (parsed) {
+      certificates.push({
+        id: parsed[3].trim(),
+        date: parsed[1].trim(),
+        name: clean(parsed[2]),
+        status: clean(parsed[4]),
+      });
+    }
+  });
+
+  const available: IAvailableCertificate[] = [];
+  $('.orders a').each((_, aEl) => {
+    const a = $(aEl);
+    const href = a.attr('href') ?? '';
+    const qs = href.split('?')[1] ?? '';
+    const params = new URLSearchParams(qs);
+    const id = params.get('p_crtt_id') ?? '';
+    const name = clean(a.text());
+    if (!id || !name) return;
+    const meta = KNOWN_CERT_META[id];
+    available.push({
+      id,
+      name,
+      requiresPlace: meta?.requiresPlace ?? name.toLowerCase().includes('вызов'),
+      maxQuantity: meta?.maxQuantity ?? 3,
+    });
+  });
+
+  const content = $('.span9').last().length ? $('.span9').last() : $('body');
+  const fonts = content.children('font');
+  let headerNotice: string | undefined;
+  let footerNotice: string | undefined;
+  if (fonts.length === 1) {
+    footerNotice = clean(fonts.eq(0).text()) || undefined;
+  } else if (fonts.length >= 2) {
+    headerNotice = clean(fonts.eq(0).text()) || undefined;
+    footerNotice = clean(fonts.eq(1).text()) || undefined;
+  }
+
+  return { certificates, available, headerNotice, footerNotice };
+}
+
+export function cutCertificateViewHtml(html: string): string {
+  const $ = cheerio.load(html);
+  const inner = $('.bgprj').html();
+  return inner ? inner.trim() : html;
+}
+
+/**
+ * Парсер страницы записи на физкультуру (/pls/stu_cus_et/stu_phs.show_slots), по структуре Reborn show-slots.js.
+ */
+export function parsePeSlotsPage(html: string): IPeSlotsPage {
+  const $ = cheerio.load(html);
+  const root = $('.span9').last().length ? $('.span9').last() : $('body');
+  const title = clean(root.find('h2, h3').first().text()) || 'Запись на физкультуру';
+
+  const tableHeaders: string[] = [];
+  const tableRows: string[][] = [];
+  const table = root.find('table.common').first();
+  if (table.length) {
+    table.find('tr').each((_, trEl) => {
+      const tr = $(trEl);
+      const ths = tr.find('th');
+      if (ths.length > 0 && tableHeaders.length === 0) {
+        ths.each((__, th) => {
+          tableHeaders.push(clean($(th).text()));
+        });
+        return;
+      }
+      const tds = tr.find('td');
+      if (tds.length === 0) return;
+      const row: string[] = [];
+      tds.each((__, td) => {
+        row.push(clean($(td).text()));
+      });
+      if (row.some(Boolean)) tableRows.push(row);
+    });
+  }
+
+  const rules: string[] = [];
+  root.find('ul li').each((_, liEl) => {
+    const txt = clean($(liEl).text());
+    if (txt && txt.length > 5) rules.push(txt);
+  });
+
+  const form = root.find('form').first();
+  const formAction = form.attr('action')?.trim() || 'stu_phs.save_slots';
+  const formFields: IPeSlotField[] = [];
+  let submitLabel: string | undefined;
+
+  if (form.length) {
+    form.find('input, select').each((_, el) => {
+      const node = $(el);
+      const name = node.attr('name')?.trim();
+      if (!name) return;
+
+      if (node.is('select')) {
+        const id = node.attr('id');
+        const label =
+          (id ? clean(form.find(`label[for="${id}"]`).text()) : '') ||
+          clean(node.closest('div, p, tr').clone().find('select, input, button').remove().end().text()) ||
+          name;
+        const options: IPeSlotOption[] = [];
+        let selectedVal = '';
+        node.find('option').each((__, optEl) => {
+          const opt = $(optEl);
+          const val = opt.attr('value') ?? clean(opt.text());
+          const sel = opt.is('[selected]');
+          if (sel) selectedVal = val;
+          options.push({ value: val, label: clean(opt.text()), selected: sel });
+        });
+        if (!selectedVal && options.length > 0) selectedVal = options[0].value;
+        formFields.push({
+          name,
+          label,
+          kind: 'select',
+          value: selectedVal,
+          options,
+        });
+        return;
+      }
+
+      const type = (node.attr('type') || 'text').toLowerCase();
+      if (type === 'submit' || type === 'button') {
+        submitLabel = node.attr('value') || submitLabel;
+        return;
+      }
+      if (type === 'hidden') {
+        formFields.push({
+          name,
+          label: name,
+          kind: 'hidden',
+          value: node.attr('value') ?? '',
+        });
+        return;
+      }
+
+      const id = node.attr('id');
+      const label =
+        (id ? clean(form.find(`label[for="${id}"]`).text()) : '') ||
+        clean(node.closest('label, div, p, tr').clone().find('input, select, button').remove().end().text()) ||
+        name;
+
+      formFields.push({
+        name,
+        label,
+        kind: type === 'checkbox' ? 'checkbox' : type === 'radio' ? 'radio' : 'text',
+        value: node.attr('value') ?? '',
+        checked: node.is('[checked]'),
+      });
+    });
+
+    const btnText = clean(form.find('button[type="submit"], button').first().text());
+    if (btnText) submitLabel = btnText;
+  }
+
+  const notice =
+    clean(root.find('.error_message, .info_message, .warning').first().text()) || undefined;
+
+  return {
+    title,
+    tableHeaders,
+    tableRows,
+    rules,
+    formAction: form.length ? formAction : undefined,
+    formFields,
+    submitLabel: submitLabel || 'Сохранить',
+    notice,
+  };
+}
+
+/**
+ * Парсер списка анкетирований (/pls/stu_cus_et/stu.term_test), из ETIS-mobile.
+ */
+export function parseQuestionnaireList(html: string): IQuestionnaireLink[] {
+  const $ = cheerio.load(html);
+  const list = $('.list');
+  const items: IQuestionnaireLink[] = [];
+
+  if (list.length) {
+    list.children().each((idx, el) => {
+      const node = $(el);
+      const name = clean(node.text());
+      if (!name) return;
+      const url = node.find('a').first().attr('href')?.trim();
+      items.push({
+        id: `q-${idx}`,
+        name,
+        url,
+        completed: !url,
+      });
+    });
+  } else {
+    const root = $('.span9').last().length ? $('.span9').last() : $('body');
+    root.find('a[href*="term_test"], a[href*="est"]').each((idx, aEl) => {
+      const a = $(aEl);
+      const name = clean(a.text());
+      const url = a.attr('href')?.trim();
+      if (name && url) {
+        items.push({ id: `q-${idx}`, name, url, completed: false });
+      }
+    });
+  }
+
+  return items;
+}
+
+/**
+ * Парсер анкеты преподавателя (/pls/stu_cus_et/stu.term_test?...), из ETIS-mobile.
+ */
+export function parseQuestionnaireForm(html: string): IQuestionnaireForm {
+  const $ = cheerio.load(html);
+  const form = $('.que_form').first().length ? $('.que_form').first() : $('form').first();
+
+  const meta: Record<string, string> = {};
+  let teacherName: string | undefined;
+  let teacherId: string | undefined;
+  const themes: IQuestionnaireTheme[] = [];
+  let commentFieldName: string | undefined;
+
+  form.find('input[type="hidden"]').each((_, el) => {
+    const name = $(el).attr('name');
+    if (name) meta[name] = $(el).attr('value') ?? '';
+  });
+
+  const textarea = form.find('textarea').first();
+  if (textarea.length && textarea.attr('name')) {
+    commentFieldName = textarea.attr('name')!;
+  }
+
+  let themeIdx = -1;
+  form.children().each((_, el) => {
+    const node = $(el);
+
+    if (node.hasClass('question')) {
+      const inp = node.find('input').first();
+      if (inp.length) {
+        teacherId = inp.attr('value') ?? undefined;
+        teacherName = clean(inp.parent().text()) || undefined;
+        const inpName = inp.attr('name');
+        if (inpName && teacherId) meta[inpName] = teacherId;
+      }
+    }
+
+    if (node.is('h3')) {
+      themeIdx += 1;
+      themes.push({
+        title: clean(node.text()),
+        answerTitles: [],
+        questions: [],
+      });
+    }
+
+    if (node.hasClass('question_table') || node.is('table')) {
+      if (themeIdx < 0) {
+        themeIdx = 0;
+        themes.push({ title: 'Вопросы анкеты', answerTitles: [], questions: [] });
+      }
+      node.find('tr').each((trIdx, trEl) => {
+        const tr = $(trEl);
+        const cells = tr.children('td, th');
+        if (trIdx === 0) {
+          cells.each((cIdx, cell) => {
+            if (cIdx === 0) return;
+            themes[themeIdx]?.answerTitles.push(clean($(cell).text()));
+          });
+          return;
+        }
+
+        const q: IQuestionnaireQuestion = { text: '', options: [] };
+        tr.find('td').each((cIdx, tdEl) => {
+          const td = $(tdEl);
+          if (td.hasClass('text') || (cIdx === 0 && !td.find('input').length)) {
+            q.text = clean(td.text());
+          } else {
+            const inp = td.find('input').first();
+            if (inp.length && inp.attr('name')) {
+              q.options.push({
+                name: inp.attr('name')!,
+                value: inp.attr('value') ?? '',
+              });
+            }
+          }
+        });
+        if (q.text && q.options.length > 0) {
+          themes[themeIdx]?.questions.push(q);
+        }
+      });
+    }
+  });
+
+  return { meta, teacherName, teacherId, themes, commentFieldName };
+}
+
+/* ==================== ПАРСЕР ПУБЛИЧНОГО ГОСТЕВОГО РАСПИСАНИЯ ПГНИУ ==================== */
+const PAIR_TIMES: Record<number, [string, string]> = {
+  1: ['08:00', '09:35'],
+  2: ['09:45', '11:20'],
+  3: ['11:30', '13:05'],
+  4: ['13:30', '15:05'],
+  5: ['15:15', '16:50'],
+  6: ['17:00', '18:35'],
+  7: ['18:45', '20:15'],
+  8: ['20:25', '21:55'],
+};
+
+const WEEKDAY_NAMES = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+
+function detectType(raw: string): { type: IPair['type']; label: string; shortType: string } {
+  const lower = raw.toLowerCase();
+  if (lower.includes('лек')) return { type: 'lecture', label: 'Лекция', shortType: 'ЛЕК' };
+  if (lower.includes('практ') || lower.includes('сем')) return { type: 'practice', label: 'Практика', shortType: 'ПРАКТ' };
+  if (lower.includes('лаб')) return { type: 'lab', label: 'Лабораторная', shortType: 'ЛАБ' };
+  if (lower.includes('конс')) return { type: 'consultation', label: 'Консультация', shortType: 'КОНС' };
+  return { type: 'other', label: 'Занятие', shortType: 'ПАРА' };
+}
+
+/**
+ * Универсальный парсер публичного расписания ПГНИУ (tt_pkg.tt_show_for_stu и tt_pkg.show_prep)
+ * для гостевого просмотра расписания любой группы или преподавателя без авторизации.
+ */
+export function parsePublicTimetableHtml(html: string, requestedWeek = 1): ITimeTable {
+  const $ = cheerio.load(html);
+
+  const scriptDates = [...$('script').text().matchAll(/(\d{2}\.\d{2})\.\d{4}/g)].map((m) => m[1]);
+  const dateRange =
+    scriptDates.length >= 2
+      ? `${scriptDates[0]} - ${scriptDates[1]}`
+      : `Неделя ${requestedWeek}`;
+
+  const weekNums: number[] = [];
+  $('a[href*="P_TW="], a[href*="p_week="], font b').each((_, el) => {
+    const n = Number.parseInt(clean($(el).text()), 10);
+    if (Number.isFinite(n) && n >= 1 && n <= 24 && !weekNums.includes(n)) {
+      weekNums.push(n);
+    }
+  });
+  weekNums.sort((a, b) => a - b);
+  const first = weekNums[0] ?? 1;
+  const last = weekNums[weekNums.length - 1] ?? Math.max(18, requestedWeek);
+
+  const daysMap = new Map<string, ITimeTableDay>();
+  for (const w of WEEKDAY_NAMES) {
+    daysMap.set(w, { weekday: w, dateLabel: '', pairs: [] });
+  }
+
+  let currentWeekday = '';
+  let pairCounter = 0;
+
+  $('table tr').each((_, trEl) => {
+    const tr = $(trEl);
+    const tds = tr.children('td');
+    if (tds.length === 0) return;
+
+    const firstCellText = clean(tds.eq(0).text());
+    const foundDay = WEEKDAY_NAMES.find((d) => firstCellText.toLowerCase().startsWith(d.toLowerCase()));
+    if (foundDay) {
+      currentWeekday = foundDay;
+      const dateMatch = firstCellText.match(/(\d{1,2}\s+[а-яА-ЯёЁ]+|\d{2}\.\d{2}(?:\.\d{4})?)/);
+      const dayObj = daysMap.get(foundDay);
+      if (dayObj && dateMatch) dayObj.dateLabel = dateMatch[1];
+    }
+
+    if (!currentWeekday) return;
+    const dayObj = daysMap.get(currentWeekday);
+    if (!dayObj) return;
+
+    const rowText = clean(tr.text());
+    const posMatch = rowText.match(/\b([1-8])\s*пара\b/i) ?? clean(tds.eq(foundDay ? 1 : 0).text()).match(/^([1-8])$/);
+    const position = posMatch ? Number.parseInt(posMatch[1], 10) : 0;
+    const subjectCell = tds.last();
+    const subjText = clean(subjectCell.text());
+    if (!subjText || subjText.length < 4 || /^(нет\s+занятий|выходной|-)$/i.test(subjText)) return;
+    if (WEEKDAY_NAMES.some((d) => subjText.toLowerCase() === d.toLowerCase())) return;
+
+    const [tStart, tEnd] = PAIR_TIMES[position] ?? ['00:00', '00:00'];
+    const audMatch = subjText.match(/ауд\.?\s*-?\s*([^\s,()]+(?:\s*\/\s*\d+)?)/i);
+    const audience = audMatch ? audMatch[1].replace(/\s+/g, '') : '';
+    const { type, label, shortType } = detectType(subjText);
+    const cleanSubject = clean(
+      subjText
+        .replace(/ауд\.?\s*-?\s*[^\s,()]+(?:\s*\/\s*\d+)?/gi, '')
+        .replace(/\([^)]*корпус[^)]*\)/gi, ''),
+    );
+
+    if (!cleanSubject) return;
+    pairCounter += 1;
+    dayObj.pairs.push({
+      id: `pub-${requestedWeek}-${pairCounter}`,
+      position,
+      timeStart: tStart,
+      timeEnd: tEnd,
+      subject: cleanSubject,
+      type,
+      typeLabel: label,
+      shortType,
+      teacher: '',
+      audience,
+      building: '',
+      source: 'etis',
+    });
+  });
+
+  return {
+    week: requestedWeek,
+    dateRange,
+    weekInfo: { first, last, selected: requestedWeek },
+    days: Array.from(daysMap.values()),
+  };
+}

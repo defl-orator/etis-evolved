@@ -13,3 +13,7 @@ enabled = true
 directory = "./apps/web/dist"
 not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
+
+[[kv_namespaces]]
+binding = "ETIS_SYNC_KV"
+id = "cad7bcd931544b0b91baef9793734846"
