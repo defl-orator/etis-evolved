@@ -13,7 +13,13 @@ import {
   parseTeachPlan,
   parseTimeTable,
 } from '@etis-pwa/core';
-import { fetchEtisBinary, fetchEtisPage, loginToEtis, logoutFromEtis } from './etis-client.ts';
+import {
+  fetchEtisBinary,
+  fetchEtisPage,
+  loginToEtis,
+  logoutFromEtis,
+  pingEtisSession,
+} from './etis-client.ts';
 
 const SESSION_COOKIE = 'etis_session';
 
@@ -121,6 +127,35 @@ app.post('/api/auth/login', async (c) => {
   } catch (err) {
     return c.json(
       { ok: false, error: err instanceof Error ? err.message : 'Нет связи с сервером student.psu.ru' },
+      502,
+    );
+  }
+});
+
+app.post('/api/auth/keepalive', async (c) => {
+  const session = readSession(c);
+  if (!session) {
+    return c.json({ ok: false, alive: false, error: 'Сессия ЕТИС истекла' }, 401);
+  }
+
+  try {
+    const { alive, updatedCookie } = await pingEtisSession(session);
+    if (!alive) {
+      return c.json({ ok: false, alive: false, error: 'Сессия ЕТИС истекла' }, 401);
+    }
+
+    setCookie(c, SESSION_COOKIE, encodeURIComponent(updatedCookie ?? session), {
+      httpOnly: true,
+      sameSite: 'Lax',
+      secure: c.req.url.startsWith('https://'),
+      path: '/',
+      maxAge: 60 * 60 * 24 * 14,
+    });
+
+    return c.json({ ok: true, data: { alive: true } });
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Нет связи с student.psu.ru' },
       502,
     );
   }

@@ -2118,3 +2118,118 @@ textarea {
     box-shadow: none;
   }
 }
+
+/* ==================== Бесшовное продление сессии (ReauthModal) ==================== */
+.reauth-backdrop {
+  z-index: 320;
+}
+
+.reauth-modal-card {
+  width: 100%;
+  max-width: 440px;
+  padding: 26px 28px 24px;
+  border-radius: 26px;
+}
+
+.reauth-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 22px;
+}
+
+.reauth-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.reauth-title {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.reauth-subtitle {
+  margin: 3px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+}
+
+.reauth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+}
+
+.reauth-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.reauth-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: transparent;
+  border: none;
+  padding: 8px 10px;
+  border-radius: 12px;
+  color: var(--color-text-secondary);
+  font-size: 0.88rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.reauth-logout-btn:hover {
+  background: var(--color-surface-hover);
+  color: #ef4444;
+}
+
+.reauth-floating-bar {
+  position: fixed;
+  top: 16px;
+  right: 20px;
+  z-index: 210;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px 8px 16px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font-size: 0.85rem;
+  font-weight: 700;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.14);
+}
+
+[theme='dark'] .reauth-floating-bar,
+[theme='night'] .reauth-floating-bar {
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.55);
+}
+
+.reauth-floating-btn {
+  border: none;
+  border-radius: 999px;
+  padding: 6px 14px;
+  background: var(--accent-gradient);
+  color: #ffffff;
+  font-size: 0.82rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+@media (max-width: 900px) {
+  .reauth-floating-bar {
+    top: max(12px, env(safe-area-inset-top));
+    right: 12px;
+    left: 12px;
+    justify-content: space-between;
+  }
+}

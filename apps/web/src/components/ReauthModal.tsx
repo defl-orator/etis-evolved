@@ -1,0 +1,156 @@
+import { useEffect, useState } from 'react';
+import { Eye, EyeSlash, SignOut, WarningCircle, X } from '@phosphor-icons/react';
+
+interface ReauthModalProps {
+  open: boolean;
+  reason?: string | null;
+  onReauth: (username: string, password: string) => Promise<void>;
+  onLogout: () => void;
+  onClose: () => void;
+}
+
+export function ReauthModal({
+  open,
+  reason,
+  onReauth,
+  onLogout,
+  onClose,
+}: ReauthModalProps) {
+  const [username, setUsername] = useState(
+    () => localStorage.getItem('etis_evolved_last_login') ?? '',
+  );
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      setUsername(localStorage.getItem('etis_evolved_last_login') ?? '');
+      setPassword('');
+      setError(null);
+    }
+  }, [open]);
+
+  if (!open) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!username.trim() || !password.trim()) {
+      setError('Введите Email и пароль');
+      return;
+    }
+
+    setLoading(true);
+    setError(null);
+    try {
+      localStorage.setItem('etis_evolved_last_login', username.trim());
+      await onReauth(username.trim(), password);
+      setPassword('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось продлить сессию ЕТИС');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div
+      className="modal-backdrop reauth-backdrop"
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !loading) onClose();
+      }}
+    >
+      <div className="modal-card reauth-modal-card" role="dialog" aria-modal="true">
+        <div className="reauth-header">
+          <div className="reauth-brand">
+            <img
+              src="/bear-logo.png"
+              alt="ЕТИС EVOLVED"
+              className="bear-logo-img"
+              width={32}
+              height={32}
+            />
+            <div>
+              <h3 className="reauth-title">Продление сессии</h3>
+              <p className="reauth-subtitle">
+                {reason || 'Сессия ЕТИС истекла'} — открытая вкладка и данные сохранятся
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            className="modal-close-btn"
+            onClick={onClose}
+            disabled={loading}
+            title="Закрыть"
+          >
+            <X size={18} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit} className="reauth-form">
+          <div className="login-inputs-stack">
+            <div className="login-underline-field">
+              <input
+                type="text"
+                autoComplete="username"
+                placeholder="Email"
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                disabled={loading}
+                autoFocus={!username}
+                required
+              />
+            </div>
+
+            <div className="login-underline-field">
+              <input
+                type={showPassword ? 'text' : 'password'}
+                autoComplete="current-password"
+                placeholder="Пароль"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading}
+                autoFocus={Boolean(username)}
+                required
+              />
+              <button
+                type="button"
+                className="login-eye-btn"
+                onClick={() => setShowPassword((v) => !v)}
+                tabIndex={-1}
+                title={showPassword ? 'Скрыть пароль' : 'Показать пароль'}
+              >
+                {showPassword ? <EyeSlash size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+
+            {error && (
+              <div className="login-error-box">
+                <WarningCircle size={17} weight="fill" style={{ flexShrink: 0 }} />
+                <span>{error}</span>
+              </div>
+            )}
+          </div>
+
+          <div className="reauth-actions">
+            <button
+              type="button"
+              className="reauth-logout-btn"
+              onClick={onLogout}
+              disabled={loading}
+            >
+              <SignOut size={16} />
+              Выйти
+            </button>
+
+            <button type="submit" className="login-pill-submit" disabled={loading}>
+              {loading ? 'Вход…' : 'Продолжить'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}

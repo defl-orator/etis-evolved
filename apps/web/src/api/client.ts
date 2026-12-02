@@ -19,6 +19,27 @@ export class UnauthorizedError extends Error {
   }
 }
 
+type UnauthorizedListener = (reason: string) => void;
+const unauthorizedListeners = new Set<UnauthorizedListener>();
+let lastApiActivityAt = Date.now();
+
+export function onUnauthorized(listener: UnauthorizedListener): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+export function triggerReauthPrompt(reason = 'Сессия ЕТИС истекла'): void {
+  for (const listener of unauthorizedListeners) {
+    listener(reason);
+  }
+}
+
+export function getLastApiActivityAt(): number {
+  return lastApiActivityAt;
+}
+
 export function getEtisFileUrl(rawUrl: string): string {
   if (rawUrl.startsWith('http://') || rawUrl.startsWith('https://')) {
     if (!rawUrl.includes('student.psu.ru')) return rawUrl;
@@ -38,7 +59,11 @@ async function parseJsonSafe<T>(res: Response): Promise<{ ok: boolean; data?: T;
   }
 }
 
-async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiFetch<T>(
+  path: string,
+  init?: RequestInit,
+  options?: { notifyOnUnauthorized?: boolean },
+): Promise<T> {
   const res = await fetch(`${API_BASE}${path}`, {
     credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(init?.headers ?? {}) },
@@ -46,20 +71,48 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   const json = await parseJsonSafe<T>(res);
   if (res.status === 401) {
-    throw new UnauthorizedError(json.error ?? 'Необходима авторизация');
+    const msg = json.error ?? 'Сессия ЕТИС истекла';
+    if (options?.notifyOnUnauthorized !== false) {
+      triggerReauthPrompt(msg);
+    }
+    throw new UnauthorizedError(msg);
   }
   if (!res.ok || !json.ok) {
     throw new Error(json.error ?? `HTTP ${res.status}`);
   }
+  lastApiActivityAt = Date.now();
   return json.data as T;
 }
 
 export async function checkAuth(): Promise<{ student: StudentInfo } | null> {
   try {
-    return await apiFetch<{ student: StudentInfo }>('/api/auth/me');
+    return await apiFetch<{ student: StudentInfo }>(
+      '/api/auth/me',
+      undefined,
+      { notifyOnUnauthorized: false },
+    );
   } catch (err) {
     if (err instanceof UnauthorizedError) return null;
     throw err;
+  }
+}
+
+export async function keepAliveSession(): Promise<boolean> {
+  try {
+    const res = await fetch(`${API_BASE}/api/auth/keepalive`, {
+      method: 'POST',
+      credentials: 'include',
+    });
+    if (res.status === 401) {
+      return false;
+    }
+    if (res.ok) {
+      lastApiActivityAt = Date.now();
+      return true;
+    }
+    return true;
+  } catch {
+    return true;
   }
 }
 
@@ -77,6 +130,7 @@ export async function login(
   if (!res.ok || !json.ok) {
     throw new Error(json.error ?? 'Неверный логин или пароль');
   }
+  lastApiActivityAt = Date.now();
   return json.data ?? { student: null };
 }
 

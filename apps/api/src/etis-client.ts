@@ -118,6 +118,57 @@ export async function fetchEtisBinary(
   });
 }
 
+function mergeCookieHeaders(existing: string, incoming: string): string {
+  if (!incoming) return existing;
+  const map = new Map<string, string>();
+  for (const source of [existing, incoming]) {
+    for (const part of source.split(';')) {
+      const trimmed = part.trim();
+      const idx = trimmed.indexOf('=');
+      if (idx > 0) {
+        map.set(trimmed.slice(0, idx).trim(), trimmed.slice(idx + 1).trim());
+      }
+    }
+  }
+  return Array.from(map.entries())
+    .map(([k, v]) => `${k}=${v}`)
+    .join('; ');
+}
+
+export async function pingEtisSession(
+  cookieHeader: string,
+): Promise<{ alive: boolean; updatedCookie?: string }> {
+  const res = await fetch(`${ETIS_BASE_URL}/stu.blank_page`, {
+    method: 'GET',
+    headers: {
+      Cookie: cookieHeader,
+      'User-Agent': USER_AGENT,
+      Referer: `${ETIS_BASE_URL}/stu.timetable`,
+    },
+    redirect: 'manual',
+  });
+
+  const location = res.headers.get('location') ?? '';
+  if (res.status >= 300 && res.status < 400 && location.includes('stu.login')) {
+    return { alive: false };
+  }
+
+  const html = decodeWindows1251(await res.arrayBuffer());
+  const unauthorized =
+    (html.includes('name="p_username"') && html.includes('name="p_password"')) ||
+    html.includes('action="stu.login"');
+
+  if (unauthorized) {
+    return { alive: false };
+  }
+
+  const fresh = extractCookies(res.headers);
+  return {
+    alive: true,
+    updatedCookie: fresh ? mergeCookieHeaders(cookieHeader, fresh) : undefined,
+  };
+}
+
 export async function logoutFromEtis(cookieHeader: string): Promise<void> {
   await fetch(`${ETIS_BASE_URL}/stu.logout`, {
     method: 'GET',

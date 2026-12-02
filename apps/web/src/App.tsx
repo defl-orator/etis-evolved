@@ -8,9 +8,11 @@ import {
   fetchLiveMarksHistory,
   fetchLiveMessages,
   fetchLiveTimeTable,
+  getLastApiActivityAt,
+  keepAliveSession,
   login,
   logout,
-  UnauthorizedError,
+  onUnauthorized,
 } from './api/client';
 import { applyVisualSettings } from './features/theme';
 import {
@@ -44,6 +46,7 @@ import {
   WeeklySummaryModal,
 } from './components/TimetableModals';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
+import { ReauthModal } from './components/ReauthModal';
 
 const WEEK_CACHE_KEY = 'etis_evolved_week_cache_v1';
 
@@ -82,6 +85,9 @@ export function App() {
 
   const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>('checking');
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [reauthOpen, setReauthOpen] = useState(false);
+  const [reauthReason, setReauthReason] = useState<string | null>(null);
   const [student, setStudent] = useState<StudentInfo>(DEFAULT_STUDENT);
 
   const [activePage, setActivePage] = useState<PageId>('timetable');
@@ -143,6 +149,7 @@ export function App() {
         setSearchOpen((prev) => !prev);
       }
       if (e.key === 'Escape') {
+        setReauthOpen(false);
         setSearchOpen(false);
         setSettingsOpen(false);
         setProfileOpen(false);
@@ -210,27 +217,48 @@ export function App() {
     }
   }, [timetableQuery.data, selectedWeek]);
 
+  // Глобальный перехват 401: вместо выкидывания на LoginPage и сброса данных открываем окно продления сессии поверх текущей вкладки
   useEffect(() => {
-    const errors = [
-      timetableQuery.error,
-      marksQuery.error,
-      historyQuery.error,
-      messagesQuery.error,
-      announcesQuery.error,
-    ];
-    if (errors.some((e) => e instanceof UnauthorizedError)) {
-      setSessionNotice('Сессия ЕТИС истекла — войдите снова.');
-      setAuthStatus('unauthenticated');
-      queryClient.clear();
-    }
-  }, [
-    timetableQuery.error,
-    marksQuery.error,
-    historyQuery.error,
-    messagesQuery.error,
-    announcesQuery.error,
-    queryClient,
-  ]);
+    if (authStatus !== 'authenticated') return;
+    return onUnauthorized((reason) => {
+      setSessionExpired(true);
+      setReauthReason(reason);
+      setReauthOpen(true);
+    });
+  }, [authStatus]);
+
+  // Умное фоновое продление сессии ЕТИС (keep-alive раз в 10 минут и при возвращении на вкладку)
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || sessionExpired) return;
+
+    const pingIfIdle = async (idleMs: number) => {
+      if (document.visibilityState !== 'visible') return;
+      if (Date.now() - getLastApiActivityAt() < idleMs) return;
+      const alive = await keepAliveSession();
+      if (!alive) {
+        setSessionExpired(true);
+        setReauthReason('Сессия ЕТИС истекла');
+      }
+    };
+
+    const interval = window.setInterval(() => {
+      void pingIfIdle(8 * 60 * 1000);
+    }, 10 * 60 * 1000);
+
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') {
+        void pingIfIdle(5 * 60 * 1000);
+      }
+    };
+
+    document.addEventListener('visibilitychange', onReturn);
+    window.addEventListener('focus', onReturn);
+    return () => {
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', onReturn);
+      window.removeEventListener('focus', onReturn);
+    };
+  }, [authStatus, sessionExpired]);
 
   const updateSettings = (patch: Partial<RebornSettings>) => {
     setLocalData((prev) => ({
@@ -243,11 +271,24 @@ export function App() {
     const res = await login(username, password);
     if (res.student) setStudent(res.student);
     setSessionNotice(null);
+    setSessionExpired(false);
+    setReauthOpen(false);
+    setReauthReason(null);
     setSelectedWeek(undefined);
     setSelectedTerm(undefined);
     localStorage.removeItem(WEEK_CACHE_KEY);
     queryClient.clear();
     setAuthStatus('authenticated');
+  };
+
+  const handleReauth = async (username: string, password: string) => {
+    const res = await login(username, password);
+    if (res.student) setStudent(res.student);
+    setSessionExpired(false);
+    setReauthOpen(false);
+    setReauthReason(null);
+    // Перезапрашиваем активные вкладки прямо на месте, ничего не сбрасывая и не перезагружая!
+    await queryClient.refetchQueries({ type: 'active' });
   };
 
   const handleLogout = async () => {
@@ -257,6 +298,9 @@ export function App() {
     setStudent(DEFAULT_STUDENT);
     setSelectedWeek(undefined);
     setSelectedTerm(undefined);
+    setSessionExpired(false);
+    setReauthOpen(false);
+    setReauthReason(null);
     setAuthStatus('unauthenticated');
   };
 
@@ -625,6 +669,27 @@ export function App() {
       {timetableModal === 'feedback' && (
         <FeedbackModal onClose={() => setTimetableModal(null)} />
       )}
+
+      {sessionExpired && !reauthOpen && (
+        <div className="reauth-floating-bar">
+          <span>Сессия ЕТИС истекла</span>
+          <button
+            type="button"
+            className="reauth-floating-btn"
+            onClick={() => setReauthOpen(true)}
+          >
+            Войти
+          </button>
+        </div>
+      )}
+
+      <ReauthModal
+        open={reauthOpen}
+        reason={reauthReason}
+        onReauth={handleReauth}
+        onLogout={handleLogout}
+        onClose={() => setReauthOpen(false)}
+      />
     </div>
   );
 }
