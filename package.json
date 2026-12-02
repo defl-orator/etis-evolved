@@ -11,6 +11,10 @@
     "dev:api": "npm run dev --workspace=@etis-pwa/api",
     "dev:web": "npm run dev --workspace=@etis-pwa/web",
     "build": "npm run build --workspace=@etis-pwa/core && npm run build --workspace=@etis-pwa/web",
+    "deploy": "npm run build && wrangler deploy",
     "typecheck": "npm run typecheck --workspace=@etis-pwa/core && npm run typecheck --workspace=@etis-pwa/api && npm run typecheck --workspace=@etis-pwa/web"
+  },
+  "devDependencies": {
+    "wrangler": "^4.20.0"
   }
 }
