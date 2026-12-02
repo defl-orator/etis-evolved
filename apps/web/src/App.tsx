@@ -127,14 +127,30 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    const { theme, accent, glassmorphism } = localData.settings;
-    applyVisualSettings(theme, accent, glassmorphism);
+    const {
+      theme,
+      themeSwitchMode,
+      oledNight,
+      manualTheme,
+      themeScheduleStart,
+      themeScheduleEnd,
+      accent,
+      glassmorphism,
+    } = localData.settings;
+    const themeOpts = {
+      themeSwitchMode,
+      oledNight,
+      manualTheme,
+      scheduleStart: themeScheduleStart,
+      scheduleEnd: themeScheduleEnd,
+    };
+    applyVisualSettings(theme, accent, glassmorphism, themeOpts);
     saveLocalData(localData);
 
     const media = window.matchMedia('(prefers-color-scheme: dark)');
     const onSystemThemeChange = () => {
-      if (localData.settings.theme === 'auto') {
-        applyVisualSettings('auto', localData.settings.accent, localData.settings.glassmorphism);
+      if (themeSwitchMode === 'system' || theme === 'auto') {
+        applyVisualSettings(theme, accent, glassmorphism, themeOpts);
       }
     };
     media.addEventListener('change', onSystemThemeChange);
@@ -147,6 +163,31 @@ export function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setSearchOpen((prev) => !prev);
+      }
+      if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        const code = e.code;
+        if (code === 'Digit1' || (e.shiftKey && code === 'KeyT')) {
+          e.preventDefault();
+          setActivePage('timetable');
+        } else if (code === 'Digit2') {
+          e.preventDefault();
+          setActivePage('marks');
+        } else if (code === 'Digit3' || (e.shiftKey && code === 'KeyD')) {
+          e.preventDefault();
+          setDiaryOpen((prev) => !prev);
+        } else if (code === 'Digit4' || (e.shiftKey && code === 'KeyC')) {
+          e.preventDefault();
+          setTimetableModal((prev) => (prev === 'consultations' ? null : 'consultations'));
+        } else if (code === 'Digit6' || (e.shiftKey && code === 'KeyP')) {
+          e.preventDefault();
+          setProfileOpen((prev) => !prev);
+        } else if (code === 'Digit7' || (e.shiftKey && code === 'KeyN')) {
+          e.preventDefault();
+          setNotificationsOpen((prev) => !prev);
+        } else if (code === 'Digit8' || (e.shiftKey && code === 'KeyS')) {
+          e.preventDefault();
+          setSettingsOpen((prev) => !prev);
+        }
       }
       if (e.key === 'Escape') {
         setReauthOpen(false);

@@ -126,7 +126,13 @@ export function TimetableView({
 
     const result: DisplayDayGroup[] = [];
     for (const day of enriched) {
+      if (!settings.showSunday && day.weekday.toLowerCase().includes('воскрес')) {
+        continue;
+      }
       const isOff = day.pairs.length === 0;
+      if (settings.hideDaysOff && isOff) {
+        continue;
+      }
       const prev = result[result.length - 1];
 
       if (settings.mergeDaysOff && isOff && prev?.isDaysOff) {
@@ -151,7 +157,15 @@ export function TimetableView({
       }
     }
     return result;
-  }, [timetable.days, customPairs, icsEvents, pairOverrides, settings.mergeDaysOff]);
+  }, [
+    timetable.days,
+    customPairs,
+    icsEvents,
+    pairOverrides,
+    settings.mergeDaysOff,
+    settings.hideDaysOff,
+    settings.showSunday,
+  ]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     touchStartX.current = e.touches[0]?.clientX ?? null;
@@ -253,6 +267,9 @@ export function TimetableView({
           <header className="day-header">
             <div className="day-title-group">
               <span>{day.title}</span>
+              {settings.datesOnLeft && (
+                <span className="day-date" style={{ fontWeight: 400 }}>{day.dateLabel}</span>
+              )}
               {day.isToday && (
                 <>
                   <span className="today-dot" title="Сегодня" />
@@ -267,7 +284,7 @@ export function TimetableView({
               )}
             </div>
             <div className="day-header-right">
-              <span className="day-date">{day.dateLabel}</span>
+              {!settings.datesOnLeft && <span className="day-date">{day.dateLabel}</span>}
               <button
                 className="day-share-btn"
                 onClick={() => onOpenTimetableModal('share')}

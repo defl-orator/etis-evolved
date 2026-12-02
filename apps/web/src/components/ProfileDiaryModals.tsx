@@ -95,7 +95,7 @@ export function ProfileModal({
             <h3 className="modal-pane-title">
               {section === 'profile' ? 'Мой профиль' : 'Мои данные'}
             </h3>
-            <button className="btn" style={{ padding: 7 }} onClick={onClose}>
+            <button className="btn modal-mobile-close" style={{ padding: 7 }} onClick={onClose}>
               <X size={16} />
             </button>
           </div>
@@ -391,7 +391,7 @@ export function DiaryModal({
             <h3 className="modal-pane-title">
               {section === 'tasks' ? 'Задания' : 'Дедлайны'}
             </h3>
-            <button className="btn" style={{ padding: 7 }} onClick={onClose}>
+            <button className="btn modal-mobile-close" style={{ padding: 7 }} onClick={onClose}>
               <X size={16} />
             </button>
           </div>

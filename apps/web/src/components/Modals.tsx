@@ -1,25 +1,37 @@
 import { useState } from 'react';
 import {
-  ArrowCircleDown,
+  Alarm,
   ArrowCounterClockwise,
+  ArrowLeft,
+  ArrowsClockwise,
+  ArrowSquareOut,
+  Bell,
   BellRinging,
   Books,
   CalendarBlank,
   CaretRight,
   ChartLineUp,
   Check,
-  Copy,
+  CircleHalf,
+  Clock,
+  Columns,
   DiceFive,
-  DownloadSimple,
+  Export,
   Gear,
-  LockSimple,
+  IdentificationCard,
+  Info,
+  Keyboard,
   MagnifyingGlass,
   MoonStars,
+  NotePencil,
   Palette,
   PencilSimple,
-  ShieldCheck,
+  Prohibit,
+  SignIn,
+  Star,
   Sun,
   Trash,
+  UserCircle,
   X,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair } from '@etis-pwa/core';
@@ -27,15 +39,14 @@ import {
   PALETTE_COLORS,
   resolveTheme,
   type AccentConfig,
-  type ThemeMode,
 } from '../features/theme';
 import type {
   CustomPairItem,
+  MarksColumnsConfig,
   PairOverride,
   RebornLocalData,
   RebornSettings,
 } from '../features/store';
-import { decryptE2EE, encryptE2EE } from '../features/crypto';
 
 function IosToggle({ checked, onChange }: { checked: boolean; onChange: (val: boolean) => void }) {
   return (
@@ -51,11 +62,11 @@ function IosToggle({ checked, onChange }: { checked: boolean; onChange: (val: bo
   );
 }
 
-/* ==================== SETTINGS MODAL (ТОЧНО КАК IMAGE 1!) ==================== */
+/* ==================== SETTINGS MODAL ==================== */
 interface SettingsModalProps {
   localData: RebornLocalData;
   onUpdateSettings: (patch: Partial<RebornSettings>) => void;
-  onRestoreData: (restored: RebornLocalData) => void;
+  onRestoreData?: (restored: RebornLocalData) => void;
   onClose: () => void;
 }
 
@@ -65,42 +76,74 @@ type SettingsSection =
   | 'marks'
   | 'appearance'
   | 'study'
-  | 'sync'
-  | 'updates';
+  | 'version';
 
-const THEME_CYCLE: ThemeMode[] = ['auto', 'light', 'dark', 'night'];
+type SubView = null | 'theme' | 'columns' | 'notifications' | 'accounts';
 
-function getThemeDisplayLabel(mode: ThemeMode): string {
-  if (mode === 'auto') {
-    const actual = resolveTheme('auto') === 'light' ? 'Светлая' : 'Ночная';
-    return `Системная (${actual})`;
+function getThemeSummaryLabel(settings: RebornSettings): string {
+  const resolved = resolveTheme(settings.theme, {
+    themeSwitchMode: settings.themeSwitchMode,
+    oledNight: settings.oledNight,
+    manualTheme: settings.manualTheme,
+    scheduleStart: settings.themeScheduleStart,
+    scheduleEnd: settings.themeScheduleEnd,
+  });
+  const actual =
+    resolved === 'light' ? 'Светлая' : resolved === 'night' ? 'Ночная' : 'Тёмная';
+
+  if (settings.themeSwitchMode === 'system') return `Системная (${actual})`;
+  if (settings.themeSwitchMode === 'schedule') return `По расписанию (${actual})`;
+  return actual;
+}
+
+function formatBuildDate(): string {
+  try {
+    const raw = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : new Date().toISOString();
+    const d = new Date(raw);
+    return new Intl.DateTimeFormat('ru-RU', {
+      day: '2-digit',
+      month: 'long',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(d);
+  } catch {
+    return 'Сегодня';
   }
-  if (mode === 'light') return 'Светлая';
-  if (mode === 'dark') return 'Тёмная';
-  return 'OLED (Ночная)';
 }
 
 export function SettingsModal({
   localData,
   onUpdateSettings,
-  onRestoreData,
   onClose,
 }: SettingsModalProps) {
-  const [section, setSection] = useState<SettingsSection>('appearance');
-  const [paletteTarget, setPaletteTarget] = useState<'light' | 'dark'>('dark');
+  const [section, setSection] = useState<SettingsSection>('general');
+  const [subView, setSubView] = useState<SubView>(null);
+  const [paletteTarget, setPaletteTarget] = useState<'light' | 'dark'>(() =>
+    resolveTheme(localData.settings.theme, {
+      themeSwitchMode: localData.settings.themeSwitchMode,
+      oledNight: localData.settings.oledNight,
+      manualTheme: localData.settings.manualTheme,
+    }) === 'light'
+      ? 'light'
+      : 'dark',
+  );
   const [nextSlot, setNextSlot] = useState<0 | 1 | 2>(0);
-
-  // E2EE Sync state
-  const [passphrase, setPassphrase] = useState('');
-  const [syncBlob, setSyncBlob] = useState('');
-  const [syncStatus, setSyncStatus] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [savedLogin, setSavedLogin] = useState(
+    () => localStorage.getItem('etis_evolved_last_login') ?? '',
+  );
 
   const { settings } = localData;
   const { accent } = settings;
 
   const updateAccent = (patch: Partial<AccentConfig>) => {
     onUpdateSettings({ accent: { ...accent, ...patch } });
+  };
+
+  const updateColumns = (patch: Partial<MarksColumnsConfig>) => {
+    onUpdateSettings({
+      marksColumns: { ...settings.marksColumns, ...patch },
+    });
   };
 
   const activeColors =
@@ -138,95 +181,569 @@ export function SettingsModal({
     }
   };
 
-  const cycleTheme = () => {
-    const next = THEME_CYCLE[(THEME_CYCLE.indexOf(settings.theme) + 1) % THEME_CYCLE.length];
-    onUpdateSettings({ theme: next });
+  const selectSection = (next: SettingsSection) => {
+    setSection(next);
+    setSubView(null);
   };
 
-  const handleEncrypt = async () => {
-    if (passphrase.length < 4) {
-      setSyncStatus('Введите парольную фразу (минимум 4 символа)');
-      return;
-    }
-    const token = await encryptE2EE(localData, passphrase);
-    setSyncBlob(token);
-    setSyncStatus('Зашифровано локально (AES-GCM-256 + PBKDF2).');
-  };
-
-  const handleDecrypt = async () => {
-    if (!passphrase || !syncBlob.trim()) {
-      setSyncStatus('Введите парольную фразу и вставьте токен');
-      return;
-    }
-    try {
-      const restored = await decryptE2EE<RebornLocalData>(syncBlob, passphrase);
-      onRestoreData(restored);
-      setSyncStatus('Данные и настройки успешно восстановлены!');
-    } catch {
-      setSyncStatus('Ошибка расшифровки: проверьте пароль.');
-    }
-  };
-
-  const copyBlob = async () => {
-    if (!syncBlob) return;
-    await navigator.clipboard.writeText(syncBlob);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  };
-
-  const navItems: { id: SettingsSection; label: string; icon: React.ReactNode }[] = [
-    { id: 'general', label: 'Общие', icon: <Gear size={18} /> },
-    { id: 'timetable', label: 'Расписание', icon: <CalendarBlank size={18} /> },
-    { id: 'marks', label: 'Оценки', icon: <ChartLineUp size={18} /> },
-    { id: 'appearance', label: 'Внешний вид', icon: <Palette size={18} weight={section === 'appearance' ? 'fill' : 'regular'} /> },
-    { id: 'study', label: 'Обучение', icon: <Books size={18} /> },
-    { id: 'sync', label: 'Синхронизация', icon: <ShieldCheck size={18} /> },
-    { id: 'updates', label: 'Обновление', icon: <ArrowCircleDown size={18} /> },
+  const navItems: { id: SettingsSection; label: string; icon: (active: boolean) => React.ReactNode }[] = [
+    { id: 'general', label: 'Общие', icon: (a) => <Gear size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'timetable', label: 'Расписание', icon: (a) => <CalendarBlank size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'marks', label: 'Оценки', icon: (a) => <ChartLineUp size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'appearance', label: 'Внешний вид', icon: (a) => <Palette size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'study', label: 'Обучение', icon: (a) => <Books size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'version', label: 'Версия', icon: (a) => <Info size={21} weight={a ? 'fill' : 'regular'} /> },
   ];
 
-  const sectionTitle = navItems.find((i) => i.id === section)?.label ?? 'Настройки';
+  const subViewTitles: Record<Exclude<SubView, null>, string> = {
+    theme: 'Тема интерфейса',
+    columns: 'Настройка колонок',
+    notifications: 'Настроить уведомления',
+    accounts: 'Настроить аккаунты',
+  };
+
+  const sectionTitle = subView
+    ? subViewTitles[subView]
+    : (navItems.find((i) => i.id === section)?.label ?? 'Настройки');
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="evolved-modal-shell" onClick={(e) => e.stopPropagation()}>
         <aside className="modal-sidebar">
           <div className="modal-sidebar-title">Настройки</div>
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              className={`modal-nav-btn ${section === item.id ? 'active' : ''}`}
-              onClick={() => setSection(item.id)}
-            >
-              {item.icon}
-              <span>{item.label}</span>
-            </button>
-          ))}
+          {navItems.map((item) => {
+            const active = section === item.id && !subView;
+            return (
+              <button
+                key={item.id}
+                className={`modal-nav-btn ${active ? 'active' : ''}`}
+                onClick={() => selectSection(item.id)}
+              >
+                {item.icon(active)}
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </aside>
 
         <section className="modal-content-pane">
           <div className="modal-pane-header">
-            <h3 className="modal-pane-title">{sectionTitle}</h3>
-            <button className="btn" style={{ padding: 7 }} onClick={onClose}>
+            <div className="modal-pane-title-wrap">
+              {subView && (
+                <button
+                  type="button"
+                  className="modal-subview-back"
+                  onClick={() => setSubView(null)}
+                  title="Назад"
+                >
+                  <ArrowLeft size={20} />
+                </button>
+              )}
+              <h3 className="modal-pane-title">{sectionTitle}</h3>
+            </div>
+            <button className="btn modal-mobile-close" style={{ padding: 7 }} onClick={onClose}>
               <X size={16} />
             </button>
           </div>
 
-          {section === 'appearance' && (
+          {/* ===== ПОДВКЛАДКА: ТЕМА ИНТЕРФЕЙСА ===== */}
+          {subView === 'theme' && (
+            <>
+              <div className="modal-section-eyebrow">АВТОМАТИЧЕСКОЕ ПЕРЕКЛЮЧЕНИЕ</div>
+              <div className="modal-group-card">
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => onUpdateSettings({ themeSwitchMode: 'system', theme: 'auto' })}
+                >
+                  <div className="modal-row-leading">
+                    <CircleHalf size={22} color="var(--color-accent-primary)" />
+                    <div>
+                      <div className="modal-row-title">Как на устройстве</div>
+                      <div className="modal-row-sub">Переключается вместе с темой системы</div>
+                    </div>
+                  </div>
+                  {settings.themeSwitchMode === 'system' && (
+                    <Check size={20} weight="bold" color="var(--color-accent-primary)" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => onUpdateSettings({ themeSwitchMode: 'schedule', theme: 'auto' })}
+                >
+                  <div className="modal-row-leading">
+                    <Clock size={22} color="#F59E0B" />
+                    <div>
+                      <div className="modal-row-title">По расписанию</div>
+                      <div className="modal-row-sub">Включение по заданному времени</div>
+                    </div>
+                  </div>
+                  {settings.themeSwitchMode === 'schedule' && (
+                    <Check size={20} weight="bold" color="var(--color-accent-primary)" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => onUpdateSettings({ themeSwitchMode: 'off' })}
+                >
+                  <div className="modal-row-leading">
+                    <Prohibit size={22} color="var(--color-text-secondary)" />
+                    <div>
+                      <div className="modal-row-title">Выключено</div>
+                      <div className="modal-row-sub">Всегда использовать выбранную тему</div>
+                    </div>
+                  </div>
+                  {settings.themeSwitchMode === 'off' && (
+                    <Check size={20} weight="bold" color="var(--color-accent-primary)" />
+                  )}
+                </button>
+              </div>
+
+              {settings.themeSwitchMode === 'schedule' && (
+                <div className="modal-group-card">
+                  <div className="modal-row">
+                    <div>
+                      <div className="modal-row-title">Время тёмной темы</div>
+                      <div className="modal-row-sub">Автоматически включать в заданный интервал</div>
+                    </div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <input
+                        type="time"
+                        className="input"
+                        style={{ width: 102, padding: '6px 10px' }}
+                        value={settings.themeScheduleStart}
+                        onChange={(e) => onUpdateSettings({ themeScheduleStart: e.target.value })}
+                      />
+                      <span className="muted">—</span>
+                      <input
+                        type="time"
+                        className="input"
+                        style={{ width: 102, padding: '6px 10px' }}
+                        value={settings.themeScheduleEnd}
+                        onChange={(e) => onUpdateSettings({ themeScheduleEnd: e.target.value })}
+                      />
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {settings.themeSwitchMode === 'off' && (
+                <div className="modal-group-card">
+                  <div className="modal-row">
+                    <div>
+                      <div className="modal-row-title">Выбранная тема</div>
+                      <div className="modal-row-sub">Постоянная тема оформления</div>
+                    </div>
+                    <div className="segmented-capsule" style={{ padding: 3, background: 'var(--color-highlight)', boxShadow: 'none', width: 210 }}>
+                      <button
+                        type="button"
+                        className={`segment-btn ${settings.manualTheme === 'light' ? 'active' : ''}`}
+                        style={{ padding: '6px 10px', fontSize: '0.84rem' }}
+                        onClick={() => onUpdateSettings({ manualTheme: 'light', theme: 'light' })}
+                      >
+                        Светлая
+                      </button>
+                      <button
+                        type="button"
+                        className={`segment-btn ${settings.manualTheme === 'dark' ? 'active' : ''}`}
+                        style={{ padding: '6px 10px', fontSize: '0.84rem' }}
+                        onClick={() =>
+                          onUpdateSettings({
+                            manualTheme: 'dark',
+                            theme: settings.oledNight ? 'night' : 'dark',
+                          })
+                        }
+                      >
+                        Тёмная
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <div className="modal-group-card">
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Ночная тема (OLED)</div>
+                    <div className="modal-row-sub">Глубокий чёрный цвет вместо тёмно-серого</div>
+                  </div>
+                  <IosToggle
+                    checked={settings.oledNight}
+                    onChange={(v) => onUpdateSettings({ oledNight: v })}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* ===== ПОДВКЛАДКА: НАСТРОЙКА КОЛОНОК ===== */}
+          {subView === 'columns' && (
+            <>
+              <div className="modal-subview-desc">
+                Выберите, какие столбцы оставить видимыми (<strong>Тема</strong> и <strong>Оценка</strong> отображаются всегда):
+              </div>
+              <div className="modal-group-card">
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Вид работы</div>
+                    <div className="modal-row-sub">Лек, практ, лаб, сам</div>
+                  </div>
+                  <IosToggle
+                    checked={settings.marksColumns.workType}
+                    onChange={(v) => updateColumns({ workType: v })}
+                  />
+                </div>
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Вид контроля</div>
+                    <div className="modal-row-sub">Итоговое или текущее КМ</div>
+                  </div>
+                  <IosToggle
+                    checked={settings.marksColumns.controlType}
+                    onChange={(v) => updateColumns({ controlType: v })}
+                  />
+                </div>
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Проходной балл</div>
+                    <div className="modal-row-sub">Минимум для зачета</div>
+                  </div>
+                  <IosToggle
+                    checked={settings.marksColumns.passScore}
+                    onChange={(v) => updateColumns({ passScore: v })}
+                  />
+                </div>
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Балл в рейтинг</div>
+                    <div className="modal-row-sub">Текущий и максимальный баллы</div>
+                  </div>
+                  <IosToggle
+                    checked={settings.marksColumns.ratingScore}
+                    onChange={(v) => updateColumns({ ratingScore: v })}
+                  />
+                </div>
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Дата</div>
+                    <div className="modal-row-sub">Дата выставления оценки</div>
+                  </div>
+                  <IosToggle
+                    checked={settings.marksColumns.date}
+                    onChange={(v) => updateColumns({ date: v })}
+                  />
+                </div>
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Преподаватель</div>
+                    <div className="modal-row-sub">ФИО преподавателя</div>
+                  </div>
+                  <IosToggle
+                    checked={settings.marksColumns.teacher}
+                    onChange={(v) => updateColumns({ teacher: v })}
+                  />
+                </div>
+              </div>
+            </>
+          )}
+
+          {/* ===== ПОДВКЛАДКА: НАСТРОИТЬ УВЕДОМЛЕНИЯ ===== */}
+          {subView === 'notifications' && (
+            <div className="modal-group-card">
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Новые оценки</div>
+                  <div className="modal-row-sub">Оповещать о выставленных баллах в семестре</div>
+                </div>
+                <IosToggle
+                  checked={settings.notifyMarks}
+                  onChange={(v) => onUpdateSettings({ notifyMarks: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Новые объявления и сообщения</div>
+                  <div className="modal-row-sub">Показывать бейдж при появлении новых писем</div>
+                </div>
+                <IosToggle
+                  checked={settings.notifyAnnounces}
+                  onChange={(v) => onUpdateSettings({ notifyAnnounces: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Напоминания о парах и дедлайнах</div>
+                  <div className="modal-row-sub">События из вашего дневника и заметок</div>
+                </div>
+                <IosToggle
+                  checked={settings.notifyReminders}
+                  onChange={(v) => onUpdateSettings({ notifyReminders: v })}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ===== ПОДВКЛАДКА: НАСТРОИТЬ АККАУНТЫ ===== */}
+          {subView === 'accounts' && (
+            <div className="modal-group-card">
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Сохранённый Email для входа</div>
+                  <div className="modal-row-sub">
+                    {savedLogin || 'Логин пока не сохранён'}
+                  </div>
+                </div>
+                {savedLogin && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      localStorage.removeItem('etis_evolved_last_login');
+                      setSavedLogin('');
+                    }}
+                  >
+                    <Trash size={15} /> Очистить
+                  </button>
+                )}
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Автопродление сессии ЕТИС</div>
+                  <div className="modal-row-sub">
+                    Сессия автоматически поддерживается активной и продлевается без перезагрузки страницы
+                  </div>
+                </div>
+                <span className="grade-badge g5">Активно</span>
+              </div>
+            </div>
+          )}
+
+          {/* ===== 1. ОБЩИЕ ===== */}
+          {!subView && section === 'general' && (
+            <div className="modal-group-card">
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Уведомления</div>
+                  <div className="modal-row-sub">Всплывающие уведомления о событиях и изменениях в ЕТИС</div>
+                </div>
+                <IosToggle
+                  checked={settings.notificationsEnabled}
+                  onChange={(v) => onUpdateSettings({ notificationsEnabled: v })}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="modal-row modal-row-clickable"
+                onClick={() => setSubView('notifications')}
+              >
+                <div className="modal-row-leading">
+                  <Bell size={21} color="#007AFF" />
+                  <span className="modal-row-title">Настроить уведомления</span>
+                </div>
+                <CaretRight size={16} color="var(--color-text-secondary)" />
+              </button>
+
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Генерация QR-кода</div>
+                  <div className="modal-row-sub">Создавать QR-код при экспорте онлайн-занятия</div>
+                </div>
+                <IosToggle
+                  checked={settings.generateQrCode}
+                  onChange={(v) => onUpdateSettings({ generateQrCode: v })}
+                />
+              </div>
+
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Вотермарка на скриншотах</div>
+                  <div className="modal-row-sub">Даёт возможность поделиться сайтом с установкой</div>
+                </div>
+                <IosToggle
+                  checked={settings.screenshotWatermark}
+                  onChange={(v) => onUpdateSettings({ screenshotWatermark: v })}
+                />
+              </div>
+
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Быстрый вход</div>
+                  <div className="modal-row-sub">Автоматический вход без ввода пароля при запуске</div>
+                </div>
+                <IosToggle
+                  checked={settings.quickLogin}
+                  onChange={(v) => onUpdateSettings({ quickLogin: v })}
+                />
+              </div>
+
+              <button
+                type="button"
+                className="modal-row modal-row-clickable"
+                onClick={() => setSubView('accounts')}
+              >
+                <div className="modal-row-leading">
+                  <IdentificationCard size={21} color="#007AFF" />
+                  <span className="modal-row-title">Настроить аккаунты</span>
+                </div>
+                <CaretRight size={16} color="var(--color-text-secondary)" />
+              </button>
+            </div>
+          )}
+
+          {/* ===== 2. РАСПИСАНИЕ ===== */}
+          {!subView && section === 'timetable' && (
+            <div className="modal-group-card">
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Окна</div>
+                  <div className="modal-row-sub">Показывать количество свободных пар между занятиями</div>
+                </div>
+                <IosToggle
+                  checked={settings.showWindows}
+                  onChange={(v) => onUpdateSettings({ showWindows: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Окна между своими парами</div>
+                  <div className="modal-row-sub">Рассчитывать окна для консультаций и внешних календарей</div>
+                </div>
+                <IosToggle
+                  checked={settings.showCustomPairWindows}
+                  onChange={(v) => onUpdateSettings({ showCustomPairWindows: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Скрывать выходные дни</div>
+                  <div className="modal-row-sub">Убирает из расписания пустые дни без пар</div>
+                </div>
+                <IosToggle
+                  checked={settings.hideDaysOff}
+                  onChange={(v) => onUpdateSettings({ hideDaysOff: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Объединять выходные</div>
+                  <div className="modal-row-sub">Объединяет идущие подряд дни без пар в одну карточку</div>
+                </div>
+                <IosToggle
+                  checked={settings.mergeDaysOff}
+                  onChange={(v) => onUpdateSettings({ mergeDaysOff: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Затемнение прошедших пар</div>
+                  <div className="modal-row-sub">Делает прошедшие занятия тусклыми</div>
+                </div>
+                <IosToggle
+                  checked={settings.dimPastPairs}
+                  onChange={(v) => onUpdateSettings({ dimPastPairs: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Даты слева</div>
+                  <div className="modal-row-sub">Писать дату рядом с днем недели, а не в правом углу</div>
+                </div>
+                <IosToggle
+                  checked={settings.datesOnLeft}
+                  onChange={(v) => onUpdateSettings({ datesOnLeft: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Большая перемена</div>
+                  <div className="modal-row-sub">Отображать обеденный перерыв (13:00 – 13:30) между 3 и 4 парой</div>
+                </div>
+                <IosToggle
+                  checked={settings.showLunchBreak}
+                  onChange={(v) => onUpdateSettings({ showLunchBreak: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Таймер пар</div>
+                  <div className="modal-row-sub">Показывать отсчёт до начала и окончания пары во время светофора</div>
+                </div>
+                <IosToggle
+                  checked={settings.showPairTimer}
+                  onChange={(v) => onUpdateSettings({ showPairTimer: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Показывать Воскресенье</div>
+                  <div className="modal-row-sub">Добавляет 7-й день недели в конец списка</div>
+                </div>
+                <IosToggle
+                  checked={settings.showSunday}
+                  onChange={(v) => onUpdateSettings({ showSunday: v })}
+                />
+              </div>
+            </div>
+          )}
+
+          {/* ===== 3. ОЦЕНКИ ===== */}
+          {!subView && section === 'marks' && (
+            <div className="modal-group-card">
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Абсолютные баллы</div>
+                  <div className="modal-row-sub">Отображать "из 100" над таблицей вместо макс. баллов</div>
+                </div>
+                <IosToggle
+                  checked={settings.absoluteScores}
+                  onChange={(v) => onUpdateSettings({ absoluteScores: v })}
+                />
+              </div>
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Компактные оценки</div>
+                  <div className="modal-row-sub">Скрывает лишние столбцы в таблицах с оценками</div>
+                </div>
+                <IosToggle
+                  checked={settings.compactMarks}
+                  onChange={(v) => onUpdateSettings({ compactMarks: v })}
+                />
+              </div>
+              <button
+                type="button"
+                className="modal-row modal-row-clickable"
+                onClick={() => setSubView('columns')}
+              >
+                <div className="modal-row-leading">
+                  <Columns size={21} color="#007AFF" />
+                  <span className="modal-row-title">Настроить колонки</span>
+                </div>
+                <CaretRight size={16} color="var(--color-text-secondary)" />
+              </button>
+            </div>
+          )}
+
+          {/* ===== 4. ВНЕШНИЙ ВИД ===== */}
+          {!subView && section === 'appearance' && (
             <>
               <div className="modal-group-card">
                 <button
                   type="button"
-                  className="modal-row"
-                  style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}
-                  onClick={cycleTheme}
+                  className="modal-row modal-row-clickable"
+                  onClick={() => setSubView('theme')}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <Palette size={20} color="#5856D6" />
+                  <div className="modal-row-leading">
+                    <Palette size={21} color="var(--color-accent-primary)" />
                     <span className="modal-row-title">Тема интерфейса</span>
                   </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--color-text-secondary)', fontSize: '0.88rem' }}>
-                    <span>{getThemeDisplayLabel(settings.theme)}</span>
-                    <CaretRight size={14} />
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--color-text-secondary)', fontSize: '0.92rem' }}>
+                    <span>{getThemeSummaryLabel(settings)}</span>
+                    <CaretRight size={16} />
                   </div>
                 </button>
               </div>
@@ -274,25 +791,25 @@ export function SettingsModal({
                 </div>
               </div>
 
-              <div className="modal-group-card" style={{ padding: '14px 16px 8px' }}>
+              <div className="modal-group-card" style={{ padding: '16px 18px 8px' }}>
                 {accent.separateThemeColors && (
-                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 8 }}>
-                    <div className="segmented-capsule" style={{ padding: 3, background: 'var(--color-highlight)', boxShadow: 'none', width: 240 }}>
+                  <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 10 }}>
+                    <div className="segmented-capsule" style={{ padding: 3, background: 'var(--color-highlight)', boxShadow: 'none', width: 250 }}>
                       <button
                         type="button"
                         className={`segment-btn ${paletteTarget === 'light' ? 'active' : ''}`}
-                        style={{ padding: '6px 12px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                        style={{ padding: '7px 14px', fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                         onClick={() => setPaletteTarget('light')}
                       >
-                        <Sun size={15} /> Светлая
+                        <Sun size={16} /> Светлая
                       </button>
                       <button
                         type="button"
                         className={`segment-btn ${paletteTarget === 'dark' ? 'active' : ''}`}
-                        style={{ padding: '6px 12px', fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                        style={{ padding: '7px 14px', fontSize: '0.86rem', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
                         onClick={() => setPaletteTarget('dark')}
                       >
-                        <MoonStars size={15} /> Ночная
+                        <MoonStars size={16} /> Ночная
                       </button>
                     </div>
                   </div>
@@ -320,155 +837,207 @@ export function SettingsModal({
 
                 <button
                   type="button"
-                  className="modal-row"
-                  style={{ width: '100%', border: 'none', borderTop: '1px solid var(--color-divider)', background: 'transparent', cursor: 'pointer', textAlign: 'left', marginTop: 6 }}
+                  className="modal-row modal-row-clickable"
+                  style={{ borderTop: '1px solid var(--color-divider)', marginTop: 8, paddingLeft: 4, paddingRight: 4 }}
                   onClick={handleRandomizeColors}
                 >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                    <DiceFive size={19} color="var(--color-text-secondary)" />
+                  <div className="modal-row-leading">
+                    <DiceFive size={20} color="var(--color-text-secondary)" />
                     <span className="modal-row-title">Случайные цвета</span>
                   </div>
-                  <CaretRight size={14} color="var(--color-text-secondary)" />
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
                 </button>
+              </div>
+
+              {/* Карточка предпросмотра (как на скриншоте 7!) */}
+              <div className="modal-group-card appearance-preview-card">
+                <div className="appearance-preview-banner">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                    <UserCircle size={22} />
+                    <span>Пример</span>
+                  </div>
+                  <CaretRight size={18} />
+                </div>
+
+                <div className="appearance-preview-pills">
+                  <span className="appearance-pill-active">Активный</span>
+                  <span className="appearance-pill-normal">Обычный</span>
+                </div>
+
+                <div className="appearance-preview-inner">
+                  <div>
+                    <div className="modal-row-title">Интерфейс</div>
+                    <div className="modal-row-sub">Описание блока</div>
+                  </div>
+                  <Check size={20} weight="bold" color="var(--color-accent-primary)" />
+                </div>
               </div>
             </>
           )}
 
-          {section === 'general' && (
-            <div className="modal-group-card">
-              <div className="modal-row">
-                <div>
-                  <div className="modal-row-title">Тема интерфейса</div>
-                  <div className="modal-row-sub">Автоматически следует системной теме устройства</div>
+          {/* ===== 5. ОБУЧЕНИЕ ===== */}
+          {!subView && section === 'study' && (
+            <>
+              <div className="modal-section-eyebrow">РАСПИСАНИЕ</div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <NotePencil size={21} color="var(--color-accent-primary)" />
+                  <span>Как добавить заметку к паре</span>
                 </div>
-                <button className="btn" onClick={cycleTheme}>{getThemeDisplayLabel(settings.theme)}</button>
+                <p className="study-guide-p">
+                  🖥️ <strong>На ПК:</strong> Наведите курсор на строку пары — появится значок карандаша ✎. Введите текст во вкладке «Заметка». Тумблер «На следующую пару» автоматически перенесет ее к следующему такому же занятию.
+                </p>
+                <p className="study-guide-p">
+                  📱 <strong>На телефоне:</strong> Смахните строку пары <strong>влево</strong> — откроется окно ввода заметки.
+                </p>
               </div>
-              <div className="modal-row">
-                <div>
-                  <div className="modal-row-title">Компактный режим</div>
-                  <div className="modal-row-sub">Уменьшает отступы в таблицах и списках</div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <BellRinging size={21} color="var(--color-accent-primary)" />
+                  <span>Как пометить пару важной</span>
                 </div>
-                <IosToggle
-                  checked={settings.compactMode}
-                  onChange={(v) => onUpdateSettings({ compactMode: v })}
-                />
+                <p className="study-guide-p">
+                  🖥️ <strong>На ПК:</strong> Наведите курсор на ячейку с номером пары слева — на бейдже появится колокольчик. Нажмите на него, чтобы пара выделилась красным.
+                </p>
+                <p className="study-guide-p">
+                  📱 <strong>На телефоне:</strong> Смахните строку пары <strong>вправо</strong> до появления колокольчика с легкой вибрацией.
+                </p>
               </div>
-            </div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <Star size={21} color="var(--color-accent-primary)" />
+                  <span>Как оценить пару</span>
+                </div>
+                <p className="study-guide-p">
+                  🖥️ <strong>На ПК:</strong> Наведите курсор на пару — появится кнопка «Оценить» справа от преподавателя со ссылкой на форму отзыва.
+                </p>
+                <p className="study-guide-p">
+                  📱 <strong>На телефоне:</strong> Смахните уже прошедшую пару <strong>вправо</strong> — появится значок звезды для быстрого перехода к отзыву.
+                </p>
+              </div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <Export size={21} color="var(--color-accent-primary)" />
+                  <span>Как поделиться днем</span>
+                </div>
+                <p className="study-guide-p">
+                  🖥️ <strong>На ПК:</strong> Наведите курсор на заголовок дня — в правом углу появится иконка экспорта для сохранения картинки (не работает в Safari на macOS).
+                </p>
+                <p className="study-guide-p">
+                  📱 <strong>На телефоне:</strong> Смахните заголовок дня <strong>влево</strong> (или нажмите иконку «Поделиться» в шапке дня).
+                </p>
+              </div>
+
+              <div className="modal-section-eyebrow" style={{ marginTop: 8 }}>
+                ФУНКЦИИ И НАСТРОЙКИ
+              </div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <Alarm size={21} color="var(--color-accent-primary)" />
+                  <span>Как создать напоминание о паре</span>
+                </div>
+                <p className="study-guide-p">
+                  Нажмите на значок карандаша ✎ у пары (или смахните пару влево на телефоне) ➔ вкладка «Напоминание» ➔ выберите удобный сервис (Apple, Google или Яндекс) и время ➔ нажмите «Добавить».
+                </p>
+              </div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <ArrowsClockwise size={21} color="var(--color-accent-primary)" />
+                  <span>Синхронизация между устройствами</span>
+                </div>
+                <p className="study-guide-p">
+                  Перейдите в раздел «Профиль» ➔ «Мои данные» ➔ включите синхронизацию. Все ваши заметки, пары и цветовые темы будут мгновенно переноситься на другие устройства.
+                </p>
+              </div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <SignIn size={21} color="var(--color-accent-primary)" />
+                  <span>Быстрый вход без пароля</span>
+                </div>
+                <p className="study-guide-p">
+                  Откройте «Настройки» ➔ «Общие» ➔ включите «Быстрый вход» и сохраните логин. При следующем запуске появится кнопка входа в один клик.
+                </p>
+              </div>
+
+              <div className="study-guide-card">
+                <div className="study-guide-head">
+                  <Keyboard size={21} color="var(--color-accent-primary)" />
+                  <span>Горячие клавиши</span>
+                </div>
+                <p className="study-guide-p">Удобное управление порталом с клавиатуры.</p>
+                <ul className="study-hotkeys-list">
+                  <li><strong>Ctrl + K (или Cmd + K)</strong> — Глобальный поиск по ЕТИС</li>
+                  <li><strong>Alt (Opt) + Shift + D</strong> или <strong>Alt (Opt) + 3</strong> — Дневник и дедлайны</li>
+                  <li><strong>Alt (Opt) + Shift + S</strong> или <strong>Alt (Opt) + 8</strong> — Настройки</li>
+                  <li><strong>Alt (Opt) + Shift + P</strong> или <strong>Alt (Opt) + 6</strong> — Мой профиль и достижения</li>
+                  <li><strong>Alt (Opt) + Shift + C</strong> или <strong>Alt (Opt) + 4</strong> — График консультаций</li>
+                  <li><strong>Alt (Opt) + Shift + N</strong> или <strong>Alt (Opt) + 7</strong> — Центр уведомлений</li>
+                  <li><strong>Alt (Opt) + Shift + T</strong> или <strong>Alt (Opt) + 1</strong> — Моё расписание</li>
+                  <li><strong>Alt (Opt) + 2</strong> — Мои оценки</li>
+                  <li><strong>Esc</strong> — Закрыть любое открытое окно</li>
+                </ul>
+              </div>
+            </>
           )}
 
-          {section === 'timetable' && (
-            <div className="modal-group-card">
-              <div className="modal-row">
-                <div>
-                  <div className="modal-row-title">Затемнять прошедшие пары</div>
-                  <div className="modal-row-sub">Снижает яркость уже закончившихся занятий</div>
+          {/* ===== 6. ВЕРСИЯ ===== */}
+          {!subView && section === 'version' && (
+            <>
+              <div className="modal-group-card">
+                <div className="modal-row">
+                  <div className="modal-row-leading">
+                    <img
+                      src="/bear-logo.png"
+                      alt="ЕТИС EVOLVED"
+                      className="bear-logo-img"
+                      width={34}
+                      height={34}
+                    />
+                    <div>
+                      <div className="modal-row-title">ЕТИС EVOLVED</div>
+                      <div className="modal-row-sub">Версия 1.0.0 · Веб-клиент и PWA</div>
+                    </div>
+                  </div>
+                  <span className="grade-badge g5">Актуальна</span>
                 </div>
-                <IosToggle
-                  checked={settings.dimPastPairs}
-                  onChange={(v) => onUpdateSettings({ dimPastPairs: v })}
-                />
-              </div>
-              <div className="modal-row">
-                <div>
-                  <div className="modal-row-title">Показывать «Окна» между парами</div>
-                  <div className="modal-row-sub">Капсула «Окно: 1 пара» и индикатор текущего времени</div>
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Последнее обновление</div>
+                    <div className="modal-row-sub">{formatBuildDate()}</div>
+                  </div>
                 </div>
-                <IosToggle
-                  checked={settings.showWindows}
-                  onChange={(v) => onUpdateSettings({ showWindows: v })}
-                />
-              </div>
-              <div className="modal-row">
-                <div>
-                  <div className="modal-row-title">Объединять выходные дни</div>
-                  <div className="modal-row-sub">Схлопывает подряд идущие выходные в одну карточку</div>
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Режим работы</div>
+                    <div className="modal-row-sub">
+                      {window.matchMedia('(display-mode: standalone)').matches
+                        ? 'Установленное PWA-приложение'
+                        : 'Веб-версия в браузере (Service Worker активен)'}
+                    </div>
+                  </div>
                 </div>
-                <IosToggle
-                  checked={settings.mergeDaysOff}
-                  onChange={(v) => onUpdateSettings({ mergeDaysOff: v })}
-                />
+                <a
+                  href="https://github.com/defl-orator/etis-evolved"
+                  target="_blank"
+                  rel="noreferrer"
+                  className="modal-row modal-row-clickable"
+                  style={{ textDecoration: 'none' }}
+                >
+                  <div className="modal-row-leading">
+                    <ArrowSquareOut size={20} color="var(--color-accent-primary)" />
+                    <span className="modal-row-title">Исходный код на GitHub</span>
+                  </div>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
+                </a>
               </div>
-            </div>
-          )}
-
-          {section === 'marks' && (
-            <div className="modal-group-card">
-              <div className="modal-row">
-                <div>
-                  <div className="modal-row-title">Показывать бейджи GPA</div>
-                  <div className="modal-row-sub">Средний балл в заголовке каждого семестра</div>
-                </div>
-                <IosToggle
-                  checked={settings.showGpaBadges}
-                  onChange={(v) => onUpdateSettings({ showGpaBadges: v })}
-                />
-              </div>
-            </div>
-          )}
-
-          {section === 'study' && (
-            <div className="modal-group-card" style={{ padding: 16 }}>
-              <div className="modal-row-title" style={{ marginBottom: 6 }}>Быстрые подсказки ЕТИС EVOLVED</div>
-              <div className="muted" style={{ lineHeight: 1.55 }}>
-                • Нажмите на любую пару в расписании, чтобы добавить заметку, поставить напоминание или изменить данные пары.<br />
-                • Нажмите <strong>Cmd / Ctrl + K</strong> для мгновенного поиска по парам, оценкам и дневнику.<br />
-                • На смартфоне свайпайте расписание влево/вправо для переключения недель.
-              </div>
-            </div>
-          )}
-
-          {section === 'sync' && (
-            <div className="modal-group-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: 'var(--color-green)', fontWeight: 700 }}>
-                <ShieldCheck size={19} />
-                <span>Сквозное шифрование (AES-GCM-256)</span>
-              </div>
-              <div className="muted">
-                Все заметки, дневник, свои пары, консультации, правки расписания и настройки шифруются на устройстве.
-              </div>
-              <input
-                className="input"
-                style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-                type="password"
-                placeholder="Секретная фраза для шифрования / расшифровки"
-                value={passphrase}
-                onChange={(e) => setPassphrase(e.target.value)}
-              />
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button className="btn btn-gradient" onClick={handleEncrypt}>
-                  <LockSimple size={15} /> Зашифровать
-                </button>
-                <button className="btn" onClick={handleDecrypt}>
-                  <DownloadSimple size={15} /> Восстановить
-                </button>
-                {syncBlob && (
-                  <button className="btn" onClick={copyBlob}>
-                    {copied ? <Check size={15} /> : <Copy size={15} />}
-                  </button>
-                )}
-              </div>
-              <textarea
-                className="textarea"
-                style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-                rows={4}
-                placeholder="Токен ETIS-E2EE-v1:..."
-                value={syncBlob}
-                onChange={(e) => setSyncBlob(e.target.value)}
-              />
-              {syncStatus && <div className="muted">{syncStatus}</div>}
-            </div>
-          )}
-
-          {section === 'updates' && (
-            <div className="modal-group-card">
-              <div className="modal-row">
-                <div>
-                  <div className="modal-row-title">ЕТИС EVOLVED PWA</div>
-                  <div className="modal-row-sub">Версия 1.0.0 · Автообновление Service Worker активно</div>
-                </div>
-                <span className="grade-badge g5">Актуально</span>
-              </div>
-            </div>
+            </>
           )}
         </section>
       </div>

@@ -1,4 +1,5 @@
 export type ThemeMode = 'auto' | 'light' | 'dark' | 'night';
+export type ThemeSwitchMode = 'system' | 'schedule' | 'off';
 
 // Полная палитра 60 цветов (6×10, как на скриншоте настроек)
 export const PALETTE_COLORS: string[] = [
@@ -24,6 +25,14 @@ export interface AccentConfig {
   darkColors: [string, string, string];
 }
 
+export interface ThemeResolveOptions {
+  themeSwitchMode?: ThemeSwitchMode;
+  oledNight?: boolean;
+  manualTheme?: 'light' | 'dark';
+  scheduleStart?: string;
+  scheduleEnd?: string;
+}
+
 export const DEFAULT_ACCENT_CONFIG: AccentConfig = {
   separateThemeColors: true,
   useGradient: true,
@@ -32,9 +41,49 @@ export const DEFAULT_ACCENT_CONFIG: AccentConfig = {
   darkColors: ['#5856D6', '#007AFF', '#00E5FF'],
 };
 
-export function resolveTheme(mode: ThemeMode): 'light' | 'dark' | 'night' {
+function isInScheduleWindow(start: string, end: string): boolean {
+  const now = new Date();
+  const cur = now.getHours() * 60 + now.getMinutes();
+  const [sh, sm] = start.split(':').map(Number);
+  const [eh, em] = end.split(':').map(Number);
+  const startMin = (sh || 21) * 60 + (sm || 0);
+  const endMin = (eh || 7) * 60 + (em || 0);
+  if (startMin <= endMin) {
+    return cur >= startMin && cur < endMin;
+  }
+  return cur >= startMin || cur < endMin;
+}
+
+export function resolveTheme(
+  mode: ThemeMode,
+  options?: ThemeResolveOptions,
+): 'light' | 'dark' | 'night' {
+  const oled = options?.oledNight ?? true;
+  const switchMode = options?.themeSwitchMode;
+
+  if (switchMode === 'system') {
+    const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+    if (!prefersDark) return 'light';
+    return oled ? 'night' : 'dark';
+  }
+  if (switchMode === 'schedule') {
+    const darkNow = isInScheduleWindow(
+      options?.scheduleStart ?? '21:00',
+      options?.scheduleEnd ?? '07:00',
+    );
+    if (!darkNow) return 'light';
+    return oled ? 'night' : 'dark';
+  }
+  if (switchMode === 'off') {
+    const manual = options?.manualTheme ?? 'light';
+    if (manual === 'light') return 'light';
+    return oled ? 'night' : 'dark';
+  }
+
   if (mode !== 'auto') return mode;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+  const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+  if (!prefersDark) return 'light';
+  return oled ? 'night' : 'dark';
 }
 
 function hexToGlow(hex: string): string {
@@ -50,8 +99,9 @@ export function applyVisualSettings(
   mode: ThemeMode,
   accent: AccentConfig,
   glassmorphism: boolean,
+  options?: ThemeResolveOptions,
 ): void {
-  const resolved = resolveTheme(mode);
+  const resolved = resolveTheme(mode, options);
   const palette =
     accent.separateThemeColors && resolved !== 'light'
       ? accent.darkColors

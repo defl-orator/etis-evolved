@@ -3,18 +3,56 @@ import {
   DEFAULT_ACCENT_CONFIG,
   type AccentConfig,
   type ThemeMode,
+  type ThemeSwitchMode,
 } from './theme';
 import type { ImportedCalendarEvent } from './ics';
 
+export interface MarksColumnsConfig {
+  workType: boolean;
+  controlType: boolean;
+  passScore: boolean;
+  ratingScore: boolean;
+  date: boolean;
+  teacher: boolean;
+}
+
 export interface RebornSettings {
+  // Внешний вид
   theme: ThemeMode;
+  themeSwitchMode: ThemeSwitchMode;
+  oledNight: boolean;
+  manualTheme: 'light' | 'dark';
+  themeScheduleStart: string;
+  themeScheduleEnd: string;
   accent: AccentConfig;
   glassmorphism: boolean;
-  dimPastPairs: boolean;
-  showWindows: boolean;
-  mergeDaysOff: boolean;
-  showGpaBadges: boolean;
+
+  // Общие
+  notificationsEnabled: boolean;
+  notifyMarks: boolean;
+  notifyAnnounces: boolean;
+  notifyReminders: boolean;
+  generateQrCode: boolean;
+  screenshotWatermark: boolean;
+  quickLogin: boolean;
   compactMode: boolean;
+
+  // Расписание
+  showWindows: boolean;
+  showCustomPairWindows: boolean;
+  hideDaysOff: boolean;
+  mergeDaysOff: boolean;
+  dimPastPairs: boolean;
+  datesOnLeft: boolean;
+  showLunchBreak: boolean;
+  showPairTimer: boolean;
+  showSunday: boolean;
+
+  // Оценки
+  absoluteScores: boolean;
+  compactMarks: boolean;
+  marksColumns: MarksColumnsConfig;
+  showGpaBadges: boolean;
 }
 
 export interface CustomPairItem {
@@ -50,15 +88,52 @@ export interface RebornLocalData {
 
 const STORAGE_KEY = 'etis_evolved_state_v4';
 
+export const DEFAULT_MARKS_COLUMNS: MarksColumnsConfig = {
+  workType: false,
+  controlType: false,
+  passScore: false,
+  ratingScore: false,
+  date: false,
+  teacher: false,
+};
+
 export const DEFAULT_SETTINGS: RebornSettings = {
-  theme: 'auto', // Автоматическая тема по умолчанию!
+  // Внешний вид
+  theme: 'auto',
+  themeSwitchMode: 'system',
+  oledNight: true,
+  manualTheme: 'light',
+  themeScheduleStart: '21:00',
+  themeScheduleEnd: '07:00',
   accent: DEFAULT_ACCENT_CONFIG,
   glassmorphism: true,
-  dimPastPairs: true,
-  showWindows: true,
-  mergeDaysOff: true,
-  showGpaBadges: true,
+
+  // Общие
+  notificationsEnabled: true,
+  notifyMarks: true,
+  notifyAnnounces: true,
+  notifyReminders: true,
+  generateQrCode: true,
+  screenshotWatermark: false,
+  quickLogin: true,
   compactMode: false,
+
+  // Расписание
+  showWindows: true,
+  showCustomPairWindows: true,
+  hideDaysOff: false,
+  mergeDaysOff: true,
+  dimPastPairs: false,
+  datesOnLeft: false,
+  showLunchBreak: true,
+  showPairTimer: true,
+  showSunday: true,
+
+  // Оценки
+  absoluteScores: false,
+  compactMarks: true,
+  marksColumns: DEFAULT_MARKS_COLUMNS,
+  showGpaBadges: true,
 };
 
 const SEED_NOTES: DiaryNote[] = [
@@ -119,6 +194,10 @@ export function loadLocalData(): RebornLocalData {
         accent: {
           ...DEFAULT_ACCENT_CONFIG,
           ...(parsed.settings?.accent ?? {}),
+        },
+        marksColumns: {
+          ...DEFAULT_MARKS_COLUMNS,
+          ...(parsed.settings?.marksColumns ?? {}),
         },
       },
       notes: Array.isArray(parsed.notes) ? parsed.notes : SEED_NOTES,

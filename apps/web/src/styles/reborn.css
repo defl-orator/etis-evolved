@@ -1040,52 +1040,52 @@ textarea {
   animation: modalScaleIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-/* Компактные внутренние отступы у сайдбара в модалках (пункт #2!) */
+/* Широкая 2-колоночная модалка Настройки / Профиль / Дневник (как на скриншотах!) */
 .evolved-modal-shell {
   width: 100%;
-  max-width: 780px;
-  height: min(650px, 88vh);
+  max-width: 920px;
+  height: min(680px, 88vh);
   background: var(--color-body);
-  border-radius: 26px;
-  padding: 10px;
+  border-radius: 30px;
+  padding: 8px;
   box-shadow: var(--shadow-dialog);
   display: grid;
-  grid-template-columns: 214px minmax(0, 1fr);
-  gap: 14px;
+  grid-template-columns: 256px minmax(0, 1fr);
+  gap: 20px;
   overflow: hidden;
   animation: modalScaleIn 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
 .modal-sidebar {
   background: var(--color-card);
-  border-radius: 20px;
-  padding: 14px 8px 12px;
+  border-radius: 24px;
+  padding: 18px 12px 16px;
   display: flex;
   flex-direction: column;
-  gap: 3px;
+  gap: 6px;
   box-shadow: var(--shadow-main);
   overflow-y: auto;
 }
 
 .modal-sidebar-title {
-  font-size: 1.2rem;
+  font-size: 1.52rem;
   font-weight: 800;
-  padding: 0 10px 12px;
+  padding: 2px 12px 18px;
   color: var(--color-text-primary);
 }
 
 .modal-nav-btn {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 13px;
   width: 100%;
-  padding: 9px 12px;
-  border-radius: 999px;
+  padding: 12px 16px;
+  border-radius: 22px;
   border: none;
   background: transparent;
   color: var(--color-text-primary);
-  font-size: 0.88rem;
-  font-weight: 600;
+  font-size: 0.98rem;
+  font-weight: 700;
   text-align: left;
   cursor: pointer;
   transition: background var(--transition), color var(--transition);
@@ -1095,7 +1095,7 @@ textarea {
   background: var(--color-highlight);
 }
 
-/* БЕЗ цветной тени (пункт #6!) */
+/* БЕЗ цветной тени */
 .modal-nav-btn.active {
   background: var(--accent-gradient);
   color: #ffffff;
@@ -1105,8 +1105,8 @@ textarea {
 .modal-content-pane {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 6px 6px 12px 0;
+  gap: 14px;
+  padding: 14px 16px 18px 2px;
   overflow-y: auto;
 }
 
@@ -1114,18 +1114,71 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
+  min-height: 34px;
+}
+
+.modal-pane-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.modal-subview-back {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  margin-left: -6px;
+  transition: background 0.16s ease;
+}
+
+.modal-subview-back:hover {
+  background: var(--color-highlight);
 }
 
 .modal-pane-title {
   margin: 0;
-  font-size: 1.12rem;
+  font-size: 1.38rem;
   font-weight: 800;
+}
+
+/* Кнопка закрытия скрыта на ПК (закрывается по клику мимо или Esc) */
+@media (min-width: 901px) {
+  .modal-mobile-close {
+    display: none !important;
+  }
+}
+
+.modal-section-eyebrow {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+  padding: 2px 4px 0;
+}
+
+.modal-subview-desc {
+  font-size: 0.9rem;
+  color: var(--color-text-secondary);
+  line-height: 1.45;
+  padding: 0 2px;
+}
+
+.modal-subview-desc strong {
+  color: var(--color-text-primary);
 }
 
 .modal-group-card {
   background: var(--color-card);
-  border-radius: 20px;
-  padding: 4px 16px;
+  border-radius: 22px;
+  padding: 4px 20px;
   box-shadow: var(--shadow-main);
 }
 
@@ -1133,8 +1186,8 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
-  padding: 13px 0;
+  gap: 16px;
+  padding: 16px 0;
   border-bottom: 1px solid var(--color-divider);
 }
 
@@ -1142,16 +1195,137 @@ textarea {
   border-bottom: none;
 }
 
+.modal-row-clickable {
+  width: 100%;
+  border-top: none;
+  border-left: none;
+  border-right: none;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: opacity 0.14s ease;
+}
+
+.modal-row-clickable:hover {
+  opacity: 0.86;
+}
+
+.modal-row-leading {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+}
+
 .modal-row-title {
-  font-size: 0.89rem;
+  font-size: 1rem;
   font-weight: 700;
   color: var(--color-text-primary);
 }
 
 .modal-row-sub {
-  font-size: 0.77rem;
+  font-size: 0.84rem;
   color: var(--color-text-secondary);
-  margin-top: 2px;
+  margin-top: 3px;
+  line-height: 1.35;
+}
+
+/* Предпросмотр внешнего вида (как на скриншоте 7) */
+.appearance-preview-card {
+  padding: 16px !important;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.appearance-preview-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 18px;
+  border-radius: 16px;
+  background: var(--accent-gradient);
+  color: #ffffff;
+  font-size: 0.98rem;
+  font-weight: 700;
+}
+
+.appearance-preview-pills {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.appearance-pill-active {
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: var(--accent-gradient);
+  color: #ffffff;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.appearance-pill-normal {
+  padding: 8px 18px;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  color: var(--color-text-primary);
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.appearance-preview-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--color-highlight);
+}
+
+/* Карточки раздела Обучение (как на скриншоте 8) */
+.study-guide-card {
+  background: var(--color-card);
+  border-radius: 22px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-main);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.study-guide-head {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  font-size: 1.03rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.study-guide-p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.study-guide-p strong {
+  color: var(--color-text-primary);
+}
+
+.study-hotkeys-list {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--color-text-secondary);
+}
+
+.study-hotkeys-list strong {
+  color: var(--color-text-primary);
 }
 
 /* ==================== PROFILE BENTO & DIARY MODAL STYLES (IMAGES 3, 4, 5!) ==================== */
@@ -1275,10 +1449,10 @@ textarea {
   font-size: 0.82rem;
 }
 
-/* iOS Toggle */
+/* Новый вытянутый pill-тумблер (как на скриншотах iOS 26 / Reborn!) */
 .ios-toggle {
   position: relative;
-  width: 48px;
+  width: 54px;
   height: 28px;
   border-radius: 999px;
   border: none;
@@ -1295,17 +1469,25 @@ textarea {
 
 .ios-toggle-knob {
   display: block;
-  width: 22px;
+  width: 30px;
   height: 22px;
-  border-radius: 50%;
+  border-radius: 999px;
   background: #ffffff;
-  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.22);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
   transform: translateX(0);
-  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), width 0.18s ease;
 }
 
 .ios-toggle.on .ios-toggle-knob {
-  transform: translateX(20px);
+  transform: translateX(18px);
+}
+
+.ios-toggle:active .ios-toggle-knob {
+  width: 34px;
+}
+
+.ios-toggle.on:active .ios-toggle-knob {
+  transform: translateX(14px);
 }
 
 .color-grid-6x10 {
