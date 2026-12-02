@@ -4,6 +4,7 @@ import { deleteCookie, getCookie } from 'hono/cookie';
 import {
   cutCertificateViewHtml,
   parseCertificatesPage,
+  parseGenericEtisPage,
   parsePeSlotsPage,
   parsePublicTimetableHtml,
   parseQuestionnaireForm,
@@ -28,6 +29,7 @@ export type WorkerBindings = {
 
 const SESSION_COOKIE = 'etis_session';
 const PSUTECH_BASE = 'https://psutech.damego.ru/api';
+const REBORN_FIREBASE_DB_URL = 'https://etisreborn-fab19-default-rtdb.europe-west1.firebasedatabase.app';
 
 // In-memory fallback для локального Node.js dev-сервера, когда KV-биндинг не подключён
 const memorySyncStore = new Map<string, string>();
@@ -112,6 +114,32 @@ async function fetchPsutechJson<T>(path: string, params?: Record<string, string 
 }
 
 export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
+  /* ==================== 0. ОПИСАНИЕ ПРЕДМЕТА / ТЕМАТИКА (stu.tpr / stu.theme) ==================== */
+  app.get('/api/subject', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    const href = c.req.query('href')?.trim();
+    if (!href) return c.json({ ok: false, error: 'Не указана ссылка на предмет' }, 400);
+
+    try {
+      const { html, unauthorized } = await fetchEtisPage(href, session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      return c.json({
+        ok: true,
+        data: parseGenericEtisPage(html, 'Описание дисциплины'),
+      });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить описание дисциплины' },
+        502,
+      );
+    }
+  });
+
   /* ==================== 1. СПРАВКИ (cert_pkg.stu_certif) ==================== */
   app.get('/api/certificates', async (c) => {
     const session = readSession(c);
@@ -471,7 +499,52 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     return c.json({ ok: true, data: normalized });
   });
 
-  /* ==================== 5. ОБЛАЧНАЯ E2EE-СИНХРОНИЗАЦИЯ (Cloudflare KV, Zero-Knowledge) ==================== */
+  /* ==================== 5. ОБЛАЧНАЯ E2EE-СИНХРОНИЗАЦИЯ (Cloudflare KV + Совместимость с REBORN Firebase) ==================== */
+  const REBORN_VAULT_RE = /^[a-f0-9]{24}$/i;
+
+  app.get('/api/sync/reborn/:vaultId', async (c) => {
+    const vaultId = c.req.param('vaultId');
+    if (!REBORN_VAULT_RE.test(vaultId)) {
+      return c.json({ ok: false, error: 'Некорректный ID сейфа ЕТИС REBORN' }, 400);
+    }
+    try {
+      const res = await fetch(`${REBORN_FIREBASE_DB_URL}/sync/${vaultId}.json?t=${Date.now()}`, {
+        headers: { Accept: 'application/json' },
+      });
+      if (!res.ok) {
+        return c.json({ ok: false, error: `Firebase HTTP ${res.status}` }, 502);
+      }
+      const raw = (await res.json().catch(() => null)) as Record<string, unknown> | null;
+      return c.json({ ok: true, data: { exists: Boolean(raw && raw.vaultSalt), vault: raw } });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка связи с облаком REBORN' }, 502);
+    }
+  });
+
+  app.put('/api/sync/reborn/:vaultId', async (c) => {
+    const vaultId = c.req.param('vaultId');
+    if (!REBORN_VAULT_RE.test(vaultId)) {
+      return c.json({ ok: false, error: 'Некорректный ID сейфа ЕТИС REBORN' }, 400);
+    }
+    const payload = await c.req.json<Record<string, unknown>>().catch(() => null);
+    if (!payload || typeof payload.vaultSalt !== 'string' || typeof payload.writeToken !== 'string') {
+      return c.json({ ok: false, error: 'Некорректный формат сейфа REBORN' }, 400);
+    }
+    try {
+      const res = await fetch(`${REBORN_FIREBASE_DB_URL}/sync/${vaultId}.json`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      if (!res.ok) {
+        return c.json({ ok: false, error: `Ошибка записи в облако REBORN (HTTP ${res.status})` }, res.status === 401 || res.status === 403 ? 403 : 502);
+      }
+      return c.json({ ok: true, data: { synced: true, updatedAt: Date.now() } });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка записи в облако REBORN' }, 502);
+    }
+  });
+
   interface StoredSyncVault {
     writeTokenHash: string;
     ciphertext: string;

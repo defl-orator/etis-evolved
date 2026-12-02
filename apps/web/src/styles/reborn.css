@@ -621,11 +621,11 @@ textarea {
 
 .pair-row {
   display: grid;
-  grid-template-columns: 60px 1fr;
-  gap: 16px;
+  grid-template-columns: 72px 1fr;
+  gap: 14px;
   align-items: start;
   padding: 9px 0;
-  cursor: pointer;
+  cursor: default;
   border-radius: 12px;
   transition: opacity var(--transition), background var(--transition);
 }
@@ -2492,41 +2492,66 @@ textarea {
   color: var(--color-text-secondary);
 }
 
-/* Важная пара, живой светофор и таймер */
+/* Важная пара (колокольчик рядом с типом, красный ТОЛЬКО тип пары — как в Reborn!) */
 .pair-tag-wrap {
-  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0;
 }
 
 .pair-important-btn {
-  position: absolute;
-  inset: 0;
+  width: 0;
+  height: 18px;
+  margin-right: 0;
+  padding: 0;
   border: none;
-  border-radius: 8px;
-  background: var(--color-red);
-  color: #ffffff;
+  background: transparent;
+  color: var(--color-text-secondary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   opacity: 0;
-  transition: opacity var(--transition);
+  visibility: hidden;
+  overflow: hidden;
+  transition: width 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275),
+    margin 0.2s ease,
+    opacity 0.18s ease,
+    color 0.18s ease,
+    transform 0.18s ease;
 }
 
 .pair-row:hover .pair-important-btn,
 .pair-important-btn.active {
+  width: 17px;
+  margin-right: 3px;
   opacity: 1;
+  visibility: visible;
 }
 
-.pair-row.is-important {
-  background: var(--color-red-soft);
-  border-radius: 14px;
-}
-
-.pair-row.is-important .pair-subject {
+.pair-important-btn:hover,
+.pair-important-btn.active {
   color: var(--color-red);
+}
+
+.pair-important-btn:hover {
+  transform: scale(1.15);
+}
+
+.pair-row.is-important .pair-type-tag {
+  color: var(--color-red) !important;
+  background: transparent !important;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .pair-row:hover .pair-important-btn:not(.active) {
+    width: 0;
+    margin-right: 0;
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
 }
 
 .pair-row.is-live {
@@ -2539,6 +2564,66 @@ textarea {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.pair-subject-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  margin: 0;
+  text-align: left;
+  font-family: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color var(--transition);
+}
+
+.pair-subject-btn:hover {
+  color: var(--color-accent-primary);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Кнопка карандаша справа от преподавателя (как в Reborn!) */
+.pair-edit-pencil-btn {
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 8px;
+  padding: 0;
+  cursor: pointer;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+}
+
+.pair-row:hover .pair-edit-pencil-btn,
+.pair-edit-pencil-btn.has-note,
+.pair-edit-pencil-btn:focus-visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.pair-edit-pencil-btn.has-note {
+  color: var(--color-accent-primary);
+}
+
+.pair-edit-pencil-btn:hover {
+  background: var(--color-highlight);
+  color: var(--color-accent-primary);
+  transform: scale(1.08);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .pair-edit-pencil-btn {
+    opacity: 0.72;
+    visibility: visible;
+  }
 }
 
 .live-pair-badge {
@@ -2588,13 +2673,195 @@ textarea {
   color: var(--color-blue);
 }
 
+/* «Оценить» видно ТОЛЬКО при ховере на ПК (на мобильных — свайп вправо) */
 .pair-eval-pill {
   background: var(--color-warning-soft);
   color: var(--color-warning);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, transform 0.18s ease;
+}
+
+.pair-row:hover .pair-eval-pill,
+.pair-eval-pill:focus-visible {
+  opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .pair-eval-pill {
+    display: none;
+  }
 }
 
 .window-row.is-past {
   opacity: 0.45;
+}
+
+/* ==================== ОБНОВЛЁННОЕ ОКНО ГОСТЕВОГО ПОИСКА И КАРТОЧКИ ПРЕДМЕТА ==================== */
+.guest-modal-shell {
+  width: min(680px, 94vw);
+  max-height: 86vh;
+  background: var(--color-body);
+  border-radius: 26px;
+  border: 1px solid var(--color-divider);
+  box-shadow: var(--shadow-dialog);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.guest-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-divider);
+  flex-shrink: 0;
+}
+
+.guest-header-badge {
+  width: 40px;
+  height: 40px;
+  border-radius: 14px;
+  background: var(--accent-gradient);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.guest-modal-title {
+  margin: 0;
+  font-size: 1.08rem;
+  font-weight: 800;
+  color: var(--color-text-primary);
+  line-height: 1.25;
+}
+
+.guest-modal-sub {
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+}
+
+.guest-icon-circle-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: none;
+  background: var(--color-highlight);
+  color: var(--color-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--transition), transform var(--transition);
+}
+
+.guest-icon-circle-btn:hover {
+  background: var(--color-highlight-hover);
+  transform: scale(1.04);
+}
+
+.guest-modal-body {
+  padding: 18px 22px 22px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.guest-tabs-capsule {
+  padding: 4px;
+  background: var(--color-card);
+  border: 1px solid var(--color-divider);
+}
+
+.guest-tabs-capsule .segment-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 10px;
+  font-size: 0.88rem;
+}
+
+.guest-filter-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.guest-field-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.guest-field-label {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.guest-clean-select {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  font-weight: 600;
+  text-align: right;
+  outline: none;
+  cursor: pointer;
+}
+
+.guest-search-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 16px;
+}
+
+.guest-search-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.94rem;
+  outline: none;
+}
+
+.guest-search-input::placeholder {
+  color: var(--color-text-secondary);
+}
+
+.guest-clear-btn {
+  border: none;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
 }
 
 /* Прогноз оценок и кликабельные капсулы истории КТ */

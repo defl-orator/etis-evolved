@@ -30,6 +30,7 @@ import { DEFAULT_ACCENT_CONFIG } from '../features/theme';
 import { decryptE2EE, encryptE2EE } from '../features/crypto';
 import {
   getLastCloudSyncTs,
+  isRebornMasterKey,
   pullCloudSync,
   pushCloudSync,
 } from '../features/cloudSync';
@@ -97,7 +98,11 @@ export function ProfileModal({
       const res = await pushCloudSync(localData);
       onMarkEncrypted();
       setLastCloudTs(res.updatedAt);
-      setE2eeStatus('Зашифрованный снимок успешно отправлен в облако Cloudflare KV!');
+      setE2eeStatus(
+        res.provider === 'reborn'
+          ? 'Синхронизировано с облаком ЕТИС REBORN (Firebase E2EE)!'
+          : 'Зашифрованный снимок отправлен в облако ЕТИС EVOLVED (Cloudflare KV)!',
+      );
       emitPush('Облачная синхронизация', 'Данные зашифрованы и сохранены в облаке', 'success');
     } catch (err) {
       setE2eeError(err instanceof Error ? err.message : 'Ошибка отправки в облако');
@@ -116,7 +121,7 @@ export function ProfileModal({
     setE2eeError(null);
     setE2eeStatus(null);
     try {
-      const res = await pullCloudSync(keyToUse);
+      const res = await pullCloudSync(keyToUse, localData);
       if (!res.exists || !res.payload) {
         setE2eeError('Для этого ключа в облаке пока нет сохранённых данных.');
         return;
@@ -131,7 +136,9 @@ export function ProfileModal({
       if (res.updatedAt) setLastCloudTs(res.updatedAt);
       setConnectKeyInput('');
       setE2eeStatus(
-        `Данные успешно загружены из облака${res.deviceLabel ? ` (${res.deviceLabel})` : ''}!`,
+        res.provider === 'reborn'
+          ? 'Сейф ЕТИС REBORN подключён — темы, настройки и заметки синхронизированы!'
+          : `Данные загружены из облака${res.deviceLabel ? ` (${res.deviceLabel})` : ''}!`,
       );
       emitPush('Облако подключено', 'Настройки, заметки и пары синхронизированы', 'success');
     } catch (err) {
@@ -406,8 +413,10 @@ export function ProfileModal({
                       <div className="modal-row-sub">
                         {localData.syncEnabled
                           ? lastCloudTs > 0
-                            ? `Синхронизировано: ${new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(lastCloudTs))}`
-                            : 'Cloudflare KV · Zero-Knowledge AES-GCM-256'
+                            ? `${isRebornMasterKey(localData.recoveryKey) ? 'Совместим с ЕТИС REBORN' : 'Облако EVOLVED'} · ${new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(lastCloudTs))}`
+                            : isRebornMasterKey(localData.recoveryKey)
+                              ? 'Совместим с ЕТИС REBORN (E2EE AES-GCM-256)'
+                              : 'Cloudflare KV · Zero-Knowledge AES-GCM-256'
                           : 'Синхронизация отключена (только локально)'}
                       </div>
                     </div>
@@ -501,7 +510,7 @@ export function ProfileModal({
                     <div style={{ display: 'flex', gap: 8 }}>
                       <input
                         className="input"
-                        placeholder="Подключить ключ с другого устройства (EVLD-…)"
+                        placeholder="Ключ ЕТИС REBORN (XXXXX-XXXXX-...) или EVLD-..."
                         value={connectKeyInput}
                         onChange={(e) => setConnectKeyInput(e.target.value)}
                       />

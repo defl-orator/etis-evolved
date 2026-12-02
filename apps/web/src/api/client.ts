@@ -271,6 +271,10 @@ export function fetchGenericEtisPage(pageId: string, href?: string): Promise<Gen
   return apiFetch<GenericEtisPage>(`/api/page/${encodeURIComponent(pageId)}${qs}`);
 }
 
+export function fetchSubjectDetails(href: string): Promise<GenericEtisPage> {
+  return apiFetch<GenericEtisPage>(`/api/subject?href=${encodeURIComponent(href)}`);
+}
+
 /* ==================== СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
 export function fetchCertificates(): Promise<ICertificatesPage> {
   return apiFetch<ICertificatesPage>('/api/certificates');

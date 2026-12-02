@@ -13,6 +13,7 @@ export interface IPair {
   isDistance?: boolean;
   isPast?: boolean;
   isCustom?: boolean;
+  subjectLink?: string;
   onlineLink?: string;
   evalLink?: string;
   source?: 'etis' | 'custom' | 'ics' | 'docx';

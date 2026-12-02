@@ -53,12 +53,14 @@ interface TimetableViewProps {
   onToggleImportantPair: (pairId: string) => void;
   onOpenTimetableModal: (modal: TimetableModalType, shareWeekday?: string) => void;
   onOpenPairModal: (pair: IPair, dayIso?: string) => void;
+  onOpenSubjectInfo: (pair: IPair) => void;
 }
 
 interface DisplayDayGroup {
   key: string;
   weekday: string;
   title: string;
+  startDateLabel: string;
   dateLabel: string;
   isoDate?: string;
   isToday?: boolean;
@@ -68,9 +70,9 @@ interface DisplayDayGroup {
 }
 
 function toMins(hm: string): number {
-  const [h, m] = hm.split(':').map(Number);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return -1;
-  return h * 60 + m;
+  const m = hm.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return -1;
+  return Number.parseInt(m[1], 10) * 60 + Number.parseInt(m[2], 10);
 }
 
 function formatDuration(mins: number): string {
@@ -84,6 +86,48 @@ function formatDuration(mins: number): string {
 function getTodayIso(now: Date): string {
   const pad = (n: number) => String(n).padStart(2, '0');
   return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+/**
+ * Форматирует объединённый диапазон дат выходных (точно как в ETIS Reborn days-off.js):
+ * - В одном месяце: "7–9 сентября"
+ * - Через границу месяца: "30 ноября – 5 декабря"
+ */
+function formatMergedDateRange(startDateStr: string, endDateStr: string): string {
+  if (!startDateStr || !endDateStr) return startDateStr || endDateStr || '';
+  if (startDateStr === endDateStr) return startDateStr;
+
+  const s1 = startDateStr.replace(/\s*г\.?$/i, '').trim();
+  const s2 = endDateStr.replace(/\s*г\.?$/i, '').trim();
+
+  const textRegex = /^(\d{1,2})\s+([а-яёА-ЯЁ]+)(?:\s+(\d{4}))?/i;
+  const m1 = s1.match(textRegex);
+  const m2 = s2.match(textRegex);
+
+  if (m1 && m2) {
+    const d1 = m1[1];
+    const month1 = m1[2];
+    const d2 = m2[1];
+    const month2 = m2[2];
+    const y2 = m2[3] || m1[3] || '';
+
+    if (month1.toLowerCase() === month2.toLowerCase()) {
+      return `${d1}–${d2} ${month1}${y2 ? ' ' + y2 : ''}`;
+    }
+    return `${d1} ${month1} – ${d2} ${month2}${y2 ? ' ' + y2 : ''}`;
+  }
+
+  const numRegex = /^(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?/;
+  const n1 = s1.match(numRegex);
+  const n2 = s2.match(numRegex);
+  if (n1 && n2) {
+    if (n1[2] === n2[2]) {
+      return `${Number.parseInt(n1[1], 10)}–${Number.parseInt(n2[1], 10)}.${n1[2]}${n2[3] ? '.' + n2[3] : ''}`;
+    }
+    return `${s1} – ${s2}`;
+  }
+
+  return `${s1} – ${s2}`;
 }
 
 function getWindowBetween(prev: IPair, next: IPair, includeCustom: boolean): number {
@@ -115,6 +159,12 @@ function hasLunchBetween(prev: IPair | null, next: IPair): boolean {
   return prevEnd > 0 && prevEnd <= 13 * 60 + 10 && nextStart >= 13 * 60 + 25;
 }
 
+function resolveEvalUrl(raw: string): string {
+  return raw.startsWith('http')
+    ? raw
+    : `https://student.psu.ru/pls/stu_cus_et/${raw.replace(/^\/+/, '')}`;
+}
+
 export function TimetableView({
   timetable,
   selectedWeek,
@@ -130,6 +180,7 @@ export function TimetableView({
   onToggleImportantPair,
   onOpenTimetableModal,
   onOpenPairModal,
+  onOpenSubjectInfo,
 }: TimetableViewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreStatus, setMoreStatus] = useState<'idle' | 'loading' | 'done'>('idle');
@@ -140,9 +191,8 @@ export function TimetableView({
   const [now, setNow] = useState(() => new Date());
   const prevFetchingRef = useRef(false);
   const touchStartX = useRef<number | null>(null);
-  const pairSwipeRef = useRef<{ x: number; y: number; pair: IPair; dayIso?: string } | null>(null);
+  const pairSwipeRef = useRef<{ x: number; y: number; pair: IPair; dayIso?: string; isPast: boolean } | null>(null);
 
-  // Живые часы для светофора, таймера пар и затемнения прошедших пар (раз в 30 сек)
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 30_000);
     return () => window.clearInterval(id);
@@ -154,7 +204,6 @@ export function TimetableView({
     else setSelectedDayIndex(0);
   }, [timetable.week, timetable.days]);
 
-  // Анимация кнопки •••: загрузка (крутится) → галочка (750мс) → •••
   useEffect(() => {
     if (isWeekFetching) {
       setMenuOpen(false);
@@ -190,12 +239,18 @@ export function TimetableView({
           .filter((e) => e.weekday === day.weekday)
           .map((e) => e.pair);
 
+        // Числовая сортировка по минутам начала пары (устраняет баг "11:30" раньше "9:45")
         const merged = [...day.pairs, ...extraCustom, ...extraIcs]
           .map((p) => {
             const ov = pairOverrides[p.id];
             return ov ? { ...p, ...ov } : p;
           })
-          .sort((a, b) => a.timeStart.localeCompare(b.timeStart));
+          .sort((a, b) => {
+            const ma = toMins(a.timeStart);
+            const mb = toMins(b.timeStart);
+            if (ma >= 0 && mb >= 0 && ma !== mb) return ma - mb;
+            return (a.position || 99) - (b.position || 99);
+          });
 
         return { ...day, pairs: merged };
       });
@@ -210,6 +265,7 @@ export function TimetableView({
           key: `${target.weekday}-${target.dateLabel}`,
           weekday: target.weekday,
           title: target.weekday,
+          startDateLabel: target.dateLabel,
           dateLabel: target.dateLabel,
           isoDate: target.isoDate,
           isToday: target.isToday,
@@ -229,19 +285,15 @@ export function TimetableView({
       const prev = result[result.length - 1];
 
       if (settings.mergeDaysOff && isOff && prev?.isDaysOff) {
-        const firstDayNum = prev.dateLabel.match(/\d+/)?.[0] ?? '';
-        const nextDayMatch = day.dateLabel.match(/^(\d+)\s+(.+)$/);
         prev.title = `${prev.title.split('–')[0]}–${day.weekday}`;
-        prev.dateLabel =
-          firstDayNum && nextDayMatch
-            ? `${firstDayNum}–${nextDayMatch[1]} ${nextDayMatch[2]}`
-            : `${prev.dateLabel} — ${day.dateLabel}`;
+        prev.dateLabel = formatMergedDateRange(prev.startDateLabel, day.dateLabel);
         prev.daysCount += 1;
       } else {
         result.push({
           key: `${day.weekday}-${day.dateLabel}`,
           weekday: day.weekday,
           title: day.weekday,
+          startDateLabel: day.dateLabel,
           dateLabel: day.dateLabel,
           isoDate: day.isoDate,
           isToday: day.isToday,
@@ -273,10 +325,10 @@ export function TimetableView({
     if (dx > 0 && selectedWeek > timetable.weekInfo.first) onSelectWeek(selectedWeek - 1);
   };
 
-  const onPairTouchStart = (e: React.TouchEvent, pair: IPair, dayIso?: string) => {
+  const onPairTouchStart = (e: React.TouchEvent, pair: IPair, dayIso: string | undefined, isPast: boolean) => {
     const t = e.touches[0];
     if (!t) return;
-    pairSwipeRef.current = { x: t.clientX, y: t.clientY, pair, dayIso };
+    pairSwipeRef.current = { x: t.clientX, y: t.clientY, pair, dayIso, isPast };
   };
 
   const onPairTouchEnd = (e: React.TouchEvent) => {
@@ -288,14 +340,17 @@ export function TimetableView({
     const dx = t.clientX - start.x;
     const dy = Math.abs(t.clientY - start.y);
     if (dy > 45 || Math.abs(dx) < 60) return;
-    // Предотвращаем переключение недели при свайпе по конкретной паре
     touchStartX.current = null;
     if (dx < -60) {
-      // Свайп влево — открыть заметку/настройки пары (как в Reborn!)
+      // Свайп влево — открыть заметку/настройки пары
       onOpenPairModal(start.pair, start.dayIso);
     } else if (dx > 60) {
-      // Свайп вправо — пометить пару важной (как в Reborn!)
-      onToggleImportantPair(start.pair.id);
+      // Свайп вправо: для прошедшей пары с оценкой — открыть оценку, иначе — переключить «Важное»
+      if (start.isPast && start.pair.evalLink) {
+        window.open(resolveEvalUrl(start.pair.evalLink), '_blank', 'noopener,noreferrer');
+      } else {
+        onToggleImportantPair(start.pair.id);
+      }
     }
   };
 
@@ -410,7 +465,7 @@ export function TimetableView({
         </div>
       </div>
 
-      {/* Режим «По дням» (из ETIS-mobile) */}
+      {/* Режим «По дням» */}
       {settings.scheduleViewMode === 'day' && enrichedDays.length > 0 && (
         <div className="segmented-capsule" style={{ padding: 4 }}>
           {enrichedDays.map((d, idx) => {
@@ -440,6 +495,9 @@ export function TimetableView({
         const isTodayReal = day.isoDate ? day.isoDate === todayIso : Boolean(day.isToday);
         const isLunchNow = isTodayReal && nowMins >= 13 * 60 + 5 && nowMins < 13 * 60 + 30;
 
+        // Последовательная нумерация учебных пар дня как в ЕТИС REBORN (1 пара, 2 пара, 3 пара...)
+        let sequentialPairNum = 0;
+
         return (
           <article key={day.key} className="reborn-card day-card">
             <header className="day-header">
@@ -463,13 +521,15 @@ export function TimetableView({
               </div>
               <div className="day-header-right">
                 {!settings.datesOnLeft && <span className="day-date">{day.dateLabel}</span>}
-                <button
-                  className="day-share-btn"
-                  onClick={() => onOpenTimetableModal('share', day.weekday)}
-                  title="Поделиться днём (PNG / Текст)"
-                >
-                  <ShareNetwork size={16} />
-                </button>
+                {!day.isDaysOff && (
+                  <button
+                    className="day-share-btn"
+                    onClick={() => onOpenTimetableModal('share', day.weekday)}
+                    title="Поделиться днём (PNG / Текст)"
+                  >
+                    <ShareNetwork size={16} />
+                  </button>
+                )}
               </div>
             </header>
 
@@ -488,6 +548,10 @@ export function TimetableView({
                 </div>
               ) : (
                 day.pairs.map((pair, idx) => {
+                  const isConsOrPersonal =
+                    pair.type === 'consultation' || pair.type === 'external';
+                  const displayPairNumber = isConsOrPersonal ? 0 : ++sequentialPairNum;
+
                   const prevPair = idx > 0 ? day.pairs[idx - 1] : null;
                   const windowCount =
                     settings.showWindows && prevPair
@@ -521,7 +585,13 @@ export function TimetableView({
                         (n.carryOver && n.subject.toLowerCase() === pair.subject.toLowerCase())),
                   );
                   const isImportant = importantPairIds.includes(pair.id);
-                  const isPast = settings.dimPastPairs && !isNowActive && isPairPastLive(day, pair);
+                  const pairHasPassed = !isNowActive && isPairPastLive(day, pair);
+                  const isPastDimmed = settings.dimPastPairs && pairHasPassed;
+                  const canEvaluate =
+                    pairHasPassed &&
+                    Boolean(pair.evalLink) &&
+                    pair.source === 'etis' &&
+                    pair.type !== 'consultation';
                   const isLast = idx === day.pairs.length - 1;
 
                   return (
@@ -577,35 +647,48 @@ export function TimetableView({
                       )}
 
                       <div
-                        className={`pair-row ${isPast ? 'is-past' : ''} ${isImportant ? 'is-important' : ''} ${isNowActive ? 'is-live' : ''}`}
-                        onClick={() => onOpenPairModal(pair, day.isoDate)}
-                        onTouchStart={(e) => onPairTouchStart(e, pair, day.isoDate)}
+                        className={`pair-row ${isPastDimmed ? 'is-past' : ''} ${isImportant ? 'is-important' : ''} ${isNowActive ? 'is-live' : ''}`}
+                        onTouchStart={(e) => onPairTouchStart(e, pair, day.isoDate, pairHasPassed)}
                         onTouchEnd={onPairTouchEnd}
-                        title="Клик — заметка/настройки · Свайп влево — заметка · вправо — важное"
                       >
                         <div className="pair-left">
                           <div className="pair-tag-wrap">
+                            {(!pairHasPassed || isImportant) && (
+                              <button
+                                type="button"
+                                className={`pair-important-btn ${isImportant ? 'active' : ''}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  onToggleImportantPair(pair.id);
+                                }}
+                                title={isImportant ? 'Снять отметку «Важное»' : 'Пометить пару важной'}
+                              >
+                                {isImportant ? <BellRinging size={14} weight="fill" /> : <Bell size={14} />}
+                              </button>
+                            )}
                             <div className={`pair-type-tag ${pair.type}`}>{pair.shortType}</div>
-                            <button
-                              type="button"
-                              className={`pair-important-btn ${isImportant ? 'active' : ''}`}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onToggleImportantPair(pair.id);
-                              }}
-                              title={isImportant ? 'Снять отметку «Важное»' : 'Пометить пару важной'}
-                            >
-                              {isImportant ? <BellRinging size={14} weight="fill" /> : <Bell size={14} />}
-                            </button>
                           </div>
-                          {pair.position > 0 && <div className="pair-pos">{pair.position} пара</div>}
+                          {displayPairNumber > 0 && <div className="pair-pos">{displayPairNumber} пара</div>}
                           <div className="pair-time">{pair.timeStart}</div>
-                          {pair.position === 0 && <div className="pair-time">{pair.timeEnd}</div>}
+                          {displayPairNumber === 0 && pair.timeEnd && (
+                            <div className="pair-time">{pair.timeEnd}</div>
+                          )}
                         </div>
 
                         <div style={{ minWidth: 0 }}>
                           <div className="pair-subject-line">
-                            <span className="pair-subject">{pair.subject}</span>
+                            {pair.subjectLink ? (
+                              <button
+                                type="button"
+                                className="pair-subject pair-subject-btn"
+                                onClick={() => onOpenSubjectInfo(pair)}
+                                title="Открыть описание дисциплины"
+                              >
+                                {pair.subject}
+                              </button>
+                            ) : (
+                              <span className="pair-subject">{pair.subject}</span>
+                            )}
                             {isNowActive && (
                               <span className="live-pair-badge">
                                 <span className="live-red-dot" />
@@ -645,25 +728,28 @@ export function TimetableView({
                                 {pair.teacher}
                               </span>
                             )}
-                            {pair.evalLink && (
+                            <button
+                              type="button"
+                              className={`pair-edit-pencil-btn ${hasNote ? 'has-note' : ''}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenPairModal(pair, day.isoDate);
+                              }}
+                              title={hasNote ? 'Редактировать заметку и настройки пары' : 'Добавить заметку или настроить пару'}
+                            >
+                              <PencilSimple size={14} weight={hasNote ? 'fill' : 'regular'} />
+                            </button>
+                            {canEvaluate && (
                               <a
-                                href={
-                                  pair.evalLink.startsWith('http')
-                                    ? pair.evalLink
-                                    : `https://student.psu.ru/pls/stu_cus_et/${pair.evalLink.replace(/^\/+/, '')}`
-                                }
+                                href={resolveEvalUrl(pair.evalLink!)}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="pair-eval-pill"
                                 onClick={(e) => e.stopPropagation()}
+                                title="Оценить занятие"
                               >
                                 <Star size={12} weight="fill" /> Оценить
                               </a>
-                            )}
-                            {hasNote && (
-                              <span className="pair-note-indicator" title="Есть заметка / ДЗ">
-                                <PencilSimple size={14} weight="bold" />
-                              </span>
                             )}
                           </div>
                         </div>

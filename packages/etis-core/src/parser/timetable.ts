@@ -66,6 +66,12 @@ function pad2(n: number): string {
   return String(n).padStart(2, '0');
 }
 
+function normalizeHm(raw: string, fallback: string): string {
+  const m = raw.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return fallback;
+  return `${pad2(Number.parseInt(m[1], 10))}:${m[2]}`;
+}
+
 function parseIsoDateFromLabel(dateLabel: string, refYear: number, refMonth?: number): string | undefined {
   const mText = dateLabel.match(/(\d{1,2})\s+([а-яА-ЯёЁ]+)/i);
   if (mText) {
@@ -158,18 +164,23 @@ export function parseTimeTable(html: string): ITimeTable {
         if (!pairInfo.length) return;
 
         const pairTimeRaw = clean(tr.find('.pair_num .eval').text());
-        const numText = clean(tr.find('.pair_num').text());
-        const parsedPos = Number.parseInt(numText.match(/\d+/)?.[0] ?? '', 10);
-        const position = Number.isFinite(parsedPos) && parsedPos >= 1 && parsedPos <= 8 ? parsedPos : trIdx + 1;
+        const numOnlyText = clean(tr.find('.pair_num').clone().find('.eval').remove().end().text());
+        const parsedPos = Number.parseInt(numOnlyText.match(/\d+/)?.[0] ?? '', 10);
+        const position =
+          Number.isFinite(parsedPos) && parsedPos >= 1 && parsedPos <= 8
+            ? parsedPos
+            : trIdx + 1;
         const [defStart, defEnd] = PAIR_TIMES[position] ?? ['00:00', '00:00'];
-        const timeStart = pairTimeRaw || defStart;
+        const timeStart = normalizeHm(pairTimeRaw, defStart);
         const timeEnd = defEnd;
 
         pairInfo.children().each((lessonIdx, lessonEl) => {
           const lesson = $(lessonEl);
-          const disRaw = clean(lesson.find('.dis').text());
+          const disEl = lesson.find('.dis');
+          const disRaw = clean(disEl.text());
           if (!disRaw) return;
 
+          const subjectLink = disEl.find('a').first().attr('href')?.trim() || undefined;
           const execArr = disciplineRegex.exec(disRaw);
           const subject = execArr ? clean(execArr[1]) : disRaw;
           const { type, label, shortType } = detectPairType(execArr?.[2] ?? '');
@@ -208,6 +219,7 @@ export function parseTimeTable(html: string): ITimeTable {
             building,
             isDistance,
             isPast: computeIsPast(isoDate, timeEnd),
+            subjectLink,
             onlineLink: isDistance && platformHref ? platformHref : undefined,
             evalLink,
             source: 'etis',

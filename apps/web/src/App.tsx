@@ -71,6 +71,7 @@ import {
   DetailedScheduleModal,
   FeedbackModal,
   ShareScheduleModal,
+  SubjectInfoModal,
   WeeklySummaryModal,
 } from './components/TimetableModals';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
@@ -137,6 +138,7 @@ export function App() {
   const [timetableModal, setTimetableModal] = useState<TimetableModalType | null>(null);
   const [shareScope, setShareScope] = useState<string | undefined>(undefined);
   const [activePair, setActivePair] = useState<{ pair: IPair; dayIso?: string } | null>(null);
+  const [activeSubjectPair, setActiveSubjectPair] = useState<IPair | null>(null);
 
   const prevMarksSignatureRef = useRef<string | null>(null);
   const skipNextAutoPushRef = useRef(true);
@@ -234,7 +236,7 @@ export function App() {
     }
     initialCloudPulledRef.current = true;
     const lastLocalTs = getLastCloudSyncTs();
-    pullCloudSync(localData.recoveryKey)
+    pullCloudSync(localData.recoveryKey, localData)
       .then((res) => {
         if (res.exists && res.payload && (res.updatedAt ?? 0) > lastLocalTs) {
           skipNextAutoPushRef.current = true;
@@ -308,6 +310,7 @@ export function App() {
         setTimetableModal(null);
         setMobileDrawerOpen(false);
         setActivePair(null);
+        setActiveSubjectPair(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -868,6 +871,7 @@ export function App() {
                   setTimetableModal(modal);
                 }}
                 onOpenPairModal={(pair, dayIso) => setActivePair({ pair, dayIso })}
+                onOpenSubjectInfo={(pair) => setActiveSubjectPair(pair)}
               />
             )}
           </>
@@ -1042,6 +1046,14 @@ export function App() {
 
       {guestSearchOpen && (
         <GuestTimetableModal onClose={() => setGuestSearchOpen(false)} />
+      )}
+
+      {activeSubjectPair && (
+        <SubjectInfoModal
+          pair={activeSubjectPair}
+          demoMode={demoMode}
+          onClose={() => setActiveSubjectPair(null)}
+        />
       )}
 
       {/* Всплывающие псевдо-пуши в стиле ЕТИС REBORN */}

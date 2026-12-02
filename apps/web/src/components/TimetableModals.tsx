@@ -1,12 +1,14 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowSquareOut,
+  BookOpenText,
   Check,
   Clock,
   Copy,
   DownloadSimple,
   Image as ImageIcon,
   MagnifyingGlass,
+  Paperclip,
   Plus,
   ShareNetwork,
   Star,
@@ -14,7 +16,8 @@ import {
   UploadSimple,
   X,
 } from '@phosphor-icons/react';
-import type { ITimeTable } from '@etis-pwa/core';
+import type { GenericEtisPage, IPair, ITimeTable } from '@etis-pwa/core';
+import { fetchSubjectDetails, getEtisFileUrl } from '../api/client';
 import type { ConsultationItem, RebornSettings } from '../features/store';
 import {
   exportTimetableToIcs,
@@ -702,6 +705,214 @@ export function FeedbackModal({ onClose }: FeedbackModalProps) {
             </div>
           </div>
         </form>
+      </div>
+    </div>
+  );
+}
+
+
+/* ==================== 8. ОПИСАНИЕ ПРЕДМЕТА / ТЕМАТИКА (stu.tpr / stu.theme) ==================== */
+interface SubjectInfoModalProps {
+  pair: IPair;
+  demoMode?: boolean;
+  onClose: () => void;
+}
+
+export function SubjectInfoModal({ pair, demoMode, onClose }: SubjectInfoModalProps) {
+  const [data, setData] = useState<GenericEtisPage | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const originalUrl = pair.subjectLink
+    ? pair.subjectLink.startsWith('http')
+      ? pair.subjectLink
+      : `https://student.psu.ru/pls/stu_cus_et/${pair.subjectLink.replace(/^\/+/, '')}`
+    : null;
+
+  useEffect(() => {
+    if (!pair.subjectLink) {
+      setLoading(false);
+      return;
+    }
+    if (demoMode) {
+      setData({
+        title: pair.subject,
+        submenu: [],
+        blocks: [
+          {
+            type: 'card',
+            title: `${pair.typeLabel} · ${pair.teacher || 'ПГНИУ'}`,
+            paragraphs: [
+              'В реальном аккаунте здесь загружается полная карточка дисциплины (stu.tpr): тематический план, распределение баллов по контрольным точкам и прикреплённые учебные материалы.',
+            ],
+            links: [],
+          },
+        ],
+      });
+      setLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    setLoading(true);
+    setError(null);
+    fetchSubjectDetails(pair.subjectLink)
+      .then((res) => {
+        if (!cancelled) setData(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Не удалось загрузить описание предмета');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [pair, demoMode]);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="guest-modal-shell"
+        style={{ maxWidth: 720 }}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="guest-modal-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <div className="guest-header-badge">
+              <BookOpenText size={20} weight="bold" />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <h3 className="guest-modal-title">{pair.subject}</h3>
+              <div className="guest-modal-sub">
+                {[pair.typeLabel, pair.teacher, pair.audience].filter(Boolean).join(' · ')}
+              </div>
+            </div>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+            {originalUrl && (
+              <a
+                href={originalUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="btn"
+                style={{ padding: '7px 12px', fontSize: '0.8rem' }}
+                title="Открыть в ЕТИС"
+              >
+                <ArrowSquareOut size={15} /> ЕТИС
+              </a>
+            )}
+            <button type="button" className="guest-icon-circle-btn" onClick={onClose}>
+              <X size={18} />
+            </button>
+          </div>
+        </div>
+
+        <div className="guest-modal-body">
+          {loading && (
+            <div className="modal-group-card" style={{ padding: 18 }}>
+              <span className="muted">Загружаем программу и описание предмета из ЕТИС…</span>
+            </div>
+          )}
+          {error && (
+            <div className="modal-group-card" style={{ padding: 18, color: 'var(--color-red)' }}>
+              {error}
+            </div>
+          )}
+          {!loading && !error && data && (
+            <>
+              {data.blocks.length === 0 && (
+                <div className="modal-group-card" style={{ padding: 18 }}>
+                  <span className="muted">В ЕТИС пока нет подробного описания для этой дисциплины.</span>
+                </div>
+              )}
+              {data.blocks.map((block, idx) => {
+                if (block.type === 'heading') {
+                  return (
+                    <h4 key={idx} className="section-page-h2" style={{ margin: '4px 0 0', fontSize: '0.96rem' }}>
+                      {block.text}
+                    </h4>
+                  );
+                }
+                if (block.type === 'notice') {
+                  return (
+                    <div key={idx} className="modal-group-card muted" style={{ padding: 14, lineHeight: 1.5 }}>
+                      {block.text}
+                    </div>
+                  );
+                }
+                if (block.type === 'table') {
+                  return (
+                    <div key={idx} className="reborn-card grades-table-card" style={{ overflowX: 'auto' }}>
+                      <table className="evolved-table">
+                        {block.headers.length > 0 && (
+                          <thead>
+                            <tr>
+                              {block.headers.map((h, hi) => (
+                                <th key={hi}>{h}</th>
+                              ))}
+                            </tr>
+                          </thead>
+                        )}
+                        <tbody>
+                          {block.rows.map((row, ri) => (
+                            <tr key={ri}>
+                              {row.map((cell, ci) => (
+                                <td key={ci} className={ci === 0 ? 'col-primary' : ''}>
+                                  {cell.href ? (
+                                    <a
+                                      href={getEtisFileUrl(cell.href)}
+                                      target="_blank"
+                                      rel="noreferrer"
+                                      className="topic-link"
+                                    >
+                                      {cell.text}
+                                    </a>
+                                  ) : (
+                                    cell.text
+                                  )}
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={idx} className="modal-group-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
+                    {block.title && <div style={{ fontWeight: 700 }}>{block.title}</div>}
+                    {block.paragraphs.map((p, pi) => (
+                      <p key={pi} className="announce-paragraph" style={{ margin: 0 }}>
+                        {p}
+                      </p>
+                    ))}
+                    {block.links.length > 0 && (
+                      <div className="announce-attachments">
+                        {block.links.map((ln, li) => (
+                          <a
+                            key={li}
+                            href={getEtisFileUrl(ln.href)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="attachment-pill"
+                          >
+                            <Paperclip size={14} /> {ln.text}
+                          </a>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
