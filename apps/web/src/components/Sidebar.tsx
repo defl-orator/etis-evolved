@@ -98,7 +98,7 @@ interface FolderDef {
   id: string;
   label: string;
   icon: React.ReactNode;
-  items: { id: PageId; label: string; icon: React.ReactNode }[];
+  items: { id: PageId; label: string; icon: (active: boolean) => React.ReactNode }[];
   showStudentCard?: boolean;
 }
 
@@ -140,17 +140,17 @@ export function Sidebar({
     }
   }, [mobileDrawerOpen]);
 
-  // Точные иконки Phosphor из icon-map.js и mobile-menu.js!
+  // Точные иконки Phosphor из icon-map.js и mobile-menu.js (fill при активной вкладке!)
   const folders: FolderDef[] = [
     {
       id: 'messages',
       label: 'Сообщения',
       icon: <ChatsCircle size={22} weight="regular" />,
       items: [
-        { id: 'announces', label: 'Объявления', icon: <Megaphone size={19} /> },
-        { id: 'messages', label: 'Сообщения от преподавателей', icon: <EnvelopeSimple size={19} /> },
-        { id: 'teachers', label: 'Преподаватели', icon: <Users size={19} /> },
-        { id: 'feedback', label: 'Обратная связь', icon: <ChatsCircle size={19} /> },
+        { id: 'announces', label: 'Объявления', icon: (a) => <Megaphone size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'messages', label: 'Сообщения от преподавателей', icon: (a) => <EnvelopeSimple size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'teachers', label: 'Преподаватели', icon: (a) => <Users size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'feedback', label: 'Обратная связь', icon: (a) => <ChatsCircle size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
@@ -158,9 +158,9 @@ export function Sidebar({
       label: 'Посещаемость',
       icon: <ListChecks size={22} weight="regular" />,
       items: [
-        { id: 'attendance', label: 'Пропущенные занятия', icon: <CalendarX size={19} /> },
-        { id: 'visits-journal', label: 'Журнал посещений', icon: <ListBullets size={19} /> },
-        { id: 'pe-slots', label: 'Запись на физкультуру', icon: <SneakerMove size={19} /> },
+        { id: 'attendance', label: 'Пропущенные занятия', icon: (a) => <CalendarX size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'visits-journal', label: 'Журнал посещений', icon: (a) => <ListBullets size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'pe-slots', label: 'Запись на физкультуру', icon: (a) => <SneakerMove size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
@@ -168,11 +168,11 @@ export function Sidebar({
       label: 'Ресурсы',
       icon: <Books size={22} weight="regular" />,
       items: [
-        { id: 'library', label: 'Библиотека', icon: <Book size={19} /> },
-        { id: 'resources', label: 'Электронные ресурсы', icon: <Globe size={19} /> },
-        { id: 'advice', label: 'Рекомендации и советы', icon: <Lightbulb size={19} /> },
-        { id: 'edu-standard', label: 'Образовательный стандарт', icon: <Bank size={19} /> },
-        { id: 'about', label: 'О ресурсе', icon: <Info size={19} /> },
+        { id: 'library', label: 'Библиотека', icon: (a) => <Book size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'resources', label: 'Электронные ресурсы', icon: (a) => <Globe size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'advice', label: 'Рекомендации и советы', icon: (a) => <Lightbulb size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'edu-standard', label: 'Образовательный стандарт', icon: (a) => <Bank size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'about', label: 'О ресурсе', icon: (a) => <Info size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
@@ -180,11 +180,11 @@ export function Sidebar({
       label: 'Документы',
       icon: <FolderSimple size={22} weight="regular" />,
       items: [
-        { id: 'orders', label: 'Приказы', icon: <ClipboardText size={19} /> },
-        { id: 'certificates', label: 'Заказ справок', icon: <FileText size={19} /> },
-        { id: 'contracts', label: 'Договоры', icon: <Receipt size={19} /> },
-        { id: 'blank-forms', label: 'Бланки форм и документов', icon: <File size={19} /> },
-        { id: 'portfolio', label: 'Портфолио', icon: <FolderUser size={19} /> },
+        { id: 'orders', label: 'Приказы', icon: (a) => <ClipboardText size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'certificates', label: 'Заказ справок', icon: (a) => <FileText size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'contracts', label: 'Договоры', icon: (a) => <Receipt size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'blank-forms', label: 'Бланки форм и документов', icon: (a) => <File size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'portfolio', label: 'Портфолио', icon: (a) => <FolderUser size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
@@ -192,8 +192,8 @@ export function Sidebar({
       label: 'Опросы',
       icon: <ChartBarHorizontal size={22} weight="regular" />,
       items: [
-        { id: 'term-test', label: 'Анкетирование по семестру', icon: <ChatCenteredText size={19} /> },
-        { id: 'surveys', label: 'Специальные опросы', icon: <ChartBarHorizontal size={19} /> },
+        { id: 'term-test', label: 'Анкетирование по семестру', icon: (a) => <ChatCenteredText size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'surveys', label: 'Специальные опросы', icon: (a) => <ChartBarHorizontal size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
@@ -202,9 +202,9 @@ export function Sidebar({
       icon: <IdentificationBadge size={20} weight="regular" />,
       showStudentCard: true,
       items: [
-        { id: 'change-password', label: 'Смена пароля', icon: <Key size={19} /> },
-        { id: 'change-email', label: 'Указать email', icon: <At size={19} /> },
-        { id: 'personal-records', label: 'Смена личной записи', icon: <IdentificationCard size={19} /> },
+        { id: 'change-password', label: 'Смена пароля', icon: (a) => <Key size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'change-email', label: 'Указать email', icon: (a) => <At size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'personal-records', label: 'Смена личной записи', icon: (a) => <IdentificationCard size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
   ];
@@ -243,7 +243,7 @@ export function Sidebar({
         onClick={() => go('teach-plan')}
       >
         <span className="sidebar-nav-icon">
-          <GraduationCap size={22} weight="regular" />
+          <GraduationCap size={22} weight={activePage === 'teach-plan' ? 'fill' : 'regular'} />
         </span>
         <span>Мой учебный план</span>
       </button>
@@ -284,7 +284,7 @@ export function Sidebar({
               onClick={() => toggleFolder(folder.id)}
             >
               <span className="sidebar-nav-icon">
-                {showReplacedHeader && activeChild ? activeChild.icon : folder.icon}
+                {showReplacedHeader && activeChild ? activeChild.icon(true) : folder.icon}
               </span>
               <span>{showReplacedHeader && activeChild ? activeChild.label : folder.label}</span>
               <span
@@ -319,21 +319,24 @@ export function Sidebar({
                       <div className="sidebar-account-divider" />
                     </>
                   )}
-                  {folder.items.map((item) => (
-                    <button
-                      key={item.id}
-                      className={`sidebar-sub-item ${activePage === item.id ? 'active' : ''}`}
-                      onClick={() => {
-                        go(item.id);
-                        setOpenFolders((prev) => ({ ...prev, [folder.id]: false }));
-                      }}
-                    >
-                      <span className="sidebar-nav-icon" style={{ width: 22 }}>
-                        {item.icon}
-                      </span>
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
+                  {folder.items.map((item) => {
+                    const isItemActive = activePage === item.id;
+                    return (
+                      <button
+                        key={item.id}
+                        className={`sidebar-sub-item ${isItemActive ? 'active' : ''}`}
+                        onClick={() => {
+                          go(item.id);
+                          setOpenFolders((prev) => ({ ...prev, [folder.id]: false }));
+                        }}
+                      >
+                        <span className="sidebar-nav-icon" style={{ width: 24 }}>
+                          {item.icon(isItemActive)}
+                        </span>
+                        <span>{item.label}</span>
+                      </button>
+                    );
+                  })}
                   {folder.showStudentCard && (
                     <button
                       className="sidebar-sub-item"
@@ -376,15 +379,6 @@ export function Sidebar({
         </span>
         <span>Дневник</span>
       </button>
-
-      <div className="sidebar-footer">
-        <div className="sidebar-footer-title">ЕТИС EVOLVED</div>
-        <div className="sidebar-footer-sub">
-          <button className="footer-link-btn" onClick={onOpenFeedback}>
-            Нашли ошибку?
-          </button>
-        </div>
-      </div>
     </>
   );
 
@@ -442,7 +436,7 @@ export function Sidebar({
                   className={`mobile-sheet-row ${isActive ? 'is-active-row' : ''}`}
                   onClick={() => go(item.id)}
                 >
-                  {item.icon}
+                  {item.icon(isActive)}
                   <span>{item.label}</span>
                   <CaretRight size={16} color="var(--color-text-muted)" />
                 </button>
@@ -529,7 +523,7 @@ export function Sidebar({
                 className={`mobile-sheet-row ${activeChild ? 'is-active-row' : ''}`}
                 onClick={() => setMobileFolderId(folder.id)}
               >
-                {activeChild ? activeChild.icon : folder.icon}
+                {activeChild ? activeChild.icon(true) : folder.icon}
                 <span>{activeChild ? activeChild.label : folder.label}</span>
                 <CaretRight size={16} color="var(--color-text-muted)" />
               </button>

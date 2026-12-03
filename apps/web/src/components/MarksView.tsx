@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   DownloadSimple,
@@ -30,6 +30,7 @@ interface MarksViewProps {
   marks: ISessionMarks;
   history: ISemesterHistory[];
   historyLoading?: boolean;
+  semesterLoading?: boolean;
   selectedTerm?: number;
   onSelectTerm?: (term: number) => void;
   settings: RebornSettings;
@@ -211,6 +212,7 @@ export function MarksView({
   marks,
   history,
   historyLoading,
+  semesterLoading,
   selectedTerm,
   onSelectTerm,
   settings,
@@ -225,7 +227,29 @@ export function MarksView({
   };
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+
+  // Перехват Ctrl+F / Cmd+F для открытия встроенного поиска Reborn
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        setSearchOpen(true);
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }, 10);
+      } else if (e.key === 'Escape' && searchOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        setSearchOpen(false);
+        setQuery('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [searchOpen]);
   const [exportingPng, setExportingPng] = useState(false);
   const [updatesModal, setUpdatesModal] = useState<{
     subject: string;
@@ -417,60 +441,72 @@ export function MarksView({
         })}
       </div>
 
-      {/* 2-я строка: Единая капсула семестров + [🔍 | 🏆] */}
-      <div className="semester-unified-bar">
-        <div className="semester-inner-track">
-          {semestersList.map((semNum, idx) => {
-            const showSep =
-              idx > 0 && semNum !== selectedSem && semestersList[idx - 1] !== selectedSem;
-            return (
-              <div key={semNum} style={{ display: 'contents' }}>
-                {showSep && <span className="tab-sep" />}
-                <button
-                  className={`semester-seg-btn ${selectedSem === semNum ? 'active' : ''}`}
-                  onClick={() => handleSelectSem(semNum)}
-                >
-                  {selectedSem === semNum ? `${semNum} семестр` : semNum}
-                </button>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="semester-actions-group">
-          <button
-            onClick={() => setSearchOpen((v) => !v)}
-            title="Поиск по предметам и темам"
-            style={{ color: searchOpen ? 'var(--color-accent-primary)' : undefined }}
-          >
-            <MagnifyingGlass size={16} weight="regular" />
-          </button>
-          <span className="tab-sep" style={{ margin: '0 2px' }} />
-          <button onClick={() => setAnalyticsOpen(true)} title="Топ / Аналитика GPA">
-            <Trophy size={16} weight="regular" />
-          </button>
-        </div>
-      </div>
-
-      {searchOpen && (
-        <div className="pill-search-box">
-          <MagnifyingGlass size={17} color="var(--color-text-secondary)" />
-          <input
-            autoFocus
-            placeholder="Поиск по дисциплине или теме КТ…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {query && (
+      {/* 2-я строка: две раздельные капсулы [семестры] + [🔍 | 🏆], а при открытии поиска (или Ctrl+F) поиск заменяет собой весь тулбар! */}
+      <div className="semester-toolbar-row">
+        {searchOpen ? (
+          <div className="pill-search-box inline-toolbar-search">
+            <MagnifyingGlass size={17} color="var(--color-text-secondary)" />
+            <input
+              ref={searchInputRef}
+              autoFocus
+              placeholder="Поиск по дисциплине или теме КТ…"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
             <button
-              style={{ border: 'none', background: 'transparent', color: 'var(--color-text-secondary)', cursor: 'pointer' }}
-              onClick={() => setQuery('')}
+              type="button"
+              className="toolbar-search-close-btn"
+              onClick={() => {
+                setQuery('');
+                setSearchOpen(false);
+              }}
+              title="Закрыть поиск (Esc)"
             >
               <X size={16} />
             </button>
-          )}
-        </div>
-      )}
+          </div>
+        ) : (
+          <>
+            <div className="semester-capsule-card">
+              <div className="semester-inner-track">
+                {semestersList.map((semNum, idx) => {
+                  const showSep =
+                    idx > 0 && semNum !== selectedSem && semestersList[idx - 1] !== selectedSem;
+                  return (
+                    <div key={semNum} style={{ display: 'contents' }}>
+                      {showSep && <span className="tab-sep" />}
+                      <button
+                        className={`semester-seg-btn ${selectedSem === semNum ? 'active' : ''}`}
+                        onClick={() => handleSelectSem(semNum)}
+                      >
+                        {selectedSem === semNum ? `${semNum} семестр` : semNum}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="semester-actions-pill">
+              <button
+                type="button"
+                onClick={() => setSearchOpen(true)}
+                title="Поиск по предметам и темам (Ctrl+F)"
+              >
+                <MagnifyingGlass size={17} weight="regular" />
+              </button>
+              <span className="pill-sep" />
+              <button
+                type="button"
+                onClick={() => setAnalyticsOpen(true)}
+                title="Топ / Аналитика GPA"
+              >
+                <Trophy size={17} weight="regular" />
+              </button>
+            </div>
+          </>
+        )}
+      </div>
 
       {/* Вкладка 1: Оценки за сессии */}
       {subTab === 'sessions' && (
@@ -508,27 +544,38 @@ export function MarksView({
       {/* Вкладка 2: Оценки в семестре (1-в-1 как в ЕТИС REBORN!) */}
       {subTab === 'semester' && (
         <>
-          {filteredCurrent.length === 0 && (
-            <div className="reborn-card muted">Нет контрольных точек за выбранный семестр.</div>
-          )}
-          {filteredCurrent.map((subject) => {
-            // Динамический подсчёт текущего и максимального балла ТОЛЬКО по выставленным КТ (как в Reborn!)
-            const gradedCheckpoints = subject.checkpoints.filter((cp) => !cp.isUnknown);
-            const hasAnyGrades = gradedCheckpoints.length > 0;
-            const calculatedCurrent = Math.round(
-              gradedCheckpoints.reduce((acc, cp) => acc + (cp.isAbsent ? 0 : cp.points), 0) * 10,
-            ) / 10;
-            const calculatedMax = Math.round(
-              gradedCheckpoints.reduce((acc, cp) => acc + (cp.maxScore > 0 ? cp.maxScore : 0), 0) * 10,
-            ) / 10;
+          {semesterLoading ? (
+            <MarksSkeletonList />
+          ) : (
+            <>
+              {filteredCurrent.length === 0 && (
+                <div className="reborn-card muted">Нет контрольных точек за выбранный семестр.</div>
+              )}
+              {filteredCurrent.map((subject) => {
+                // Динамический подсчёт текущего и максимального балла ТОЛЬКО по рейтинговым КТ
+                // (исключаем входное тестирование и КТ с макс. баллом в рейтинг = 0, как в Reborn!)
+                const ratingGradedCheckpoints = subject.checkpoints.filter(
+                  (cp) =>
+                    !cp.isUnknown &&
+                    cp.maxScore > 0 &&
+                    !/входн/i.test(cp.theme) &&
+                    !/входн/i.test(cp.controlType ?? ''),
+                );
+                const hasAnyGrades = ratingGradedCheckpoints.length > 0;
+                const calculatedCurrent = Math.round(
+                  ratingGradedCheckpoints.reduce((acc, cp) => acc + (cp.isAbsent ? 0 : cp.points), 0) * 10,
+                ) / 10;
+                const calculatedMax = Math.round(
+                  ratingGradedCheckpoints.reduce((acc, cp) => acc + cp.maxScore, 0) * 10,
+                ) / 10;
 
-            const finalPoints = hasAnyGrades ? calculatedCurrent : subject.totalPoints;
-            const finalMax = settings.absoluteScores ? 100 : calculatedMax;
-            const showEmptyPill = !hasAnyGrades || finalMax <= 0;
-            const pillStyle = showEmptyPill
-              ? { bg: 'var(--color-highlight)', color: 'var(--color-text-secondary)' }
-              : getScoreCapsuleStyle(finalPoints, finalMax);
-            const tooltipMeta = !showEmptyPill ? getSubjectTooltip(subject, finalPoints) : null;
+                const finalPoints = calculatedCurrent;
+                const finalMax = settings.absoluteScores ? 100 : calculatedMax;
+                const showEmptyPill = !hasAnyGrades || finalMax <= 0;
+                const pillStyle = showEmptyPill
+                  ? { bg: 'var(--color-highlight)', color: 'var(--color-text-secondary)' }
+                  : getScoreCapsuleStyle(finalPoints, finalMax);
+                const tooltipMeta = !showEmptyPill ? getSubjectTooltip(subject, finalPoints) : null;
 
             return (
               <section key={subject.id} className="subject-block">
@@ -698,6 +745,8 @@ export function MarksView({
               </section>
             );
           })}
+            </>
+          )}
         </>
       )}
 

@@ -8,6 +8,7 @@ import {
   Bell,
   BellRinging,
   Books,
+  Bug,
   CalendarBlank,
   CaretRight,
   ChartLineUp,
@@ -70,6 +71,7 @@ interface SettingsModalProps {
   localData: RebornLocalData;
   onUpdateSettings: (patch: Partial<RebornSettings>) => void;
   onRestoreData?: (restored: RebornLocalData) => void;
+  onOpenFeedback?: () => void;
   onClose: () => void;
 }
 
@@ -118,6 +120,7 @@ function formatBuildDate(): string {
 export function SettingsModal({
   localData,
   onUpdateSettings,
+  onOpenFeedback,
   onClose,
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>('general');
@@ -1071,6 +1074,19 @@ export function SettingsModal({
                     </div>
                   </div>
                 </div>
+                {onOpenFeedback && (
+                  <button
+                    type="button"
+                    className="modal-row modal-row-clickable"
+                    onClick={onOpenFeedback}
+                  >
+                    <div className="modal-row-leading">
+                      <Bug size={20} color="var(--color-red)" />
+                      <span className="modal-row-title">Нашли ошибку?</span>
+                    </div>
+                    <CaretRight size={16} color="var(--color-text-secondary)" />
+                  </button>
+                )}
                 <a
                   href="https://github.com/defl-orator/etis-evolved"
                   target="_blank"

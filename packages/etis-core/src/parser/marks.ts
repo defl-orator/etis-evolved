@@ -74,7 +74,7 @@ export function parseSessionMarks(html: string): ISessionMarks {
       const passScore = parseNumber(tds.eq(4).text());
       const currentScoreRaw = clean(tds.eq(5).text());
       const currentScore = currentScoreRaw ? parseNumber(currentScoreRaw) : 0;
-      const maxScore = parseNumber(tds.eq(6).text()) || currentScore || 0;
+      const maxScore = parseNumber(tds.eq(6).text()) || 0;
       const date = clean(tds.eq(7).text()) || undefined;
       const teacher = clean(tds.eq(8).text()) || undefined;
       const rawDataUrl = tds.eq(3).attr('data-url')?.trim();
@@ -84,8 +84,10 @@ export function parseSessionMarks(html: string): ISessionMarks {
       const isUnknown = rawPoints === '' || rawPoints === '-' || rawPoints === '—';
       const points = isUnknown || isAbsent ? 0 : parseNumber(rawPoints);
       const isFailed = Boolean(tr.attr('style'));
+      const isEntranceTest =
+        /входн/i.test(theme) || /входн/i.test(controlType ?? '');
 
-      if (!isUnknown && maxScore > 0) {
+      if (!isUnknown && !isEntranceTest && maxScore > 0) {
         currentMaxSum += maxScore;
       }
 
@@ -111,7 +113,11 @@ export function parseSessionMarks(html: string): ISessionMarks {
     const lastRowFirstText = clean(lastRow.find('td').eq(0).text());
     const hasSummaryRow = /^(всего|итого)(?:[\s:–—-]|$)/i.test(lastRowFirstText);
     const totalFromLastRow = hasSummaryRow ? parseNumber(lastRow.find('td').eq(1).text()) : 0;
-    const sumPoints = checkpoints.reduce((acc, c) => acc + c.points, 0);
+    const sumPoints = checkpoints.reduce((acc, c) => {
+      if (c.isUnknown || c.isAbsent || c.maxScore <= 0) return acc;
+      if (/входн/i.test(c.theme) || /входн/i.test(c.controlType ?? '')) return acc;
+      return acc + c.points;
+    }, 0);
     const totalPoints = totalFromLastRow > 0 ? totalFromLastRow : Math.round(sumPoints * 10) / 10;
 
     // Динамический максимум — сумма maxScore только по выставленным КТ (как в ЕТИС REBORN!)

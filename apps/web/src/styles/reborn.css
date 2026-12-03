@@ -128,6 +128,11 @@ textarea {
   width: 1px;
   height: 15px;
   background: var(--color-divider);
+  transition: opacity 0.15s ease;
+}
+
+.sidebar-header-pill:has(button:hover) .pill-sep {
+  opacity: 0;
 }
 
 .notif-dot {
@@ -200,25 +205,27 @@ textarea {
   transform: translateX(0) rotate(0deg);
 }
 
-/* Раскрывающаяся папка-карточка */
+/* Раскрывающаяся папка-карточка (1-в-1 как в ЕТИС REBORN!) */
 .sidebar-folder {
-  border-radius: 16px;
+  border-radius: 20px;
   border: 1px solid transparent;
-  transition: background 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease, margin 0.22s ease;
-  overflow: hidden;
+  overflow: visible;
+  transition: background 0.25s ease, border-color 0.25s ease, box-shadow 0.25s ease, margin 0.25s ease;
 }
 
 .sidebar-folder.is-open {
   background: var(--color-card);
   border-color: var(--color-divider);
   box-shadow: var(--shadow-main);
-  margin: 4px 0;
+  margin: 6px 0;
+  overflow: hidden;
 }
 
 .sidebar-folder.is-open > .sidebar-nav-item {
   background: var(--color-card-header);
   border-radius: 0;
   border-bottom: 1px solid var(--color-divider);
+  padding: 12px 12px;
   font-weight: 700;
 }
 
@@ -230,11 +237,13 @@ textarea {
 .sidebar-folder-collapse {
   display: grid;
   grid-template-rows: 0fr;
-  transition: grid-template-rows 0.26s cubic-bezier(0.2, 0.8, 0.2, 1);
+  opacity: 0;
+  transition: grid-template-rows 0.28s cubic-bezier(0.4, 0, 0.2, 1), opacity 0.22s ease;
 }
 
 .sidebar-folder.is-open .sidebar-folder-collapse {
   grid-template-rows: 1fr;
+  opacity: 1;
 }
 
 .sidebar-folder-inner {
@@ -244,26 +253,26 @@ textarea {
 .sidebar-folder-children {
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 5px;
+  gap: 3px;
+  padding: 8px 8px 10px;
 }
 
 .sidebar-sub-item {
   display: grid;
-  grid-template-columns: 22px 1fr;
+  grid-template-columns: 24px 1fr;
   align-items: center;
-  gap: 10px;
+  gap: 14px;
   width: 100%;
-  padding: 8px 9px;
-  border-radius: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
   border: none;
   background: transparent;
   color: var(--color-text-primary);
-  font-size: 0.82rem;
+  font-size: 0.92rem;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background var(--transition), color var(--transition);
+  transition: background var(--transition), color var(--transition), transform 0.14s ease;
 }
 
 .sidebar-sub-item span:last-child {
@@ -277,9 +286,9 @@ textarea {
 }
 
 .sidebar-sub-item.active {
-  background: var(--color-accent-active);
-  color: var(--color-accent-primary);
-  font-weight: 600;
+  background: var(--accent-gradient);
+  color: #ffffff;
+  font-weight: 800;
 }
 
 .sidebar-account-row {
@@ -787,7 +796,95 @@ textarea {
   box-shadow: none;
 }
 
-/* Единая капсула: внутри [капсула семестров] + [поиск | топ] (как на Image 6!) */
+/* Раздельные капсулы: [семестры] + [🔍 | 🏆] (как в ЕТИС REBORN!) */
+.semester-toolbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.semester-capsule-card {
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  background: var(--color-card);
+  border-radius: 999px;
+  box-shadow: var(--shadow-main);
+}
+
+.semester-actions-pill {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  height: 42px;
+  padding: 4px 5px;
+  background: var(--color-card);
+  border-radius: 999px;
+  box-shadow: var(--shadow-main);
+}
+
+.semester-actions-pill.single {
+  padding: 4px;
+}
+
+.semester-actions-pill button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: color var(--transition), background var(--transition);
+}
+
+.semester-actions-pill button:hover {
+  color: var(--color-text-primary);
+  background: var(--color-highlight);
+}
+
+.semester-actions-pill .pill-sep {
+  width: 1px;
+  height: 15px;
+  background: var(--color-divider);
+  margin: 0 2px;
+  transition: opacity 0.15s ease;
+}
+
+.semester-actions-pill:has(button:hover) .pill-sep {
+  opacity: 0;
+}
+
+.inline-toolbar-search {
+  min-height: 42px !important;
+  height: 42px !important;
+  animation: modalFadeIn 0.16s ease;
+}
+
+.toolbar-search-close-btn {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--transition), color var(--transition);
+}
+
+.toolbar-search-close-btn:hover {
+  background: var(--color-highlight-hover);
+  color: var(--color-text-primary);
+}
+
 .semester-unified-bar {
   display: flex;
   align-items: center;
@@ -3367,8 +3464,20 @@ textarea {
   border-bottom: 1px solid var(--color-divider);
 }
 
+/* Отступы по бокам (18px) у разделителей между темами, как в Reborn */
+.reborn-marks-table tbody tr:not(:last-child) td:first-child {
+  border-bottom: none;
+  background: linear-gradient(var(--color-divider), var(--color-divider)) no-repeat right bottom / calc(100% - 18px) 1px;
+}
+
+.reborn-marks-table tbody tr:not(:last-child) td:last-child {
+  border-bottom: none;
+  background: linear-gradient(var(--color-divider), var(--color-divider)) no-repeat left bottom / calc(100% - 18px) 1px;
+}
+
 .reborn-marks-table tbody tr:last-child td {
   border-bottom: none;
+  background-image: none;
 }
 
 .reborn-marks-table td.marks-theme-td {

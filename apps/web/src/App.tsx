@@ -146,7 +146,7 @@ export function App() {
   const [activePair, setActivePair] = useState<{ pair: IPair; dayIso?: string } | null>(null);
   const [activeSubjectPair, setActiveSubjectPair] = useState<IPair | null>(null);
 
-  const prevMarksSignatureRef = useRef<string | null>(null);
+  const prevMarksSignatureRef = useRef<Map<number, string>>(new Map());
   const skipNextAutoPushRef = useRef(true);
   const initialCloudPulledRef = useRef(false);
 
@@ -403,19 +403,21 @@ export function App() {
     enabled: isAuth && activePage === 'announces',
   });
 
-  // Детектор обновления баллов КТ → псевдо-пуш (как в ETIS-mobile/Reborn)
+  // Детектор обновления баллов КТ → псевдо-пуш (сравниваем только внутри ОДНОГО и того же семестра!)
   useEffect(() => {
-    if (!marksQuery.data || demoMode) return;
+    if (!marksQuery.data || marksQuery.isPlaceholderData || demoMode) return;
+    const semKey = marksQuery.data.currentSession;
     const sig = marksQuery.data.subjects
-      .map((s) => `${s.name}:${s.totalPoints}`)
+      .map((s) => `${s.name}:${s.totalPoints}:${s.checkpoints.map((c) => `${c.theme}=${c.isUnknown ? '?' : c.points}`).join(',')}`)
       .join('|');
-    if (prevMarksSignatureRef.current && prevMarksSignatureRef.current !== sig) {
+    const prev = prevMarksSignatureRef.current.get(semKey);
+    if (prev !== undefined && prev !== sig) {
       if (localData.settings.notifyMarks) {
         emitPush('Обновились баллы в семестре', 'Проверьте вкладку «Мои оценки»', 'info');
       }
     }
-    prevMarksSignatureRef.current = sig;
-  }, [marksQuery.data, demoMode, localData.settings.notifyMarks]);
+    prevMarksSignatureRef.current.set(semKey, sig);
+  }, [marksQuery.data, marksQuery.isPlaceholderData, demoMode, localData.settings.notifyMarks]);
 
   useEffect(() => {
     if (timetableQuery.data?.student) {
@@ -947,6 +949,7 @@ export function App() {
                 marks={marksQuery.data}
                 history={historyQuery.data ?? []}
                 historyLoading={historyQuery.isLoading}
+                semesterLoading={marksQuery.isFetching && marksQuery.isPlaceholderData}
                 selectedTerm={selectedTerm ?? marksQuery.data.currentSession}
                 onSelectTerm={setSelectedTerm}
                 settings={localData.settings}
@@ -998,6 +1001,10 @@ export function App() {
           localData={localData}
           onUpdateSettings={updateSettings}
           onRestoreData={setLocalData}
+          onOpenFeedback={() => {
+            setSettingsOpen(false);
+            setTimetableModal('feedback');
+          }}
           onClose={() => setSettingsOpen(false)}
         />
       )}

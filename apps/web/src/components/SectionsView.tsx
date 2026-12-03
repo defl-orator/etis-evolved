@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowSquareOut,
@@ -238,6 +238,7 @@ export function SectionsView({
   const [tpMode, setTpMode] = useState('short');
   const [tpSearchOpen, setTpSearchOpen] = useState(false);
   const [subHref, setSubHref] = useState<string | undefined>(undefined);
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
   // Ответ на сообщение преподавателя
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
@@ -255,9 +256,47 @@ export function SectionsView({
 
   useEffect(() => {
     setQuery('');
+    setTpSearchOpen(false);
     setSubHref(undefined);
     setFormStatus(null);
   }, [page]);
+
+  // Перехват Ctrl+F / Cmd+F во всех вкладках с поиском (Учебный план, Объявления, Сообщения и др.)
+  useEffect(() => {
+    const hasSearchOnPage =
+      page === 'teach-plan' ||
+      page === 'announces' ||
+      page === 'messages' ||
+      (page !== 'attendance' &&
+        page !== 'personal-records' &&
+        page !== 'change-password' &&
+        page !== 'change-email' &&
+        page !== 'certificates' &&
+        page !== 'pe-slots' &&
+        page !== 'term-test' &&
+        page !== 'surveys');
+    if (!hasSearchOnPage) return;
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        if (page === 'teach-plan') {
+          setTpSearchOpen(true);
+        }
+        window.setTimeout(() => {
+          searchInputRef.current?.focus();
+          searchInputRef.current?.select();
+        }, 10);
+      } else if (e.key === 'Escape' && page === 'teach-plan' && tpSearchOpen) {
+        e.preventDefault();
+        e.stopPropagation();
+        setTpSearchOpen(false);
+        setQuery('');
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [page, tpSearchOpen]);
 
   const isTeachPlan = page === 'teach-plan';
   const isFeed = page === 'announces' || page === 'messages';
@@ -353,55 +392,63 @@ export function SectionsView({
 
     return (
       <div className="reborn-main">
-        <div className="semester-unified-bar">
-          <div className="semester-inner-track" style={{ overflowX: 'auto' }}>
-            {TEACH_PLAN_MODES.map((m, idx) => {
-              const showSep =
-                idx > 0 && m.id !== tpMode && TEACH_PLAN_MODES[idx - 1].id !== tpMode;
-              return (
-                <div key={m.id} style={{ display: 'contents' }}>
-                  {showSep && <span className="tab-sep" />}
-                  <button
-                    className={`semester-seg-btn ${tpMode === m.id ? 'active' : ''}`}
-                    style={{ whiteSpace: 'nowrap' }}
-                    onClick={() => setTpMode(m.id)}
-                  >
-                    {m.label}
-                  </button>
-                </div>
-              );
-            })}
-          </div>
-          <div className="semester-actions-group">
-            <button
-              onClick={() => setTpSearchOpen((v) => !v)}
-              title="Поиск по учебному плану"
-              style={{ color: tpSearchOpen ? 'var(--color-accent-primary)' : undefined }}
-            >
-              <MagnifyingGlass size={16} />
-            </button>
-          </div>
-        </div>
-
-        {tpSearchOpen && (
-          <div className="pill-search-box">
-            <MagnifyingGlass size={17} color="var(--color-text-secondary)" />
-            <input
-              autoFocus
-              placeholder="Поиск дисциплины…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
+        <div className="semester-toolbar-row">
+          {tpSearchOpen ? (
+            <div className="pill-search-box inline-toolbar-search">
+              <MagnifyingGlass size={17} color="var(--color-text-secondary)" />
+              <input
+                ref={searchInputRef}
+                autoFocus
+                placeholder="Поиск дисциплины…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
               <button
-                style={{ border: 'none', background: 'transparent', color: 'var(--color-text-secondary)', cursor: 'pointer' }}
-                onClick={() => setQuery('')}
+                type="button"
+                className="toolbar-search-close-btn"
+                onClick={() => {
+                  setQuery('');
+                  setTpSearchOpen(false);
+                }}
+                title="Закрыть поиск (Esc)"
               >
                 <X size={16} />
               </button>
-            )}
-          </div>
-        )}
+            </div>
+          ) : (
+            <>
+              <div className="semester-capsule-card">
+                <div className="semester-inner-track" style={{ overflowX: 'auto' }}>
+                  {TEACH_PLAN_MODES.map((m, idx) => {
+                    const showSep =
+                      idx > 0 && m.id !== tpMode && TEACH_PLAN_MODES[idx - 1].id !== tpMode;
+                    return (
+                      <div key={m.id} style={{ display: 'contents' }}>
+                        {showSep && <span className="tab-sep" />}
+                        <button
+                          className={`semester-seg-btn ${tpMode === m.id ? 'active' : ''}`}
+                          style={{ whiteSpace: 'nowrap' }}
+                          onClick={() => setTpMode(m.id)}
+                        >
+                          {m.label}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="semester-actions-pill single">
+                <button
+                  type="button"
+                  onClick={() => setTpSearchOpen(true)}
+                  title="Поиск по учебному плану (Ctrl+F)"
+                >
+                  <MagnifyingGlass size={17} />
+                </button>
+              </div>
+            </>
+          )}
+        </div>
 
         {teachPlanQuery.isLoading && <MarksSkeletonList />}
         {teachPlanQuery.error && (
@@ -497,6 +544,7 @@ export function SectionsView({
         <div className="pill-search-box">
           <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
           <input
+            ref={searchInputRef}
             placeholder="Поиск"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -953,6 +1001,7 @@ export function SectionsView({
       <div className="pill-search-box">
         <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
         <input
+          ref={searchInputRef}
           placeholder={`Поиск в разделе «${genericQuery.data?.title ?? 'ЕТИС'}»…`}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
