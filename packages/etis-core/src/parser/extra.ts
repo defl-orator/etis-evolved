@@ -369,7 +369,7 @@ export function parseTeachPlan(html: string): ITeachPlanSemester[] {
   const semesters: ITeachPlanSemester[] = [];
   let currentSem: ITeachPlanSemester | null = null;
 
-  root.find('h3, table.common').each((elIdx, el) => {
+  root.find('h3, table.teach_plan, table.common').each((elIdx, el) => {
     const node = $(el);
     if (node.is('h3')) {
       const title = clean(node.text());
@@ -393,21 +393,83 @@ export function parseTeachPlan(html: string): ITeachPlanSemester[] {
         semesters.push(currentSem);
       }
 
-      const firstTh = clean(node.find('tr').first().find('th').first().text()) || 'ПРОГРАММЫ ДИСЦИПЛИН';
-      const rows: ITeachPlanRow[] = [];
+      const allTrs = node.find('tr').toArray();
+      if (allTrs.length === 0) return;
 
-      const dataTrs = node.find('tr.cgrldatarow').length
-        ? node.find('tr.cgrldatarow')
-        : node.find('tr');
+      const firstTh = clean($(allTrs[0]).find('th').first().text());
+      const defaultSectionTitle =
+        firstTh &&
+        !/^(дисциплина|наименование|название|предмет|отчетность|трудоемкость)$/i.test(firstTh)
+          ? firstTh
+          : 'Программы дисциплин';
 
-      dataTrs.each((rIdx, trEl) => {
+      const tableSections: { title: string; rows: ITeachPlanRow[] }[] = [];
+      let currentSec: { title: string; rows: ITeachPlanRow[] } | null = null;
+
+      const pushCategory = (rawTitle: string) => {
+        if (!rawTitle || rawTitle.toLowerCase().startsWith('итого')) return;
+        if (currentSec && currentSec.rows.length === 0) {
+          const prevLower = currentSec.title.toLowerCase();
+          const nextLower = rawTitle.toLowerCase();
+          const prevStem = prevLower.slice(0, Math.min(prevLower.length, 6));
+          if (prevStem && nextLower.includes(prevStem)) {
+            currentSec.title = rawTitle;
+          } else {
+            currentSec.title = `${currentSec.title} • ${rawTitle}`;
+          }
+        } else {
+          currentSec = { title: rawTitle, rows: [] };
+          tableSections.push(currentSec);
+        }
+      };
+
+      allTrs.forEach((trEl, rIdx) => {
         const tr = $(trEl);
-        if (tr.find('th').length > 0) return;
+        const ths = tr.find('th');
         const tds = tr.find('td');
+
+        // 1. Заголовочные строки таблицы (th)
+        if (ths.length > 0 && tds.length === 0) {
+          if (ths.length === 1) {
+            const cs = Number.parseInt(ths.eq(0).attr('colspan') ?? '0', 10);
+            const rawTitle = clean(ths.eq(0).text());
+            const lower = rawTitle.toLowerCase();
+            if (
+              cs >= 3 &&
+              rawTitle &&
+              !lower.includes('трудоемкост') &&
+              !lower.includes('отчетност') &&
+              !lower.includes('дисциплина') &&
+              !lower.includes('наименован')
+            ) {
+              pushCategory(rawTitle);
+            }
+          }
+          return;
+        }
+
+        // 2. Строки-категории внутри таблицы семестра (Программы дисциплин, Практики, Производственные практики и т.д.)
+        const singleColspan =
+          tds.length === 1 ? Number.parseInt(tds.eq(0).attr('colspan') ?? '0', 10) : 0;
+        const secondColspan =
+          tds.length === 2 ? Number.parseInt(tds.eq(1).attr('colspan') ?? '0', 10) : 0;
+        const isCategoryRow =
+          (tds.length === 1 && (singleColspan >= 3 || clean(tds.eq(0).text()).length > 0)) ||
+          (tds.length === 2 && clean(tds.eq(0).text()) === '' && secondColspan >= 3);
+
+        if (isCategoryRow) {
+          pushCategory(clean(tr.text()));
+          return;
+        }
+
         if (tds.length < 2) return;
 
+        // 3. Строка дисциплины: пропускаем возможную ячейку фигурной скобки "{" или пустой rowspan-отступ
         let offset = 0;
-        while (offset < tds.length && clean(tds.eq(offset).text()) === '{') {
+        while (
+          offset < tds.length - 1 &&
+          (clean(tds.eq(offset).text()) === '{' || clean(tds.eq(offset).text()) === '')
+        ) {
           offset += 1;
         }
 
@@ -420,9 +482,21 @@ export function parseTeachPlan(html: string): ITeachPlanSemester[] {
         const soloWorkHours = Number.parseInt(clean(tds.eq(offset + 3).text()), 10) || 0;
         const totalRaw = Number.parseInt(clean(tds.eq(offset + 4).text()), 10);
         const totalHours = Number.isFinite(totalRaw) ? totalRaw : classWorkHours + soloWorkHours;
-        const href = subjectCell.find('a').first().attr('href');
 
-        rows.push({
+        const anchor = subjectCell.find('a').first();
+        let href = anchor.attr('href')?.trim();
+        if (!href || href === '#' || href.startsWith('javascript:')) {
+          const onclick = anchor.attr('onclick') ?? '';
+          const m = onclick.match(/['"]([^'"]*(?:stu\.|cust\.|ebl_)[^'"]*)['"]/i);
+          href = m?.[1];
+        }
+
+        if (!currentSec) {
+          currentSec = { title: defaultSectionTitle, rows: [] };
+          tableSections.push(currentSec);
+        }
+
+        currentSec.rows.push({
           id: `tp-row-${elIdx}-${rIdx}`,
           subject,
           reporting,
@@ -433,14 +507,16 @@ export function parseTeachPlan(html: string): ITeachPlanSemester[] {
         });
       });
 
-      if (rows.length > 0) {
-        const section: ITeachPlanSection = {
-          id: `tp-sec-${elIdx}`,
-          sectionTitle: firstTh.toUpperCase(),
-          rows,
-        };
-        currentSem.sections.push(section);
-      }
+      tableSections.forEach((sec, sIdx) => {
+        if (sec.rows.length > 0) {
+          const section: ITeachPlanSection = {
+            id: `tp-sec-${elIdx}-${sIdx}`,
+            sectionTitle: sec.title.toUpperCase(),
+            rows: sec.rows,
+          };
+          currentSem!.sections.push(section);
+        }
+      });
     }
   });
 

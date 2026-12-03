@@ -150,6 +150,7 @@ export function App() {
   const [activePair, setActivePair] = useState<{ pair: IPair; dayIso?: string } | null>(null);
   const [activeSubjectPair, setActiveSubjectPair] = useState<IPair | null>(null);
   const [activeThemeRef, setActiveThemeRef] = useState<{ href: string; title: string } | null>(null);
+  const [activeSectionSubjectRef, setActiveSectionSubjectRef] = useState<{ href: string; title: string } | null>(null);
   const [activeEvalRef, setActiveEvalRef] = useState<{ url: string; title: string; subtitle?: string } | null>(null);
   const [modalFromDrawer, setModalFromDrawer] = useState(false);
 
@@ -965,6 +966,7 @@ export function App() {
         onSelectPage={(page) => {
           setActiveSubjectPair(null);
           setActiveThemeRef(null);
+          setActiveSectionSubjectRef(null);
           setActiveEvalRef(null);
           setActivePage(page);
         }}
@@ -1114,7 +1116,18 @@ export function App() {
           </>
         )}
 
-        {!activeEvalRef && activePage !== 'timetable' && activePage !== 'marks' && (
+        {!activeEvalRef && activePage !== 'timetable' && activePage !== 'marks' && activeSectionSubjectRef && (
+          <SubjectPageView
+            initialHref={activeSectionSubjectRef.href}
+            initialTitle={activeSectionSubjectRef.title}
+            timetable={timetable}
+            demoMode={demoMode}
+            onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
+            onBack={() => setActiveSectionSubjectRef(null)}
+          />
+        )}
+
+        {!activeEvalRef && activePage !== 'timetable' && activePage !== 'marks' && !activeSectionSubjectRef && (
           <SectionsView
             key={activePage}
             page={activePage}
@@ -1129,6 +1142,7 @@ export function App() {
             onPersonalRecordSwitched={(nextStudent) => {
               if (nextStudent) setStudent(nextStudent);
             }}
+            onOpenSubject={(href, title) => setActiveSectionSubjectRef({ href, title })}
             consultations={localData.consultations}
             onImportConsultations={(items) => addConsultationsMany(items)}
             demoMode={demoMode}

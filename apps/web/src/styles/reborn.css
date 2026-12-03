@@ -998,6 +998,15 @@ textarea {
   margin-top: 6px;
 }
 
+.teachplan-semester-block {
+  gap: 16px;
+  margin-top: 8px;
+}
+
+.teachplan-semester-block .section-page-h2 {
+  margin-bottom: -4px;
+}
+
 .subject-outer-header {
   display: flex;
   align-items: center;
@@ -2064,7 +2073,8 @@ textarea {
 }
 
 .login-menu-popover {
-  min-width: 268px;
+  min-width: 280px;
+  max-width: min(328px, calc(100vw - 32px));
   background: var(--color-card);
   border-radius: 20px;
   padding: 6px;
@@ -2086,9 +2096,36 @@ textarea {
   background: transparent;
   color: var(--color-text-primary);
   text-align: left;
+  text-decoration: none;
   font-family: inherit;
   cursor: pointer;
   transition: background 0.14s ease;
+}
+
+.login-menu-divider {
+  height: 1px;
+  background: var(--color-divider);
+  margin: 4px 10px;
+}
+
+.login-menu-about-link {
+  padding: 10px 12px;
+}
+
+.login-menu-about-link .login-menu-text strong {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
+}
+
+.login-menu-external-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--color-accent-primary) !important;
+  font-weight: 700;
+  margin-top: 2px;
 }
 
 .login-menu-item:hover {

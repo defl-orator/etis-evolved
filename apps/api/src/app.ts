@@ -355,7 +355,7 @@ app.get('/api/teach-plan', async (c) => {
       return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
     }
 
-    if (mode === 'short' || mode === 'advanced') {
+    if (mode === 'short') {
       return c.json({
         ok: true,
         data: {

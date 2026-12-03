@@ -58,6 +58,7 @@ interface SectionsViewProps {
   onSelectMessagesPage: (p: number) => void;
   onRefreshMessages: () => void;
   onPersonalRecordSwitched?: (student: StudentInfo | null) => void;
+  onOpenSubject?: (href: string, title: string) => void;
   consultations?: ConsultationItem[];
   onImportConsultations?: (items: Omit<ConsultationItem, 'id'>[], tabTitle: string, sourceUrl: string) => void;
   demoMode?: boolean;
@@ -134,7 +135,7 @@ function RenderGenericBlocks({
 }: {
   blocks: GenericPageBlock[];
   query: string;
-  onNavigateHref?: (href: string) => void;
+  onNavigateHref?: (href: string, label?: string) => void;
 }) {
   const q = query.trim().toLowerCase();
 
@@ -203,7 +204,7 @@ function RenderGenericBlocks({
                               <button
                                 type="button"
                                 className="inline-etis-link"
-                                onClick={() => onNavigateHref?.(cell.href!)}
+                                onClick={() => onNavigateHref?.(cell.href!, cell.text)}
                               >
                                 {cell.text}
                               </button>
@@ -261,7 +262,7 @@ function RenderGenericBlocks({
                         key={li}
                         type="button"
                         className="attachment-pill"
-                        onClick={() => onNavigateHref?.(link.href)}
+                        onClick={() => onNavigateHref?.(link.href, link.text)}
                       >
                         {link.text}
                       </button>
@@ -288,6 +289,7 @@ export function SectionsView({
   onSelectMessagesPage,
   onRefreshMessages,
   onPersonalRecordSwitched,
+  onOpenSubject,
   consultations = [],
   onImportConsultations,
   demoMode,
@@ -389,13 +391,13 @@ export function SectionsView({
         return { mode: tpMode, semesters: DEMO_TEACH_PLAN, generic: { title: 'Учебный план', submenu: [], blocks: [] } };
       }
       const res = await fetchLiveTeachPlan(tpMode);
-      writeOfflineCache(`teach-plan:${tpMode}`, res);
+      writeOfflineCache(`teach-plan-v2:${tpMode}`, res);
       return res;
     },
     initialData: () =>
       demoMode
         ? undefined
-        : readOfflineCache<Awaited<ReturnType<typeof fetchLiveTeachPlan>>>(`teach-plan:${tpMode}`)?.data,
+        : readOfflineCache<Awaited<ReturnType<typeof fetchLiveTeachPlan>>>(`teach-plan-v2:${tpMode}`)?.data,
     enabled: isTeachPlan,
   });
 
@@ -523,7 +525,7 @@ export function SectionsView({
 
         {!teachPlanQuery.isLoading && filteredSemesters.length > 0 &&
           filteredSemesters.map((sem) => (
-            <section key={sem.id} className="subject-block">
+            <section key={sem.id} className="subject-block teachplan-semester-block">
               <h2 className="section-page-h2">{sem.title}</h2>
               {sem.sections.map((sec) => (
                 <div key={sec.id} className="reborn-card grades-table-card" style={{ overflowX: 'auto' }}>
@@ -541,7 +543,21 @@ export function SectionsView({
                       {sec.rows.map((row) => (
                         <tr key={row.id}>
                           <td className="col-primary">
-                            <span className="topic-link">{row.subject}</span>
+                            {row.href || demoMode ? (
+                              <button
+                                type="button"
+                                className="topic-link topic-link-btn"
+                                onClick={() =>
+                                  onOpenSubject?.(row.href ?? `demo:umk:${row.id}`, row.subject)
+                                }
+                              >
+                                {renderHighlightedText(row.subject, query)}
+                              </button>
+                            ) : (
+                              <span className="topic-link">
+                                {renderHighlightedText(row.subject, query)}
+                              </span>
+                            )}
                           </td>
                           <td className="col-center">
                             <span className={`reporting-pill ${getReportingClass(row.reporting)}`}>
@@ -563,7 +579,13 @@ export function SectionsView({
         {!teachPlanQuery.isLoading &&
           filteredSemesters.length === 0 &&
           teachPlanQuery.data?.generic && (
-            <RenderGenericBlocks blocks={teachPlanQuery.data.generic.blocks} query={query} />
+            <RenderGenericBlocks
+              blocks={teachPlanQuery.data.generic.blocks}
+              query={query}
+              onNavigateHref={(href, label) => {
+                onOpenSubject?.(href, label || 'Дисциплина');
+              }}
+            />
           )}
       </div>
     );

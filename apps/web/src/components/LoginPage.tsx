@@ -4,6 +4,7 @@ import {
   AndroidLogo,
   AppleLogo,
   ArrowLeft,
+  ArrowSquareOut,
   CalendarBlank,
   CheckCircle,
   DeviceMobile,
@@ -11,7 +12,6 @@ import {
   DownloadSimple,
   Eye,
   EyeSlash,
-  Info,
   Sparkle,
   WarningCircle,
   X,
@@ -68,7 +68,6 @@ export function LoginPage({
     () => localStorage.getItem('etis_evolved_last_login') ?? '',
   );
   const [showPassword, setShowPassword] = useState(false);
-  const [helpOpen, setHelpOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const cornerRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
@@ -96,7 +95,6 @@ export function LoginPage({
 
     const onOutsideClick = (e: MouseEvent) => {
       if (cornerRef.current && !cornerRef.current.contains(e.target as Node)) {
-        setHelpOpen(false);
         setMenuOpen(false);
       }
     };
@@ -176,32 +174,15 @@ export function LoginPage({
   return (
     <div className="login-page-wrap">
       <div className="login-help-corner" ref={cornerRef}>
-        <div className="login-corner-buttons">
-          <button
-            type="button"
-            className="login-help-btn"
-            onClick={() => {
-              setMenuOpen(false);
-              setHelpOpen((v) => !v);
-            }}
-            title="Информация для входа и техподдержка"
-          >
-            {helpOpen ? <X size={19} /> : <Info size={20} />}
-          </button>
-
-          <button
-            type="button"
-            className="login-help-btn"
-            onClick={() => {
-              setHelpOpen(false);
-              setMenuOpen((v) => !v);
-            }}
-            title="Дополнительные возможности"
-            aria-label="Меню"
-          >
-            {menuOpen ? <X size={19} /> : <DotsThree size={22} weight="bold" />}
-          </button>
-        </div>
+        <button
+          type="button"
+          className="login-help-btn"
+          onClick={() => setMenuOpen((v) => !v)}
+          title="Меню"
+          aria-label="Меню"
+        >
+          {menuOpen ? <X size={19} /> : <DotsThree size={22} weight="bold" />}
+        </button>
 
         {menuOpen && (
           <div className="login-menu-popover">
@@ -221,6 +202,7 @@ export function LoginPage({
                 <span>Группы, преподаватели и аудитории</span>
               </span>
             </button>
+
             <button
               type="button"
               className="login-menu-item"
@@ -237,18 +219,50 @@ export function LoginPage({
                 <span>Посмотреть интерфейс без аккаунта</span>
               </span>
             </button>
-          </div>
-        )}
 
-        {helpOpen && (
-          <div className="login-help-popover">
-            <p>
-              Студенты 1-го курса для входа используют email и пароль личного кабинета абитуриента.
-            </p>
-            <p>
-              По всем вопросам звоните по телефону <strong>2396870</strong>. Специалист службы
-              технической поддержки находится в 214 кабинете 2 корпуса.
-            </p>
+            {!isStandalone && (
+              <button
+                type="button"
+                className="login-menu-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  setInstallOpen(true);
+                }}
+              >
+                <span className="login-menu-icon">
+                  {isMobile ? (
+                    <DownloadSimple size={18} weight="bold" />
+                  ) : (
+                    <DeviceMobile size={18} weight="bold" />
+                  )}
+                </span>
+                <span className="login-menu-text">
+                  <strong>{isMobile ? 'Установить' : 'Установить на телефон'}</strong>
+                  <span>
+                    {isMobile
+                      ? 'Инструкция для iOS и Android'
+                      : 'QR-код и установка на телефон'}
+                  </span>
+                </span>
+              </button>
+            )}
+
+            <div className="login-menu-divider" />
+
+            <a
+              href="https://student.psu.ru"
+              target="_blank"
+              rel="noreferrer"
+              className="login-menu-item login-menu-about-link"
+              onClick={() => setMenuOpen(false)}
+            >
+              <span className="login-menu-text">
+                <strong>ЕТИС EVOLVED — неофициальный клиент ЕТИС ПГНИУ</strong>
+                <span className="login-menu-external-hint">
+                  student.psu.ru <ArrowSquareOut size={13} />
+                </span>
+              </span>
+            </a>
           </div>
         )}
       </div>
@@ -406,20 +420,6 @@ export function LoginPage({
           </form>
         )}
       </div>
-
-      {/* Кнопка установки PWA для тех, кто зашёл через браузер */}
-      {!isStandalone && (
-        <div className="login-install-bar">
-          <button
-            type="button"
-            className="login-install-btn"
-            onClick={() => setInstallOpen(true)}
-          >
-            {isMobile ? <DownloadSimple size={18} weight="bold" /> : <DeviceMobile size={18} weight="bold" />}
-            <span>{isMobile ? 'Установить' : 'Установить на телефон'}</span>
-          </button>
-        </div>
-      )}
 
       {/* Модалка / шторка с инструкцией установки PWA (и QR-кодом на ПК) */}
       {installOpen && (

@@ -477,10 +477,17 @@ export const DEMO_TEACH_PLAN: ITeachPlanSemester[] = [
         id: 'demo-tp-sec-1',
         sectionTitle: 'ПРОГРАММЫ ДИСЦИПЛИН',
         rows: [
-          { id: 'tp-1', subject: 'Алгоритмы и структуры данных', reporting: 'Экзамен', classWorkHours: 72, soloWorkHours: 72, totalHours: 144 },
-          { id: 'tp-2', subject: 'Операционные системы', reporting: 'Зачет', classWorkHours: 54, soloWorkHours: 54, totalHours: 108 },
-          { id: 'tp-3', subject: 'Базы данных', reporting: 'Экзамен', classWorkHours: 72, soloWorkHours: 72, totalHours: 144 },
-          { id: 'tp-4', subject: 'Теория вероятностей и матстатистика', reporting: 'Экзамен', classWorkHours: 54, soloWorkHours: 54, totalHours: 108 },
+          { id: 'tp-1', subject: 'Алгоритмы и структуры данных', reporting: 'Экзамен', classWorkHours: 72, soloWorkHours: 72, totalHours: 144, href: 'demo:umk:tp-1' },
+          { id: 'tp-2', subject: 'Операционные системы', reporting: 'Зачет', classWorkHours: 54, soloWorkHours: 54, totalHours: 108, href: 'demo:umk:tp-2' },
+          { id: 'tp-3', subject: 'Базы данных', reporting: 'Экзамен', classWorkHours: 72, soloWorkHours: 72, totalHours: 144, href: 'demo:umk:tp-3' },
+          { id: 'tp-4', subject: 'Теория вероятностей и матстатистика', reporting: 'Экзамен', classWorkHours: 54, soloWorkHours: 54, totalHours: 108, href: 'demo:umk:tp-4' },
+        ],
+      },
+      {
+        id: 'demo-tp-sec-2',
+        sectionTitle: 'ПРОИЗВОДСТВЕННЫЕ ПРАКТИКИ',
+        rows: [
+          { id: 'tp-5', subject: 'Научно-исследовательская работа', reporting: 'Зачет', classWorkHours: 0, soloWorkHours: 108, totalHours: 108, href: 'demo:umk:tp-5' },
         ],
       },
     ],
