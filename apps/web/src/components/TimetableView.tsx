@@ -63,6 +63,7 @@ interface DisplayDayGroup {
   startDateLabel: string;
   dateLabel: string;
   isoDate?: string;
+  endIsoDate?: string;
   isToday?: boolean;
   isDaysOff: boolean;
   daysCount: number;
@@ -287,6 +288,8 @@ export function TimetableView({
       if (settings.mergeDaysOff && isOff && prev?.isDaysOff) {
         prev.title = `${prev.title.split('–')[0]}–${day.weekday}`;
         prev.dateLabel = formatMergedDateRange(prev.startDateLabel, day.dateLabel);
+        prev.endIsoDate = day.isoDate ?? prev.endIsoDate;
+        prev.isToday = Boolean(prev.isToday || day.isToday);
         prev.daysCount += 1;
       } else {
         result.push({
@@ -296,6 +299,7 @@ export function TimetableView({
           startDateLabel: day.dateLabel,
           dateLabel: day.dateLabel,
           isoDate: day.isoDate,
+          endIsoDate: day.isoDate,
           isToday: day.isToday,
           isDaysOff: isOff,
           daysCount: 1,
@@ -492,8 +496,16 @@ export function TimetableView({
       )}
 
       {displayDays.map((day) => {
-        const isTodayReal = day.isoDate ? day.isoDate === todayIso : Boolean(day.isToday);
+        const isTodayReal = day.isoDate
+          ? day.isoDate === todayIso ||
+            (Boolean(day.endIsoDate) && day.isoDate <= todayIso && todayIso <= day.endIsoDate!)
+          : Boolean(day.isToday);
         const isLunchNow = isTodayReal && nowMins >= 13 * 60 + 5 && nowMins < 13 * 60 + 30;
+        const dayOffLastIso = day.endIsoDate ?? day.isoDate;
+        const isDayOffDimmed =
+          settings.dimPastPairs &&
+          day.isDaysOff &&
+          Boolean(dayOffLastIso && dayOffLastIso < todayIso);
 
         // Последовательная нумерация учебных пар дня как в ЕТИС REBORN (1 пара, 2 пара, 3 пара...)
         let sequentialPairNum = 0;
@@ -535,14 +547,14 @@ export function TimetableView({
 
             <div className="day-body">
               {day.isDaysOff ? (
-                <div className="dayoff-row">
+                <div className={`dayoff-row ${isDayOffDimmed ? 'is-past' : ''}`}>
                   <div className="dayoff-left">
                     <div className="dayoff-tag">ВЫХ</div>
-                    <div className="dayoff-sub">0 пар</div>
-                    <div className="dayoff-sub">00:00</div>
+                    <div className="pair-pos">0 пар</div>
+                    <div className="pair-time">00:00</div>
                   </div>
                   <div className="dayoff-pill">
-                    <Coffee size={16} weight="regular" />
+                    <Coffee size={19} weight="regular" />
                     <span>{day.daysCount > 1 ? 'Выходные' : 'Выходной'}</span>
                   </div>
                 </div>
@@ -706,7 +718,7 @@ export function TimetableView({
                           <div className="pair-meta-line">
                             {pair.audience && (
                               <span className="pair-meta-item">
-                                <MapPin size={14} weight="regular" />
+                                <MapPin size={18} weight="regular" />
                                 {pair.audience}
                                 {pair.building ? `/${pair.building}` : ''}
                               </span>
@@ -719,12 +731,12 @@ export function TimetableView({
                                 className="pair-online-pill"
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                <VideoCamera size={13} weight="fill" /> Онлайн
+                                <VideoCamera size={14} weight="fill" /> Онлайн
                               </a>
                             )}
                             {pair.teacher && (
                               <span className="pair-meta-item">
-                                <User size={14} weight="regular" />
+                                <User size={18} weight="regular" />
                                 {pair.teacher}
                               </span>
                             )}

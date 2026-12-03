@@ -1,7 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  ClockCounterClockwise,
   DownloadSimple,
   MagnifyingGlass,
   Trophy,
@@ -573,7 +572,6 @@ export function MarksView({
                               onClick={() => openPointUpdates(subject.name, cp)}
                             >
                               {cp.isAbsent ? 'н' : cp.isUnknown ? 'Неизвестно' : cp.points}
-                              {clickable && <ClockCounterClockwise size={12} style={{ marginLeft: 4 }} />}
                             </button>
                             {hasScoreTooltip && (
                               <div className="reborn-score-tooltip" role="tooltip">
@@ -592,47 +590,30 @@ export function MarksView({
                     <table className="evolved-table reborn-marks-table">
                       <thead>
                         <tr>
-                          <th rowSpan={extraCols.ratingScore ? 2 : 1}>ТЕМА</th>
+                          <th>ТЕМА</th>
                           {extraCols.workType && (
-                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
-                              ВИД<br />РАБОТЫ
-                            </th>
+                            <th className="col-center">ВИД РАБОТЫ</th>
                           )}
                           {extraCols.controlType && (
-                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
-                              ВИД КОНТРОЛЯ
-                            </th>
+                            <th className="col-center">ВИД КОНТРОЛЯ</th>
                           )}
-                          <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
-                            ОЦЕНКА
-                          </th>
+                          <th className="col-center">ОЦЕНКА</th>
                           {extraCols.passScore && (
-                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
-                              ПРОХОДНОЙ<br />БАЛЛ
-                            </th>
+                            <th className="col-center">ПРОХОДНОЙ БАЛЛ</th>
                           )}
                           {extraCols.ratingScore && (
-                            <th colSpan={2} className="col-center marks-group-th">
-                              БАЛЛ В РЕЙТИНГ
-                            </th>
+                            <>
+                              <th className="col-center">БАЛЛ В РЕЙТИНГ</th>
+                              <th className="col-center">РЕЙТИНГ МАКС.</th>
+                            </>
                           )}
                           {extraCols.date && (
-                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
-                              ДАТА
-                            </th>
+                            <th className="col-center">ДАТА</th>
                           )}
                           {extraCols.teacher && (
-                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-right">
-                              ПРЕПОДАВАТЕЛЬ
-                            </th>
+                            <th className="col-right">ПРЕПОДАВАТЕЛЬ</th>
                           )}
                         </tr>
-                        {extraCols.ratingScore && (
-                          <tr className="marks-subhead-row">
-                            <th className="col-center">ТЕКУЩИЙ</th>
-                            <th className="col-center">МАКСИМАЛЬНЫЙ</th>
-                          </tr>
-                        )}
                       </thead>
                       <tbody>
                         {subject.checkpoints.map((cp, idx) => {
@@ -671,7 +652,6 @@ export function MarksView({
                                     onClick={() => openPointUpdates(subject.name, cp)}
                                   >
                                     {cp.isAbsent ? 'н' : cp.isUnknown ? 'Неизвестно' : cp.points}
-                                    {clickable && <ClockCounterClockwise size={12} style={{ marginLeft: 4 }} />}
                                   </button>
                                   {hasScoreTooltip && (
                                     <div className="reborn-score-tooltip" role="tooltip">
@@ -789,11 +769,20 @@ export function MarksView({
         <div className="modal-backdrop" onClick={() => setUpdatesModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
             <div className="modal-header" style={{ marginBottom: 0 }}>
-              <div>
+              <div style={{ minWidth: 0 }}>
                 <h3 className="modal-pane-title">История изменений балла</h3>
-                <div className="muted">{updatesModal.subject} · {updatesModal.theme}</div>
+                <div className="muted" style={{ marginTop: 3 }}>
+                  {updatesModal.subject} · {updatesModal.theme}
+                </div>
               </div>
-              <button className="btn" onClick={() => setUpdatesModal(null)}><X size={16} /></button>
+              <button
+                type="button"
+                className="btn modal-mobile-close"
+                style={{ padding: 7, flexShrink: 0 }}
+                onClick={() => setUpdatesModal(null)}
+              >
+                <X size={16} />
+              </button>
             </div>
             <div className="modal-group-card">
               {updatesModal.loading && <div className="modal-row muted">Загружаем историю из ЕТИС…</div>}
@@ -801,19 +790,28 @@ export function MarksView({
               {!updatesModal.loading && !updatesModal.error && updatesModal.items.length === 0 && (
                 <div className="modal-row muted">Записей об изменении балла не найдено</div>
               )}
-              {updatesModal.items.map((u, idx) => (
-                <div key={idx} className="modal-row">
-                  <div>
-                    <div className="modal-row-title">{u.date}</div>
-                    {(u.teacher || u.comment) && (
-                      <div className="modal-row-sub">
-                        {[u.teacher, u.comment].filter(Boolean).join(' · ')}
-                      </div>
+              {updatesModal.items.map((u, idx) => {
+                const isShortScore = Boolean(u.points && u.points.length <= 12);
+                const mainText = u.teacher || u.comment || (!isShortScore ? u.points : '') || u.date;
+                const subParts = [
+                  u.date && u.date !== mainText ? u.date : '',
+                  u.teacher && u.comment ? u.comment : '',
+                ].filter(Boolean);
+
+                return (
+                  <div key={idx} className="modal-row updates-history-row">
+                    <div className="updates-history-body">
+                      <div className="updates-history-title">{mainText}</div>
+                      {subParts.length > 0 && (
+                        <div className="updates-history-sub">{subParts.join(' · ')}</div>
+                      )}
+                    </div>
+                    {isShortScore && (
+                      <span className="grade-badge g5">{u.points}</span>
                     )}
                   </div>
-                  <span className="grade-badge g5">{u.points}</span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>

@@ -142,6 +142,8 @@ export function parseSessionMarks(html: string): ISessionMarks {
 
 /**
  * Парсер истории изменений балла КТ (data-url ячейки оценки, как в ETIS-mobile/pointUpdates.ts).
+ * ЕТИС отдаёт либо таблицу, либо набор строк/блоков вида:
+ * `"21" (21.11.2026) поставил(а): Назукина М.В. 21.11.2026 14:33:09`
  */
 export function parsePointUpdates(html: string): IPointUpdate[] {
   const $ = cheerio.load(html);
@@ -162,10 +164,61 @@ export function parsePointUpdates(html: string): IPointUpdate[] {
     updates.push({ date, points, teacher, comment });
   });
 
-  if (updates.length === 0) {
-    const raw = clean($('body').text());
-    if (raw) {
-      updates.push({ date: 'История', points: raw });
+  if (updates.length > 0) return updates;
+
+  // Разбираем нетабличный формат ЕТИС (<br>, <div>, <p>, <li> или склеенные записи `"21"(...)`)
+  const withBreaks = html
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<\/(div|p|li|tr|h\d)>/gi, '\n')
+    .replace(/<[^>]+>/g, ' ');
+
+  const decoded = cheerio.load(`<div>${withBreaks}</div>`)('div').text();
+
+  // Иногда ЕТИС склеивает несколько записей без пробелов: `...14:33:09"5"(21.11.2026)...`
+  const rawChunks = decoded
+    .replace(/(?<=[^\n])(?="[^"\n]{1,16}"\s*\()/g, '\n')
+    .split(/\r?\n/)
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+
+  for (const chunk of rawChunks) {
+    // Формат: "21"(21.11.2026) поставил(а): Назукина М.В. 21.11.2026 14:33:09
+    const m = chunk.match(
+      /^"?([^"()\s]{1,16})"?\s*(?:\((\d{2}\.\d{2}\.\d{4})\))?\s*([а-яёa-z()]+(?:\s+[а-яёa-z()]+)?)?\s*:?\s*(.*)$/i,
+    );
+
+    if (m && /^[\d.,+\-нн/]+$/i.test(m[1])) {
+      const score = m[1].trim();
+      const parenDate = m[2]?.trim() || '';
+      const actionRaw = m[3]?.trim() || '';
+      let rest = m[4]?.trim() || '';
+
+      // Вытаскиваем точную дату и время в конце строки (даже если приклеена к фамилии без пробела!)
+      let timestamp = '';
+      const tsMatch = rest.match(/(\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?)\s*$/);
+      if (tsMatch) {
+        timestamp = tsMatch[1].trim();
+        rest = rest.slice(0, tsMatch.index).trim();
+      }
+
+      const teacher = rest || undefined;
+      const actionLabel = actionRaw
+        ? actionRaw.charAt(0).toUpperCase() + actionRaw.slice(1)
+        : undefined;
+      const dateStr = timestamp || parenDate;
+
+      updates.push({
+        date: dateStr,
+        points: score,
+        teacher: actionLabel && teacher ? `${actionLabel}: ${teacher}` : teacher || actionLabel,
+        comment: parenDate && timestamp && !timestamp.startsWith(parenDate) ? `За ${parenDate}` : undefined,
+      });
+    } else {
+      updates.push({
+        date: '',
+        points: '',
+        comment: chunk,
+      });
     }
   }
 
