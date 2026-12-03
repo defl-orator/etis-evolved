@@ -26,14 +26,17 @@ import {
 } from './api/client';
 import { applyVisualSettings } from './features/theme';
 import {
+  DEFAULT_SYNC_PREFS,
   generateRecoveryKey,
   loadLocalData,
   saveLocalData,
   type ConsultationItem,
   type CustomPairItem,
+  type ExternalCalendarSource,
   type PairOverride,
   type RebornLocalData,
   type RebornSettings,
+  type SyncPreferences,
 } from './features/store';
 import type { ImportedCalendarEvent } from './features/ics';
 import {
@@ -70,9 +73,9 @@ import {
   DetailedScheduleModal,
   FeedbackModal,
   ShareScheduleModal,
-  SubjectInfoModal,
   WeeklySummaryModal,
 } from './components/TimetableModals';
+import { SubjectPageView } from './components/SubjectPageView';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
 import { ReauthModal } from './components/ReauthModal';
 import { MarksSkeletonList, TimetableSkeletonList } from './components/Skeletons';
@@ -679,11 +682,50 @@ export function App() {
     }));
   };
 
+  const updateConsultation = (id: string, patch: Partial<Omit<ConsultationItem, 'id'>>) => {
+    setLocalData((prev) => ({
+      ...prev,
+      consultations: prev.consultations.map((c) => (c.id === id ? { ...c, ...patch } : c)),
+    }));
+  };
+
   const deleteConsultation = (id: string) => {
     setLocalData((prev) => ({
       ...prev,
       consultations: prev.consultations.filter((c) => c.id !== id),
     }));
+  };
+
+  const renameConsultationTab = (oldName: string, newName: string) => {
+    setLocalData((prev) => ({
+      ...prev,
+      consultations: prev.consultations.map((c) =>
+        (c.tabName?.trim() || 'Мой список') === oldName ? { ...c, tabName: newName } : c,
+      ),
+      consultationTabsHidden: (prev.consultationTabsHidden ?? []).map((t) =>
+        t === oldName ? newName : t,
+      ),
+    }));
+  };
+
+  const deleteConsultationTab = (tabName: string) => {
+    setLocalData((prev) => ({
+      ...prev,
+      consultations: prev.consultations.filter(
+        (c) => (c.tabName?.trim() || 'Мой список') !== tabName,
+      ),
+      consultationTabsHidden: (prev.consultationTabsHidden ?? []).filter((t) => t !== tabName),
+    }));
+  };
+
+  const toggleConsultationTabVisible = (tabName: string, visible: boolean) => {
+    setLocalData((prev) => {
+      const hidden = prev.consultationTabsHidden ?? [];
+      const next = visible
+        ? hidden.filter((t) => t !== tabName)
+        : Array.from(new Set([...hidden, tabName]));
+      return { ...prev, consultationTabsHidden: next };
+    });
   };
 
   const importIcs = (events: ImportedCalendarEvent[]) => {
@@ -693,11 +735,69 @@ export function App() {
     }));
   };
 
+  const addExternalCalendar = (
+    source: ExternalCalendarSource,
+    events: ImportedCalendarEvent[],
+  ) => {
+    const tagged = events.map((ev) => ({
+      ...ev,
+      id: `${source.id}:${ev.id}`,
+    }));
+    setLocalData((prev) => ({
+      ...prev,
+      externalCalendars: [
+        ...(prev.externalCalendars ?? []).filter((c) => c.url !== source.url),
+        source,
+      ],
+      icsEvents: [...prev.icsEvents, ...tagged],
+    }));
+  };
+
+  const removeExternalCalendar = (sourceId: string) => {
+    setLocalData((prev) => ({
+      ...prev,
+      externalCalendars: (prev.externalCalendars ?? []).filter((c) => c.id !== sourceId),
+      icsEvents: prev.icsEvents.filter((ev) => !ev.id.startsWith(`${sourceId}:`)),
+    }));
+  };
+
   const clearIcs = () => {
-    setLocalData((prev) => ({ ...prev, icsEvents: [] }));
+    setLocalData((prev) => ({ ...prev, icsEvents: [], externalCalendars: [] }));
+  };
+
+  const updateSyncPrefs = (patch: Partial<SyncPreferences>) => {
+    setLocalData((prev) => ({
+      ...prev,
+      syncPreferences: { ...(prev.syncPreferences ?? DEFAULT_SYNC_PREFS), ...patch },
+    }));
   };
 
   const timetable = timetableQuery.data?.timetable;
+
+  const availableSubjects = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const day of timetable?.days ?? []) {
+      for (const p of day.pairs) {
+        const clean = p.subject.trim();
+        if (clean) map.set(clean.toLowerCase(), clean);
+      }
+    }
+    for (const s of marksQuery.data?.subjects ?? []) {
+      const clean = s.name.trim();
+      if (clean && !map.has(clean.toLowerCase())) map.set(clean.toLowerCase(), clean);
+    }
+    for (const cp of localData.customPairs) {
+      const clean = cp.pair.subject.trim();
+      if (clean && !map.has(clean.toLowerCase())) map.set(clean.toLowerCase(), clean);
+    }
+    for (const n of localData.notes) {
+      const clean = n.subject.trim();
+      if (clean && clean !== 'Общее задание' && !map.has(clean.toLowerCase())) {
+        map.set(clean.toLowerCase(), clean);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b, 'ru'));
+  }, [timetable, marksQuery.data, localData.customPairs, localData.notes]);
 
   const overallGpa = useMemo(() => {
     const nums = (historyQuery.data ?? []).flatMap((s) =>
@@ -856,7 +956,10 @@ export function App() {
     <div className="reborn-layout">
       <Sidebar
         activePage={activePage}
-        onSelectPage={setActivePage}
+        onSelectPage={(page) => {
+          setActiveSubjectPair(null);
+          setActivePage(page);
+        }}
         onOpenSearch={(fromDrawer) => {
           setSearchFromDrawer(Boolean(fromDrawer));
           setSearchOpen(true);
@@ -901,7 +1004,16 @@ export function App() {
           </div>
         )}
 
-        {activePage === 'timetable' && (
+        {activePage === 'timetable' && activeSubjectPair && (
+          <SubjectPageView
+            pair={activeSubjectPair}
+            timetable={timetable}
+            demoMode={demoMode}
+            onBack={() => setActiveSubjectPair(null)}
+          />
+        )}
+
+        {activePage === 'timetable' && !activeSubjectPair && (
           <>
             {!timetable && timetableQuery.isLoading && <TimetableSkeletonList />}
             {!timetable && timetableQuery.error && (
@@ -1017,6 +1129,7 @@ export function App() {
           onClearNotes={() => setLocalData((prev) => ({ ...prev, notes: [] }))}
           onClearCustomPairs={() => setLocalData((prev) => ({ ...prev, customPairs: [] }))}
           onToggleSync={(enabled) => setLocalData((prev) => ({ ...prev, syncEnabled: enabled }))}
+          onUpdateSyncPrefs={updateSyncPrefs}
           onRegenerateKey={() =>
             setLocalData((prev) => ({ ...prev, recoveryKey: generateRecoveryKey() }))
           }
@@ -1035,6 +1148,7 @@ export function App() {
           firstWeek={timetable?.weekInfo.first ?? 1}
           lastWeek={timetable?.weekInfo.last ?? 18}
           dateRange={timetable?.dateRange ?? ''}
+          availableSubjects={availableSubjects}
           onAddNote={addNote}
           onUpdateNote={updateNote}
           onToggleNote={toggleNote}
@@ -1077,10 +1191,16 @@ export function App() {
 
       {timetableModal === 'consultations' && (
         <ConsultationsModal
+          timetable={timetable}
           consultations={localData.consultations}
+          hiddenTabs={localData.consultationTabsHidden ?? []}
           onAdd={addConsultation}
           onAddMany={addConsultationsMany}
+          onUpdate={updateConsultation}
           onDelete={deleteConsultation}
+          onRenameTab={renameConsultationTab}
+          onDeleteTab={deleteConsultationTab}
+          onToggleTabVisible={toggleConsultationTabVisible}
           onClose={() => setTimetableModal(null)}
         />
       )}
@@ -1089,7 +1209,10 @@ export function App() {
         <CalendarSyncModal
           timetable={timetable}
           existingCount={localData.icsEvents.length}
+          externalCalendars={localData.externalCalendars ?? []}
           onImport={importIcs}
+          onAddCalendarUrl={addExternalCalendar}
+          onRemoveCalendarUrl={removeExternalCalendar}
           onClear={clearIcs}
           onClose={() => setTimetableModal(null)}
         />
@@ -1118,14 +1241,6 @@ export function App() {
 
       {timetableModal === 'feedback' && (
         <FeedbackModal onClose={() => setTimetableModal(null)} />
-      )}
-
-      {activeSubjectPair && (
-        <SubjectInfoModal
-          pair={activeSubjectPair}
-          demoMode={demoMode}
-          onClose={() => setActiveSubjectPair(null)}
-        />
       )}
 
       {/* Всплывающие псевдо-пуши в стиле ЕТИС REBORN */}

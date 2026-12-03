@@ -649,4 +649,53 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     await kvDelete(c.env, `vault:${vaultId}`);
     return c.json({ ok: true, data: { deleted: true } });
   });
+
+  /* ==================== 7. ПРОКСИ ПУБЛИЧНЫХ .ICS КАЛЕНДАРЕЙ (webcal:// и https://) ==================== */
+  app.get('/api/ics/fetch', async (c) => {
+    const rawUrl = c.req.query('url')?.trim() ?? '';
+    if (!rawUrl) {
+      return c.json({ ok: false, error: 'Не указана ссылка на календарь' }, 400);
+    }
+    const normalized = rawUrl.replace(/^webcal:\/\//i, 'https://');
+    let parsed: URL;
+    try {
+      parsed = new URL(normalized);
+    } catch {
+      return c.json({ ok: false, error: 'Некорректная ссылка на календарь' }, 400);
+    }
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return c.json({ ok: false, error: 'Поддерживаются только ссылки http(s):// и webcal://' }, 400);
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host.endsWith('.local') ||
+      /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[::1\])/.test(host)
+    ) {
+      return c.json({ ok: false, error: 'Недопустимый адрес календаря' }, 400);
+    }
+
+    try {
+      const resp = await fetch(parsed.toString(), {
+        headers: {
+          Accept: 'text/calendar, text/plain, */*',
+          'User-Agent': 'ETIS-EVOLVED-Calendar-Sync/1.0',
+        },
+        redirect: 'follow',
+      });
+      if (!resp.ok) {
+        return c.json({ ok: false, error: `Календарь вернул статус ${resp.status}` }, 502);
+      }
+      const text = await resp.text();
+      if (text.length > 2 * 1024 * 1024) {
+        return c.json({ ok: false, error: 'Файл календаря слишком большой (>2 МБ)' }, 413);
+      }
+      return c.json({ ok: true, data: { text } });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить календарь' },
+        502,
+      );
+    }
+  });
 }

@@ -398,3 +398,12 @@ export function fetchGuestAudienceTimetable(audienceId: number, week = 1): Promi
     { notifyOnUnauthorized: false },
   );
 }
+
+export async function fetchExternalIcs(url: string): Promise<string> {
+  const res = await apiFetch<{ text: string }>(
+    `/api/ics/fetch?url=${encodeURIComponent(url)}`,
+    undefined,
+    { notifyOnUnauthorized: false },
+  );
+  return res.text;
+}

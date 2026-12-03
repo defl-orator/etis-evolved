@@ -1,24 +1,30 @@
 import { useMemo, useState } from 'react';
 import {
   Alarm,
+  ArrowBendDownLeft,
   ArrowLeft,
   Bank,
+  BookOpen,
   Books,
   CalendarBlank,
   CaretRight,
   Check,
+  CheckCircle,
   CheckSquare,
+  Clock,
+  Cloud,
   CloudCheck,
   Copy,
   Database,
+  Desktop,
+  DeviceMobile,
   DownloadSimple,
-  Eye,
-  EyeSlash,
   Key,
   LockSimple,
   PencilSimple,
   Plus,
   SignOut,
+  SlidersHorizontal,
   Trash,
   Trophy,
   UploadSimple,
@@ -26,7 +32,11 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { DiaryNote, StudentInfo } from '@etis-pwa/core';
-import type { RebornLocalData } from '../features/store';
+import {
+  DEFAULT_SYNC_PREFS,
+  type RebornLocalData,
+  type SyncPreferences,
+} from '../features/store';
 import { DEFAULT_ACCENT_CONFIG } from '../features/theme';
 import { decryptE2EE, encryptE2EE } from '../features/crypto';
 import {
@@ -38,7 +48,58 @@ import {
 import { clearAllOfflineCache, getOfflineCacheStats } from '../features/offlineCache';
 import { emitPush } from '../features/push';
 
-/* ==================== ОКНО ПРОФИЛЯ (ДИНАМИЧЕСКИЕ ДОСТИЖЕНИЯ + РЕАЛЬНЫЙ E2EE БЭКАП) ==================== */
+function IosSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="ios-switch" onClick={(e) => e.stopPropagation()}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="ios-slider" />
+    </label>
+  );
+}
+
+function detectCurrentDevice(): { title: string; os: string; isMobile: boolean } {
+  const ua = navigator.userAgent || '';
+  const isMobile = /iPhone|iPad|iPod|Android|Mobile/i.test(ua);
+  const os = /iPhone|iPad|iPod/i.test(ua)
+    ? 'iOS'
+    : /Android/i.test(ua)
+      ? 'Android'
+      : /Mac OS X/i.test(ua)
+        ? 'macOS'
+        : /Windows/i.test(ua)
+          ? 'Windows'
+          : 'Linux';
+  const browser = /Firefox/i.test(ua)
+    ? 'Firefox'
+    : /Edg/i.test(ua)
+      ? 'Edge'
+      : /YaBrowser/i.test(ua)
+        ? 'Yandex'
+        : /Chrome|CriOS/i.test(ua)
+          ? 'Chrome'
+          : /Safari/i.test(ua)
+            ? 'Safari'
+            : 'Browser';
+  return {
+    title: `${isMobile ? 'Смартфон' : 'ПК'} (${browser})`,
+    os,
+    isMobile,
+  };
+}
+
+function formatShortDate(isoOrTs: string | number): string {
+  try {
+    const d = new Date(isoOrTs);
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const yy = String(d.getFullYear()).slice(-2);
+    return `${dd}.${mm}.${yy}`;
+  } catch {
+    return '';
+  }
+}
+
+/* ==================== ОКНО ПРОФИЛЯ (Reborn: Достижения + E2EE + Настройки синхронизации) ==================== */
 interface ProfileModalProps {
   student: StudentInfo;
   localData: RebornLocalData;
@@ -47,6 +108,7 @@ interface ProfileModalProps {
   onClearNotes: () => void;
   onClearCustomPairs: () => void;
   onToggleSync: (enabled: boolean) => void;
+  onUpdateSyncPrefs: (patch: Partial<SyncPreferences>) => void;
   onRegenerateKey: () => void;
   onMarkEncrypted: () => void;
   onRestoreData: (restored: RebornLocalData) => void;
@@ -59,8 +121,19 @@ interface AchievementItem {
   title: string;
   desc: string;
   unlocked: boolean;
+  unlockedDate?: string;
   featured?: boolean;
 }
+
+const SYNC_PREF_ROWS: { key: keyof SyncPreferences; title: string; sub: string }[] = [
+  { key: 'customPairs', title: 'Свои пары', sub: 'Синхронизация созданных вручную занятий' },
+  { key: 'notes', title: 'Заметки и ДЗ', sub: 'Синхронизация заметок, ДЗ и важных пар' },
+  { key: 'diary', title: 'Дневник и дедлайны', sub: 'Синхронизация задач, дедлайнов и напоминаний' },
+  { key: 'theme', title: 'Цветовая тема', sub: 'Синхронизация палитры, градиентов и режима темы' },
+  { key: 'uiSettings', title: 'Настройки интерфейса', sub: 'Синхронизация настроек (окна, сокращения и т.д.)' },
+  { key: 'marksHistory', title: 'История оценок', sub: 'Синхронизация баллов в семестрах и сессиях' },
+  { key: 'consultations', title: 'Файлы консультаций', sub: 'Синхронизация загруженных DOCX-календарей' },
+];
 
 export function ProfileModal({
   student,
@@ -70,19 +143,20 @@ export function ProfileModal({
   onClearNotes,
   onClearCustomPairs,
   onToggleSync,
+  onUpdateSyncPrefs,
   onRegenerateKey,
   onMarkEncrypted,
   onRestoreData,
   onClose,
 }: ProfileModalProps) {
   const [section, setSection] = useState<'profile' | 'data'>('profile');
+  const [subView, setSubView] = useState<'none' | 'achievements' | 'sync'>('none');
   const [mobileAtRoot, setMobileAtRoot] = useState(true);
-  const [showAllAchievements, setShowAllAchievements] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
 
-  // Реальный E2EE облачный сейф (Cloudflare KV) + локальный файл-бэкап
-  const [e2eePanelOpen, setE2eePanelOpen] = useState(false);
+  // Облачная синхронизация и оффлайн-бэкап
+  const [backupOpen, setBackupOpen] = useState(false);
   const [cloudBusy, setCloudBusy] = useState(false);
   const [connectKeyInput, setConnectKeyInput] = useState('');
   const [lastCloudTs, setLastCloudTs] = useState(() => getLastCloudSyncTs());
@@ -91,6 +165,8 @@ export function ProfileModal({
   const [e2eeStatus, setE2eeStatus] = useState<string | null>(null);
   const [e2eeError, setE2eeError] = useState<string | null>(null);
   const [cacheStats, setCacheStats] = useState(() => getOfflineCacheStats());
+
+  const currentDevice = useMemo(() => detectCurrentDevice(), []);
 
   const handleCloudPush = async () => {
     setCloudBusy(true);
@@ -103,7 +179,7 @@ export function ProfileModal({
       setE2eeStatus(
         res.provider === 'reborn'
           ? 'Синхронизировано с облаком ЕТИС REBORN (Firebase E2EE)!'
-          : 'Зашифрованный снимок отправлен в облако ЕТИС EVOLVED (Cloudflare KV)!',
+          : 'Зашифрованный снимок отправлен в облако (Cloudflare KV)!',
       );
       emitPush('Облачная синхронизация', 'Данные зашифрованы и сохранены в облаке', 'success');
     } catch (err) {
@@ -165,61 +241,106 @@ export function ProfileModal({
     }
   }, [localData.joinedAt]);
 
+  const joinedShort = useMemo(() => formatShortDate(localData.joinedAt), [localData.joinedAt]);
+  const todayShort = useMemo(() => formatShortDate(Date.now()), []);
+
   const achievements = useMemo<AchievementItem[]>(() => {
-    const isStandalone = window.matchMedia('(display-mode: standalone)').matches;
+    const daysSinceJoin = Math.max(
+      1,
+      Math.floor((Date.now() - new Date(localData.joinedAt).getTime()) / (1000 * 60 * 60 * 24)) + 1,
+    );
     const customAccent =
       JSON.stringify(localData.settings.accent.lightColors) !==
         JSON.stringify(DEFAULT_ACCENT_CONFIG.lightColors) ||
       JSON.stringify(localData.settings.accent.darkColors) !==
         JSON.stringify(DEFAULT_ACCENT_CONFIG.darkColors);
 
-    const list: AchievementItem[] = [
+    return [
       {
-        id: 'pioneer',
-        emoji: '🛡️',
-        title: 'ЕТИС EVOLVED',
-        desc: isStandalone ? 'Установлено как PWA-приложение' : 'Запущен современный клиент ЕТИС',
+        id: 'novice',
+        emoji: '🌱',
+        title: 'Новичок',
+        desc: 'Первый вход в личный кабинет ЕТИС',
         unlocked: true,
+        unlockedDate: joinedShort,
         featured: true,
+      },
+      {
+        id: 'observer',
+        emoji: '🕵️',
+        title: 'Наблюдатель',
+        desc: 'Посещать ЕТИС более 3 дней',
+        unlocked: daysSinceJoin >= 3,
+        unlockedDate: daysSinceJoin >= 3 ? todayShort : undefined,
+      },
+      {
+        id: 'notetaker',
+        emoji: '📝',
+        title: 'Заметочник',
+        desc: 'Создать хотя бы одну заметку или домашнее задание',
+        unlocked: localData.notes.length >= 1,
+        unlockedDate: localData.notes[0]?.createdAt
+          ? formatShortDate(localData.notes[0].createdAt)
+          : undefined,
+      },
+      {
+        id: 'builder',
+        emoji: '✏️',
+        title: 'Конструктор',
+        desc: 'Добавить собственное занятие в расписание',
+        unlocked: localData.customPairs.length >= 1,
+        unlockedDate: localData.customPairs.length >= 1 ? todayShort : undefined,
+      },
+      {
+        id: 'excellent',
+        emoji: '📚',
+        title: 'Отличник',
+        desc: 'Достичь среднего балла в дипломе 4.5 или выше',
+        unlocked: overallGpa >= 4.5,
+        unlockedDate: overallGpa >= 4.5 ? todayShort : undefined,
       },
       {
         id: 'aesthete',
         emoji: '🎨',
         title: 'Эстет',
-        desc: 'Настроены собственные цвета акцента или градиент',
+        desc: 'Настроить собственные цвета акцента или градиент',
         unlocked: customAccent,
+        unlockedDate: customAccent ? todayShort : undefined,
       },
       {
-        id: 'planner',
-        emoji: '📝',
-        title: 'Организатор',
-        desc: 'Добавлена хотя бы одна заметка в дневник или своя пара',
-        unlocked: localData.notes.length > 0 || localData.customPairs.length > 0,
+        id: 'writer',
+        emoji: '✍️',
+        title: 'Писатель',
+        desc: 'Написать 5 или более заметок или ДЗ для предметов',
+        unlocked: localData.notes.length >= 5,
+        unlockedDate: localData.notes.length >= 5 ? todayShort : undefined,
       },
       {
-        id: 'excellent',
-        emoji: '🎓',
-        title: 'Отличник',
-        desc: 'Средний балл (GPA) 4.50 и выше',
-        unlocked: overallGpa >= 4.5,
+        id: 'schedule-master',
+        emoji: '📅',
+        title: 'Свой график',
+        desc: 'Создать в расписании не менее 5 собственных занятий',
+        unlocked: localData.customPairs.length >= 5,
+        unlockedDate: localData.customPairs.length >= 5 ? todayShort : undefined,
+      },
+      {
+        id: 'researcher',
+        emoji: '🧐',
+        title: 'Исследователь',
+        desc: 'Накопить историю из 50 или более оценок в архиве',
+        unlocked: marksCount >= 50,
+        unlockedDate: marksCount >= 50 ? todayShort : undefined,
       },
       {
         id: 'crypto',
         emoji: '🔐',
         title: 'Криптограф',
-        desc: 'Выполнен E2EE-бэкап настроек и заметок (AES-GCM-256)',
+        desc: 'Выполнить E2EE-синхронизацию (AES-GCM-256)',
         unlocked: Boolean(localData.usedEncryption),
-      },
-      {
-        id: 'calendar',
-        emoji: '📅',
-        title: 'Хранитель времени',
-        desc: 'Импортирован внешний календарь .ics или график консультаций',
-        unlocked: localData.icsEvents.length > 0 || localData.consultations.length > 0,
+        unlockedDate: localData.usedEncryption ? todayShort : undefined,
       },
     ];
-    return list;
-  }, [localData, overallGpa]);
+  }, [localData, overallGpa, marksCount, joinedShort, todayShort]);
 
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
 
@@ -288,6 +409,29 @@ export function ProfileModal({
     }
   };
 
+  const paneTitle =
+    subView === 'achievements'
+      ? 'Мои достижения'
+      : subView === 'sync'
+        ? 'Настройки синхронизации'
+        : section === 'profile'
+          ? 'Мой профиль'
+          : 'Мои данные';
+
+  const lastOnlineLabel = useMemo(() => {
+    const ts = lastCloudTs > 0 ? lastCloudTs : Date.now();
+    try {
+      return new Intl.DateTimeFormat('ru-RU', {
+        day: 'numeric',
+        month: 'short',
+        hour: '2-digit',
+        minute: '2-digit',
+      }).format(new Date(ts));
+    } catch {
+      return 'сейчас';
+    }
+  }, [lastCloudTs]);
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
@@ -324,6 +468,7 @@ export function ProfileModal({
               className={`modal-nav-btn ${section === 'profile' ? 'active' : ''}`}
               onClick={() => {
                 setSection('profile');
+                setSubView('none');
                 setMobileAtRoot(false);
               }}
             >
@@ -338,6 +483,7 @@ export function ProfileModal({
               className={`modal-nav-btn ${section === 'data' ? 'active' : ''}`}
               onClick={() => {
                 setSection('data');
+                setSubView('none');
                 setMobileAtRoot(false);
               }}
             >
@@ -353,17 +499,26 @@ export function ProfileModal({
         <section className="modal-content-pane">
           <div className="modal-pane-header">
             <div className="modal-pane-title-wrap">
-              <button
-                type="button"
-                className="modal-subview-back modal-mobile-only"
-                onClick={() => setMobileAtRoot(true)}
-                title="Назад к разделам"
-              >
-                <ArrowLeft size={21} />
-              </button>
-              <h3 className="modal-pane-title">
-                {section === 'profile' ? 'Мой профиль' : 'Мои данные'}
-              </h3>
+              {subView !== 'none' ? (
+                <button
+                  type="button"
+                  className="modal-subview-back"
+                  onClick={() => setSubView('none')}
+                  title="Назад"
+                >
+                  <ArrowLeft size={21} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="modal-subview-back modal-mobile-only"
+                  onClick={() => setMobileAtRoot(true)}
+                  title="Назад к разделам"
+                >
+                  <ArrowLeft size={21} />
+                </button>
+              )}
+              <h3 className="modal-pane-title">{paneTitle}</h3>
             </div>
             <button
               type="button"
@@ -375,7 +530,7 @@ export function ProfileModal({
             </button>
           </div>
 
-          {section === 'profile' && (
+          {section === 'profile' && subView === 'none' && (
             <>
               <div className="profile-bento-card">
                 <div className="profile-top-grid">
@@ -419,9 +574,8 @@ export function ProfileModal({
               <div className="modal-group-card">
                 <button
                   type="button"
-                  className="modal-row"
-                  style={{ width: '100%', border: 'none', background: 'transparent', cursor: 'pointer', textAlign: 'left' }}
-                  onClick={() => setShowAllAchievements((v) => !v)}
+                  className="modal-row modal-row-clickable"
+                  onClick={() => setSubView('achievements')}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
                     <Trophy size={19} color="var(--color-accent-primary)" />
@@ -429,36 +583,40 @@ export function ProfileModal({
                       Все достижения ({unlockedCount} / {achievements.length})
                     </span>
                   </div>
-                  <CaretRight
-                    size={15}
-                    color="var(--color-text-secondary)"
-                    style={{
-                      transform: showAllAchievements ? 'rotate(90deg)' : 'rotate(0deg)',
-                      transition: 'transform 0.2s ease',
-                    }}
-                  />
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
                 </button>
-
-                {showAllAchievements &&
-                  achievements.map((a) => (
-                    <div key={a.id} className="modal-row" style={!a.unlocked ? { opacity: 0.55 } : undefined}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                        <span style={{ fontSize: '1.2rem' }}>{a.emoji}</span>
-                        <div>
-                          <div className="modal-row-title">{a.title}</div>
-                          <div className="modal-row-sub">{a.desc}</div>
-                        </div>
-                      </div>
-                      <span className={`grade-badge ${a.unlocked ? 'g5' : 'pass'}`}>
-                        {a.unlocked ? 'Открыто' : 'Закрыто'}
-                      </span>
-                    </div>
-                  ))}
               </div>
             </>
           )}
 
-          {section === 'data' && (
+          {section === 'profile' && subView === 'achievements' && (
+            <div className="achievements-cards-list">
+              {achievements.map((a) => (
+                <div
+                  key={a.id}
+                  className={`achievement-card-item ${a.unlocked ? 'unlocked' : 'locked'}`}
+                >
+                  <div className="achievement-emoji-circle">{a.emoji}</div>
+                  <div className="achievement-info">
+                    <div className="achievement-title">{a.title}</div>
+                    <div className="achievement-desc">{a.desc}</div>
+                  </div>
+                  <div className="achievement-status">
+                    {a.unlocked ? (
+                      <>
+                        {a.unlockedDate && <span className="achievement-date">{a.unlockedDate}</span>}
+                        <CheckCircle size={22} color="var(--color-green)" />
+                      </>
+                    ) : (
+                      <LockSimple size={20} color="var(--color-text-secondary)" />
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {section === 'data' && subView === 'none' && (
             <>
               <div className="modal-group-card">
                 <div className="modal-row">
@@ -467,162 +625,64 @@ export function ProfileModal({
                       <CloudCheck size={20} />
                     </span>
                     <div>
-                      <div className="modal-row-title">Облачная E2EE-синхронизация</div>
+                      <div className="modal-row-title">Сквозное шифрование (E2EE)</div>
                       <div className="modal-row-sub">
                         {localData.syncEnabled
-                          ? lastCloudTs > 0
-                            ? `${isRebornMasterKey(localData.recoveryKey) ? 'Совместим с ЕТИС REBORN' : 'Облако EVOLVED'} · ${new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(lastCloudTs))}`
-                            : isRebornMasterKey(localData.recoveryKey)
-                              ? 'Совместим с ЕТИС REBORN (E2EE AES-GCM-256)'
-                              : 'Cloudflare KV · Zero-Knowledge AES-GCM-256'
-                          : 'Синхронизация отключена (только локально)'}
+                          ? isRebornMasterKey(localData.recoveryKey)
+                            ? 'Совместим с ЕТИС REBORN · AES-GCM 256'
+                            : 'Данные зашифрованы ключом AES-GCM 256'
+                          : 'Синхронизация отключена (только на этом устройстве)'}
                       </div>
                     </div>
                   </div>
-                  {localData.syncEnabled && (
-                    <button
-                      type="button"
-                      className="btn btn-gradient"
-                      style={{ padding: '7px 12px', fontSize: '0.8rem' }}
-                      disabled={cloudBusy}
-                      onClick={handleCloudPush}
-                    >
-                      {cloudBusy ? '…' : 'В облако'}
-                    </button>
-                  )}
                 </div>
 
                 {localData.syncEnabled && (
                   <div className="modal-row">
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+                    <div
+                      style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0, cursor: 'pointer' }}
+                      onClick={() => setRevealKey((v) => !v)}
+                      title={revealKey ? 'Нажмите, чтобы скрыть' : 'Нажмите, чтобы показать ключ'}
+                    >
                       <span className="data-icon-box" style={{ background: 'var(--color-blue-soft)', color: 'var(--color-accent-primary)' }}>
                         <Key size={19} />
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div className="muted" style={{ fontSize: '0.7rem', fontWeight: 700, letterSpacing: '0.04em' }}>
-                          ВАШ КЛЮЧ ВОССТАНОВЛЕНИЯ
+                          КЛЮЧ ВОССТАНОВЛЕНИЯ
                         </div>
-                        <div
-                          style={{
-                            fontWeight: 700,
-                            fontSize: '0.84rem',
-                            filter: revealKey ? 'none' : 'blur(4px)',
-                            userSelect: revealKey ? 'text' : 'none',
-                            wordBreak: 'break-all',
-                          }}
-                        >
+                        <div className={`key-blur-text ${revealKey ? 'revealed' : ''}`}>
                           {localData.recoveryKey}
                         </div>
                       </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ padding: 8 }}
-                        onClick={() => setRevealKey((v) => !v)}
-                        title={revealKey ? 'Скрыть ключ' : 'Показать ключ'}
-                      >
-                        {revealKey ? <EyeSlash size={15} /> : <Eye size={15} />}
-                      </button>
-                      <button type="button" className="btn" style={{ padding: 8 }} onClick={copyRecoveryKey} title="Копировать ключ">
-                        {copiedKey ? <Check size={15} color="var(--color-green)" /> : <Copy size={15} />}
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      className="round-icon-btn"
+                      onClick={copyRecoveryKey}
+                      title="Копировать ключ"
+                    >
+                      {copiedKey ? <Check size={17} color="var(--color-green)" /> : <Copy size={17} />}
+                    </button>
                   </div>
                 )}
 
                 <button
                   type="button"
                   className="modal-row modal-row-clickable"
-                  onClick={() => setE2eePanelOpen((v) => !v)}
+                  onClick={() => setSubView('sync')}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                     <span className="data-icon-box" style={{ background: 'var(--color-blue-soft)', color: 'var(--color-accent-primary)' }}>
-                      <LockSimple size={19} />
+                      <SlidersHorizontal size={19} />
                     </span>
                     <div>
-                      <div className="modal-row-title">Экспорт и перенос данных (E2EE)</div>
-                      <div className="modal-row-sub">Сохранить или восстановить зашифрованный бэкап</div>
+                      <div className="modal-row-title">Настройки синхронизации</div>
+                      <div className="modal-row-sub">Управление устройствами и типами данных</div>
                     </div>
                   </div>
-                  <CaretRight
-                    size={15}
-                    color="var(--color-text-secondary)"
-                    style={{ transform: e2eePanelOpen ? 'rotate(90deg)' : 'none', transition: 'transform 0.2s' }}
-                  />
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
                 </button>
-
-                {e2eePanelOpen && (
-                  <div style={{ padding: '12px 16px 16px', display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--color-divider)' }}>
-                    <div className="pair-modal-label">ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ МЕЖДУ УСТРОЙСТВАМИ:</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      <button type="button" className="btn btn-gradient" disabled={cloudBusy} onClick={handleCloudPush}>
-                        <UploadSimple size={15} /> {cloudBusy ? 'Синхронизация…' : 'Сохранить в облако'}
-                      </button>
-                      <button type="button" className="btn" disabled={cloudBusy} onClick={() => handleCloudPull()}>
-                        <DownloadSimple size={15} /> Загрузить из облака
-                      </button>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <input
-                        className="input"
-                        placeholder="Ключ ЕТИС REBORN (XXXXX-XXXXX-...) или EVLD-..."
-                        value={connectKeyInput}
-                        onChange={(e) => setConnectKeyInput(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        className="btn btn-gradient"
-                        disabled={cloudBusy || !connectKeyInput.trim()}
-                        onClick={() => handleCloudPull(connectKeyInput)}
-                      >
-                        Подключить
-                      </button>
-                    </div>
-
-                    <div className="pair-modal-label" style={{ marginTop: 6 }}>ОФФЛАЙН-БЭКАП (ФАЙЛ / ТОКЕН):</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      <button type="button" className="btn" onClick={() => handleExportE2ee(true)}>
-                        <DownloadSimple size={15} /> Скачать E2EE-файл
-                      </button>
-                      <button type="button" className="btn" onClick={() => handleExportE2ee(false)}>
-                        <Copy size={15} /> Копировать токен
-                      </button>
-                      <button type="button" className="btn" onClick={onRegenerateKey}>
-                        Новый ключ
-                      </button>
-                    </div>
-
-                    <div className="pair-modal-label" style={{ marginTop: 4 }}>ВОССТАНОВЛЕНИЕ ИЗ ФАЙЛА/ТОКЕНА:</div>
-                    <input
-                      className="input"
-                      placeholder="Ключ восстановления (EVLD-...)"
-                      value={restorePassphrase}
-                      onChange={(e) => setRestorePassphrase(e.target.value)}
-                    />
-                    <textarea
-                      className="textarea"
-                      rows={3}
-                      placeholder="Вставьте токен ETIS-E2EE-v1:... или выберите файл"
-                      value={restoreToken}
-                      onChange={(e) => setRestoreToken(e.target.value)}
-                    />
-                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-                      <label className="btn">
-                        <UploadSimple size={15} /> Загрузить файл
-                        <input type="file" accept=".txt,.e2ee" hidden onChange={handleImportFile} />
-                      </label>
-                      <button type="button" className="btn btn-gradient" onClick={handleRestoreE2ee}>
-                        Расшифровать и восстановить
-                      </button>
-                    </div>
-
-                    {e2eeStatus && <div style={{ color: 'var(--color-green)', fontSize: '0.84rem', fontWeight: 600 }}>{e2eeStatus}</div>}
-                    {e2eeError && <div style={{ color: 'var(--color-red)', fontSize: '0.84rem' }}>{e2eeError}</div>}
-                  </div>
-                )}
 
                 <button
                   type="button"
@@ -635,18 +695,20 @@ export function ProfileModal({
                     </span>
                     <div>
                       <div className="modal-row-title" style={{ color: 'var(--color-red)' }}>
-                        {localData.syncEnabled ? 'Отключить шифрование' : 'Включить шифрование'}
+                        {localData.syncEnabled ? 'Отключить синхронизацию' : 'Включить синхронизацию'}
                       </div>
                       <div className="modal-row-sub">
-                        {localData.syncEnabled ? 'Скрыть ключ восстановления' : 'Активировать ключ AES-GCM-256'}
+                        {localData.syncEnabled
+                          ? 'Удалить мастер-ключ с этого браузера'
+                          : 'Активировать облачное шифрование AES-GCM 256'}
                       </div>
                     </div>
                   </div>
                 </button>
               </div>
 
-              <div className="muted" style={{ padding: '0 6px', fontSize: '0.78rem', lineHeight: 1.45 }}>
-                Шифрование выполняется полностью в браузере (AES-GCM-256). Логин и пароль от ЕТИС никогда не попадают в бэкап.
+              <div className="muted" style={{ padding: '0 6px', fontSize: '0.8rem', lineHeight: 1.45 }}>
+                Синхронизация позволяет переносить ваши пары, заметки и цветовые темы между устройствами в зашифрованном виде. Логин и пароли в облако не отправляются.
               </div>
 
               <div className="modal-group-card">
@@ -656,56 +718,240 @@ export function ProfileModal({
                     <div className="modal-row-sub">ЕТИС EVOLVED установлен: {joinedLabel}</div>
                   </div>
                 </div>
+
                 <div className="modal-row">
                   <div>
                     <div className="modal-row-title">Свои пары</div>
-                    <div className="modal-row-sub">Сохранено: <strong>{localData.customPairs.length}</strong></div>
+                    <div className="stats-cloud-meta">
+                      <DownloadSimple size={15} />
+                      <span>+</span>
+                      <Cloud size={15} color="var(--color-accent-primary)" />
+                      <strong>{localData.customPairs.length}</strong>
+                    </div>
                   </div>
                   {localData.customPairs.length > 0 && (
-                    <button className="btn" style={{ padding: 8, background: 'var(--color-red-soft)', color: 'var(--color-red)' }} onClick={onClearCustomPairs}>
-                      <Trash size={15} />
+                    <button
+                      type="button"
+                      className="round-icon-btn danger"
+                      onClick={onClearCustomPairs}
+                      title="Очистить свои пары"
+                    >
+                      <Trash size={16} />
                     </button>
                   )}
                 </div>
+
                 <div className="modal-row">
                   <div>
                     <div className="modal-row-title">Заметки и ДЗ</div>
-                    <div className="modal-row-sub">Сохранено: <strong>{localData.notes.length}</strong></div>
+                    <div className="stats-cloud-meta">
+                      <DownloadSimple size={15} />
+                      <span>{localData.notes.length}</span>
+                      <Cloud size={15} color="var(--color-accent-primary)" style={{ marginLeft: 8 }} />
+                      <strong>{localData.syncEnabled ? localData.notes.length : 0}</strong>
+                    </div>
                   </div>
-                  {localData.notes.length > 0 && (
-                    <button className="btn" style={{ padding: 8, background: 'var(--color-red-soft)', color: 'var(--color-red)' }} onClick={onClearNotes} title="Очистить заметки">
-                      <Trash size={15} />
-                    </button>
-                  )}
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    {localData.syncEnabled && (
+                      <button
+                        type="button"
+                        className="round-icon-btn accent"
+                        disabled={cloudBusy}
+                        onClick={handleCloudPush}
+                        title="Отправить заметки в облако"
+                      >
+                        <ArrowBendDownLeft size={16} />
+                      </button>
+                    )}
+                    {localData.notes.length > 0 && (
+                      <button
+                        type="button"
+                        className="round-icon-btn danger"
+                        onClick={onClearNotes}
+                        title="Очистить заметки"
+                      >
+                        <Trash size={16} />
+                      </button>
+                    )}
+                  </div>
                 </div>
+
                 <div className="modal-row">
                   <div>
                     <div className="modal-row-title">История оценок</div>
-                    <div className="modal-row-sub">Записей в сессиях: <strong>{marksCount}</strong></div>
+                    <div className="stats-cloud-meta">
+                      <DownloadSimple size={15} />
+                      <span>+</span>
+                      <Cloud size={15} color="var(--color-accent-primary)" />
+                      <strong>{marksCount}</strong>
+                    </div>
                   </div>
                 </div>
+
                 <div className="modal-row">
                   <div>
-                    <div className="modal-row-title">Оффлайн-кэш ЕТИС</div>
-                    <div className="modal-row-sub">
-                      Кэшировано разделов/недель: <strong>{cacheStats.entries}</strong> ({cacheStats.sizeKb} КБ)
+                    <div className="modal-row-title">Оффлайн-кэш</div>
+                    <div className="stats-cloud-meta">
+                      <DownloadSimple size={15} />
+                      <span>
+                        {cacheStats.entries > 0
+                          ? `Сохранён (${cacheStats.entries} · ${cacheStats.sizeKb} КБ)`
+                          : 'Пусто'}
+                      </span>
                     </div>
                   </div>
                   {cacheStats.entries > 0 && (
                     <button
-                      className="btn"
-                      style={{ padding: 8, background: 'var(--color-red-soft)', color: 'var(--color-red)' }}
+                      type="button"
+                      className="round-icon-btn danger"
                       onClick={() => {
                         clearAllOfflineCache();
                         setCacheStats(getOfflineCacheStats());
                       }}
                       title="Очистить оффлайн-кэш"
                     >
-                      <Trash size={15} />
+                      <Trash size={16} />
                     </button>
                   )}
                 </div>
               </div>
+            </>
+          )}
+
+          {section === 'data' && subView === 'sync' && (
+            <>
+              <div className="modal-group-card">
+                <div className="modal-row">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <span className="sync-device-icon">
+                      {currentDevice.isMobile ? <DeviceMobile size={22} /> : <Desktop size={22} />}
+                    </span>
+                    <div>
+                      <div className="modal-row-title">{currentDevice.title}</div>
+                      <div className="modal-row-sub">
+                        {currentDevice.os} • В сети: {lastOnlineLabel}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="sync-online-dot" title="Текущее устройство" />
+                </div>
+
+                <div className="modal-row" style={{ gap: 8, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-gradient"
+                    disabled={cloudBusy || !localData.syncEnabled}
+                    onClick={handleCloudPush}
+                  >
+                    <UploadSimple size={15} /> {cloudBusy ? 'Синхронизация…' : 'Сохранить в облако'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn"
+                    disabled={cloudBusy}
+                    onClick={() => handleCloudPull()}
+                  >
+                    <DownloadSimple size={15} /> Загрузить из облака
+                  </button>
+                </div>
+              </div>
+
+              <div className="modal-group-card">
+                {SYNC_PREF_ROWS.map((row) => (
+                  <div key={row.key} className="modal-row">
+                    <div>
+                      <div className="modal-row-title">{row.title}</div>
+                      <div className="modal-row-sub">{row.sub}</div>
+                    </div>
+                    <IosSwitch
+                      checked={(localData.syncPreferences ?? DEFAULT_SYNC_PREFS)[row.key]}
+                      onChange={(v) => onUpdateSyncPrefs({ [row.key]: v })}
+                    />
+                  </div>
+                ))}
+              </div>
+
+              <div className="modal-group-card">
+                <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                  <div className="modal-row-title">Подключить существующий ключ (REBORN / EVOLVED)</div>
+                  <div style={{ display: 'flex', gap: 8 }}>
+                    <input
+                      className="input"
+                      style={{ background: 'var(--color-input)', boxShadow: 'none' }}
+                      placeholder="XXXXX-XXXXX-XXXXX-XXXXX или EVLD-..."
+                      value={connectKeyInput}
+                      onChange={(e) => setConnectKeyInput(e.target.value)}
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-gradient"
+                      disabled={cloudBusy || !connectKeyInput.trim()}
+                      onClick={() => handleCloudPull(connectKeyInput)}
+                    >
+                      Подключить
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => setBackupOpen((v) => !v)}
+                >
+                  <div>
+                    <div className="modal-row-title">Оффлайн-бэкап (файл / токен)</div>
+                    <div className="modal-row-sub">Ручной экспорт и восстановление AES-GCM-256</div>
+                  </div>
+                  <CaretRight
+                    size={16}
+                    color="var(--color-text-secondary)"
+                    style={{ transform: backupOpen ? 'rotate(90deg)' : 'none', transition: 'transform 0.2s' }}
+                  />
+                </button>
+
+                {backupOpen && (
+                  <div style={{ padding: '12px 18px 16px', display: 'flex', flexDirection: 'column', gap: 10, borderTop: '1px solid var(--color-divider)' }}>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                      <button type="button" className="btn" onClick={() => handleExportE2ee(true)}>
+                        <DownloadSimple size={15} /> Скачать E2EE-файл
+                      </button>
+                      <button type="button" className="btn" onClick={() => handleExportE2ee(false)}>
+                        <Copy size={15} /> Копировать токен
+                      </button>
+                      <button type="button" className="btn" onClick={onRegenerateKey}>
+                        Новый ключ
+                      </button>
+                    </div>
+                    <input
+                      className="input"
+                      style={{ background: 'var(--color-input)', boxShadow: 'none' }}
+                      placeholder="Ключ восстановления"
+                      value={restorePassphrase}
+                      onChange={(e) => setRestorePassphrase(e.target.value)}
+                    />
+                    <textarea
+                      className="textarea"
+                      style={{ background: 'var(--color-input)', boxShadow: 'none' }}
+                      rows={3}
+                      placeholder="Вставьте токен ETIS-E2EE-v1:... или выберите файл"
+                      value={restoreToken}
+                      onChange={(e) => setRestoreToken(e.target.value)}
+                    />
+                    <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+                      <label className="btn">
+                        <UploadSimple size={15} /> Загрузить файл
+                        <input type="file" accept=".txt,.e2ee" hidden onChange={handleImportFile} />
+                      </label>
+                      <button type="button" className="btn btn-gradient" onClick={handleRestoreE2ee}>
+                        Восстановить
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {e2eeStatus && <div style={{ color: 'var(--color-green)', fontSize: '0.85rem', fontWeight: 600, padding: '0 4px' }}>{e2eeStatus}</div>}
+              {e2eeError && <div style={{ color: 'var(--color-red)', fontSize: '0.85rem', padding: '0 4px' }}>{e2eeError}</div>}
             </>
           )}
         </section>
@@ -714,13 +960,14 @@ export function ProfileModal({
   );
 }
 
-/* ==================== ОКНО ДНЕВНИКА (РЕАЛЬНАЯ ФИЛЬТРАЦИЯ ПО НЕДЕЛЯМ/ДНЯМ + РЕДАКТИРОВАНИЕ!) ==================== */
+/* ==================== ОКНО ДНЕВНИКА (Reborn: отдельный subview "← Новое задание" с пилюлями и автокомплитом) ==================== */
 interface DiaryModalProps {
   notes: DiaryNote[];
   currentWeek: number;
   firstWeek?: number;
   lastWeek?: number;
   dateRange: string;
+  availableSubjects?: string[];
   onAddNote: (note: Omit<DiaryNote, 'id' | 'done' | 'createdAt'>) => void;
   onUpdateNote: (id: string, patch: Partial<Omit<DiaryNote, 'id' | 'createdAt'>>) => void;
   onToggleNote: (id: string) => void;
@@ -730,12 +977,24 @@ interface DiaryModalProps {
 
 const SHORT_DAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
 
+function parseDueDateAndTime(raw: string): { date: string; time: string } {
+  if (!raw || raw === 'Без срока') {
+    return { date: new Date().toISOString().slice(0, 10), time: '11:30' };
+  }
+  const isoMatch = raw.match(/(\d{4}-\d{2}-\d{2})(?:[\sT]+(\d{2}:\d{2}))?/);
+  if (isoMatch) {
+    return { date: isoMatch[1], time: isoMatch[2] || '11:30' };
+  }
+  return { date: new Date().toISOString().slice(0, 10), time: '11:30' };
+}
+
 export function DiaryModal({
   notes,
   currentWeek,
   firstWeek = 1,
   lastWeek = 18,
   dateRange,
+  availableSubjects = [],
   onAddNote,
   onUpdateNote,
   onToggleNote,
@@ -747,12 +1006,17 @@ export function DiaryModal({
   const [mobileAtRoot, setMobileAtRoot] = useState(true);
   const [selectedWeek, setSelectedWeek] = useState(currentWeek);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | 'all'>('all');
-  const [adding, setAdding] = useState(false);
+
+  // Выделенный subview редактора задания (как в Reborn task_editor!)
+  const [editorOpen, setEditorOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [subject, setSubject] = useState('');
+  const [subjectFocused, setSubjectFocused] = useState(false);
   const [text, setText] = useState('');
   const [details, setDetails] = useState('');
-  const [dueDate, setDueDate] = useState('');
+  const [deadlineDate, setDeadlineDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [deadlineTime, setDeadlineTime] = useState('11:30');
+  const [reminder, setReminder] = useState('none');
 
   const miniWeeks = useMemo(() => {
     const start = Math.max(1, firstWeek);
@@ -760,13 +1024,17 @@ export function DiaryModal({
     return Array.from({ length: end - start + 1 }, (_, i) => start + i);
   }, [firstWeek, lastWeek]);
 
-  // Заметки, относящиеся к выбранной неделе (или без привязки к неделе)
+  const filteredSubjects = useMemo(() => {
+    const q = subject.trim().toLowerCase();
+    const list = availableSubjects.filter((s) => !q || s.toLowerCase().includes(q));
+    return list.slice(0, 8);
+  }, [availableSubjects, subject]);
+
   const weekNotes = useMemo(
     () => notes.filter((n) => n.week === undefined || n.week === selectedWeek),
     [notes, selectedWeek],
   );
 
-  // Реальный счётчик активных задач по каждому дню недели
   const countByDay = useMemo(() => {
     const counts = [0, 0, 0, 0, 0, 0, 0];
     for (const n of weekNotes) {
@@ -797,46 +1065,59 @@ export function DiaryModal({
     setSubject('');
     setText('');
     setDetails('');
-    setDueDate('');
-    setAdding(true);
+    setDeadlineDate(new Date().toISOString().slice(0, 10));
+    setDeadlineTime('11:30');
+    setReminder('none');
+    setEditorOpen(true);
   };
 
   const openEditForm = (n: DiaryNote) => {
+    const parsed = parseDueDateAndTime(n.dueDate);
     setEditingId(n.id);
     setSubject(n.subject);
     setText(n.text);
     setDetails(n.details ?? '');
-    setDueDate(n.dueDate);
-    setAdding(true);
+    setDeadlineDate(parsed.date);
+    setDeadlineTime(parsed.time);
+    setReminder('none');
+    setEditorOpen(true);
   };
 
   const submitForm = (e: React.FormEvent) => {
     e.preventDefault();
     if (!text.trim()) return;
+    const combinedDue = deadlineDate
+      ? `${deadlineDate}${deadlineTime ? ` ${deadlineTime}` : ''}`
+      : 'Без срока';
+
     if (editingId) {
       onUpdateNote(editingId, {
         subject: subject.trim() || 'Общее задание',
         text: text.trim(),
         details: details.trim() || undefined,
-        dueDate: dueDate.trim() || 'Без срока',
+        dueDate: combinedDue,
       });
     } else {
       onAddNote({
         subject: subject.trim() || 'Общее задание',
         text: text.trim(),
         details: details.trim() || undefined,
-        dueDate: dueDate.trim() || 'Без срока',
+        dueDate: combinedDue,
         week: selectedWeek,
         dayIdx: selectedDayIdx === 'all' ? todayDayIdx : selectedDayIdx,
       });
     }
     setEditingId(null);
-    setSubject('');
-    setText('');
-    setDetails('');
-    setDueDate('');
-    setAdding(false);
+    setEditorOpen(false);
   };
+
+  const paneTitle = editorOpen
+    ? editingId
+      ? 'Редактировать задание'
+      : 'Новое задание'
+    : section === 'tasks'
+      ? 'Задания'
+      : 'Дедлайны';
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -874,6 +1155,7 @@ export function DiaryModal({
               className={`modal-nav-btn ${section === 'tasks' ? 'active' : ''}`}
               onClick={() => {
                 setSection('tasks');
+                setEditorOpen(false);
                 setMobileAtRoot(false);
               }}
             >
@@ -888,6 +1170,7 @@ export function DiaryModal({
               className={`modal-nav-btn ${section === 'deadlines' ? 'active' : ''}`}
               onClick={() => {
                 setSection('deadlines');
+                setEditorOpen(false);
                 setMobileAtRoot(false);
               }}
             >
@@ -903,17 +1186,26 @@ export function DiaryModal({
         <section className="modal-content-pane">
           <div className="modal-pane-header">
             <div className="modal-pane-title-wrap">
-              <button
-                type="button"
-                className="modal-subview-back modal-mobile-only"
-                onClick={() => setMobileAtRoot(true)}
-                title="Назад к разделам"
-              >
-                <ArrowLeft size={21} />
-              </button>
-              <h3 className="modal-pane-title">
-                {section === 'tasks' ? 'Задания' : 'Дедлайны'}
-              </h3>
+              {editorOpen ? (
+                <button
+                  type="button"
+                  className="modal-subview-back"
+                  onClick={() => setEditorOpen(false)}
+                  title="Назад"
+                >
+                  <ArrowLeft size={21} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="modal-subview-back modal-mobile-only"
+                  onClick={() => setMobileAtRoot(true)}
+                  title="Назад к разделам"
+                >
+                  <ArrowLeft size={21} />
+                </button>
+              )}
+              <h3 className="modal-pane-title">{paneTitle}</h3>
             </div>
             <button
               type="button"
@@ -925,9 +1217,104 @@ export function DiaryModal({
             </button>
           </div>
 
-          {section === 'tasks' && (
+          {editorOpen ? (
+            <form className="reborn-diary-editor" onSubmit={submitForm}>
+              <div className="reborn-autocomplete-wrap">
+                <div className="reborn-pill-field">
+                  <BookOpen size={18} className="reborn-pill-icon" />
+                  <input
+                    placeholder="Предмет *"
+                    value={subject}
+                    onFocus={() => setSubjectFocused(true)}
+                    onBlur={() => setTimeout(() => setSubjectFocused(false), 150)}
+                    onChange={(e) => setSubject(e.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+                {subjectFocused && filteredSubjects.length > 0 && (
+                  <div className="reborn-autocomplete-list">
+                    {filteredSubjects.map((s) => (
+                      <button
+                        key={s}
+                        type="button"
+                        className="reborn-autocomplete-item"
+                        onMouseDown={(e) => {
+                          e.preventDefault();
+                          setSubject(s);
+                          setSubjectFocused(false);
+                        }}
+                      >
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="reborn-pill-field">
+                <CheckCircle size={18} className="reborn-pill-icon" />
+                <input
+                  placeholder="Что нужно сделать *"
+                  value={text}
+                  onChange={(e) => setText(e.target.value)}
+                  required
+                  autoFocus
+                />
+              </div>
+
+              <textarea
+                className="reborn-diary-textarea"
+                rows={4}
+                placeholder="Задание подробно, условия, ссылки (опционально)..."
+                value={details}
+                onChange={(e) => setDetails(e.target.value)}
+              />
+
+              <div className="reborn-cp-row-2">
+                <div className="reborn-pill-field">
+                  <CalendarBlank size={18} className="reborn-pill-icon" />
+                  <input
+                    type="date"
+                    value={deadlineDate}
+                    onChange={(e) => setDeadlineDate(e.target.value)}
+                  />
+                </div>
+                <div className="reborn-pill-field">
+                  <Clock size={18} className="reborn-pill-icon" />
+                  <input
+                    type="time"
+                    value={deadlineTime}
+                    onChange={(e) => setDeadlineTime(e.target.value)}
+                  />
+                </div>
+              </div>
+
+              <div className="reborn-pill-field">
+                <Alarm size={18} className="reborn-pill-icon" />
+                <select value={reminder} onChange={(e) => setReminder(e.target.value)}>
+                  <option value="none">Без напоминания</option>
+                  <option value="1h">Напомнить за 1 час</option>
+                  <option value="3h">Напомнить за 3 часа</option>
+                  <option value="1d">Напомнить за 1 день</option>
+                  <option value="2d">Напомнить за 2 дня</option>
+                </select>
+              </div>
+
+              <div className="reborn-cp-actions">
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setEditorOpen(false)}
+                >
+                  Отмена
+                </button>
+                <button type="submit" className="btn btn-gradient reborn-cp-submit">
+                  {editingId ? 'Сохранить' : 'Добавить'}
+                </button>
+              </div>
+            </form>
+          ) : section === 'tasks' ? (
             <>
-              {/* 1-я капсула: реальные недели + дата */}
               <div className="week-bar-unified">
                 <div className="week-capsule-inner">
                   {miniWeeks.map((w, idx) => {
@@ -949,7 +1336,6 @@ export function DiaryModal({
                 {dateRange && <div className="week-date-chip">{dateRange}</div>}
               </div>
 
-              {/* 2-я капсула: Все + Пн..Вс с реальными счётчиками + кнопка + */}
               <div className="week-bar-unified">
                 <div className="week-capsule-inner" style={{ justifyContent: 'space-between' }}>
                   <button
@@ -989,56 +1375,12 @@ export function DiaryModal({
                 <button
                   className="week-more-btn"
                   style={{ background: 'var(--accent-gradient)', color: '#ffffff' }}
-                  onClick={() => (adding ? setAdding(false) : openNewForm())}
+                  onClick={openNewForm}
                   title="Новое задание"
                 >
                   <Plus size={17} weight="bold" />
                 </button>
               </div>
-
-              {adding && (
-                <form className="diary-task-card" onSubmit={submitForm}>
-                  <div className="modal-row-title" style={{ fontSize: '0.86rem' }}>
-                    {editingId ? 'Редактирование задания' : 'Новое задание'}
-                  </div>
-                  <input
-                    className="input"
-                    style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-                    placeholder="Предмет"
-                    value={subject}
-                    onChange={(e) => setSubject(e.target.value)}
-                  />
-                  <input
-                    className="input"
-                    style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-                    placeholder="Текст задания…"
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    required
-                    autoFocus
-                  />
-                  <textarea
-                    className="textarea"
-                    style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-                    rows={2}
-                    placeholder="Подробности / ссылки (необязательно)…"
-                    value={details}
-                    onChange={(e) => setDetails(e.target.value)}
-                  />
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <input
-                      className="input"
-                      style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-                      placeholder="Срок (напр. 2026-12-10 17:00)"
-                      value={dueDate}
-                      onChange={(e) => setDueDate(e.target.value)}
-                    />
-                    <button type="submit" className="btn btn-gradient">
-                      {editingId ? 'Обновить' : 'Сохранить'}
-                    </button>
-                  </div>
-                </form>
-              )}
 
               {displayedNotes.length === 0 ? (
                 <div className="diary-task-card muted" style={{ textAlign: 'center', padding: 24 }}>
@@ -1106,9 +1448,7 @@ export function DiaryModal({
                 ))
               )}
             </>
-          )}
-
-          {section === 'deadlines' && (
+          ) : (
             <div className="modal-group-card">
               {sortedDeadlines.length === 0 ? (
                 <div className="modal-row muted">Активных дедлайнов нет</div>
@@ -1126,6 +1466,9 @@ export function DiaryModal({
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                       <button className="btn" onClick={() => onToggleNote(n.id)}>
                         {n.done ? 'Вернуть' : 'Сдано'}
+                      </button>
+                      <button className="btn" style={{ padding: 7 }} onClick={() => openEditForm(n)} title="Редактировать">
+                        <PencilSimple size={15} />
                       </button>
                       <button className="btn" style={{ padding: 7, color: 'var(--color-red)' }} onClick={() => onDeleteNote(n.id)}>
                         <Trash size={15} />

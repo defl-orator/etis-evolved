@@ -220,10 +220,7 @@ export function Sidebar({
       <div className="sidebar-header">
         <div className="sidebar-brand">
           <BearLogo />
-          <span className="sidebar-brand-text">
-            <span>ЕТИС</span>
-            <span className="sidebar-brand-evolved">EVOLVED</span>
-          </span>
+          <span>ЕТИС</span>
         </div>
         <div className="sidebar-header-pill">
           <button onClick={() => onOpenSearch(false)} title="Глобальный поиск (⌘K)">
@@ -474,10 +471,7 @@ export function Sidebar({
               width={30}
               height={30}
             />
-            <span className="sidebar-brand-text">
-              <span>ЕТИС</span>
-              <span className="sidebar-brand-evolved">EVOLVED</span>
-            </span>
+            <span>ЕТИС EVOLVED</span>
           </div>
           <div className="sidebar-header-pill mobile-sheet-pill">
             <button

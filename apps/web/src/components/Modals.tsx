@@ -7,6 +7,7 @@ import {
   ArrowSquareOut,
   Bell,
   BellRinging,
+  BookOpen,
   Books,
   Bug,
   CalendarBlank,
@@ -18,19 +19,25 @@ import {
   Columns,
   DiceFive,
   Export,
+  Flag,
   Gear,
   IdentificationCard,
   Info,
   Keyboard,
+  MapPin,
   MoonStars,
   NotePencil,
   Palette,
   PencilSimple,
   Prohibit,
+  Repeat,
   SignIn,
+  Sparkle,
+  SquaresFour,
   Star,
   Sun,
   Trash,
+  User,
   UserCircle,
   X,
 } from '@phosphor-icons/react';
@@ -1407,38 +1414,123 @@ export function PairModal({
   );
 }
 
-/* ==================== CUSTOM PAIR MODAL ==================== */
+/* ==================== CUSTOM PAIR MODAL (1-в-1 КАК REBORN!) ==================== */
 interface CustomPairModalProps {
   onAdd: (item: CustomPairItem) => void;
   onClose: () => void;
 }
 
-const WEEKDAYS = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+const WEEKDAYS = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота', 'Воскресенье'];
+
+const CUSTOM_TYPES: { id: IPair['type']; label: string; short: string }[] = [
+  { id: 'custom', label: 'Личное', short: 'ЛИЧН' },
+  { id: 'lecture', label: 'Лекция', short: 'ЛЕК' },
+  { id: 'practice', label: 'Практика', short: 'ПРАКТ' },
+  { id: 'lab', label: 'Лабораторная', short: 'ЛАБ' },
+  { id: 'consultation', label: 'Консультация', short: 'КОНС' },
+];
+
+function addMinutesToHm(hm: string, delta: number): string {
+  const m = hm.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return '09:30';
+  const total = (Number(m[1]) * 60 + Number(m[2]) + delta) % (24 * 60);
+  const hh = String(Math.floor(total / 60)).padStart(2, '0');
+  const mm = String(total % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
+}
 
 export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
-  const [weekday, setWeekday] = useState('Вторник');
+  const [smartText, setSmartText] = useState('');
+  const [weekday, setWeekday] = useState('Четверг');
   const [subject, setSubject] = useState('');
-  const [timeStart, setTimeStart] = useState('15:15');
-  const [timeEnd, setTimeEnd] = useState('16:50');
+  const [timeStart, setTimeStart] = useState('08:00');
+  const [timeEnd, setTimeEnd] = useState('09:30');
+  const [pairType, setPairType] = useState<IPair['type']>('custom');
+  const [repeatMode, setRepeatMode] = useState<'once' | 'weekly'>('once');
   const [audience, setAudience] = useState('');
   const [teacher, setTeacher] = useState('');
+
+  // Умный локальный разбор строки в реальном времени (как в Reborn custom-pair-modal.js!)
+  const handleSmartInput = (val: string) => {
+    setSmartText(val);
+    const lower = val.toLowerCase();
+    let cleaned = val;
+
+    if (/лабораторн|лаб\b/i.test(lower)) {
+      setPairType('lab');
+      cleaned = cleaned.replace(/лабораторн(?:ая|ую|ой)?\s*(?:по\s*)?/i, '');
+    } else if (/лекци|лек\b/i.test(lower)) {
+      setPairType('lecture');
+      cleaned = cleaned.replace(/лекци(?:я|ю|и)?\s*(?:по\s*)?/i, '');
+    } else if (/практик|практ\b|семинар/i.test(lower)) {
+      setPairType('practice');
+      cleaned = cleaned.replace(/(?:практик(?:а|у|е)?|семинар)\s*(?:по\s*)?/i, '');
+    } else if (/консультац/i.test(lower)) {
+      setPairType('consultation');
+      cleaned = cleaned.replace(/консультац(?:ия|ию|ии)?\s*(?:по\s*)?/i, '');
+    }
+
+    const dayMap: [RegExp, string][] = [
+      [/(?:в\s+)?понедельник\b|\bпн\b/i, 'Понедельник'],
+      [/(?:во?\s+)?вторник\b|\bвт\b/i, 'Вторник'],
+      [/(?:в\s+)?сред[ауе]\b|\bср\b/i, 'Среда'],
+      [/(?:в\s+)?четверг\b|\bчт\b/i, 'Четверг'],
+      [/(?:в\s+)?пятниц[ауе]\b|\bпт\b/i, 'Пятница'],
+      [/(?:в\s+)?суббот[ауе]\b|\bсб\b/i, 'Суббота'],
+      [/(?:в\s+)?воскресень[ея]\b|\bвс\b/i, 'Воскресенье'],
+    ];
+    for (const [rx, dayName] of dayMap) {
+      if (rx.test(cleaned)) {
+        setWeekday(dayName);
+        cleaned = cleaned.replace(rx, '');
+        break;
+      }
+    }
+
+    const timeMatch = cleaned.match(/(?:в\s+)?(\d{1,2}):(\d{2})(?:\s*[-–]\s*(\d{1,2}):(\d{2}))?/i);
+    if (timeMatch) {
+      const start = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
+      setTimeStart(start);
+      if (timeMatch[3] && timeMatch[4]) {
+        setTimeEnd(`${timeMatch[3].padStart(2, '0')}:${timeMatch[4]}`);
+      } else {
+        setTimeEnd(addMinutesToHm(start, 90));
+      }
+      cleaned = cleaned.replace(timeMatch[0], '');
+    }
+
+    const audMatch = cleaned.match(/(?:ауд\.?|каб\.?)\s*([0-9а-яё/\\-]+)/i);
+    if (audMatch) {
+      setAudience(audMatch[1]);
+      cleaned = cleaned.replace(audMatch[0], '');
+    }
+
+    const subj = cleaned.replace(/\s+/g, ' ').replace(/^[,\s-]+|[,\s-]+$/g, '').trim();
+    if (subj) {
+      setSubject(subj.charAt(0).toUpperCase() + subj.slice(1));
+    }
+  };
 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!subject.trim()) return;
+    const typeMeta = CUSTOM_TYPES.find((t) => t.id === pairType) ?? CUSTOM_TYPES[0];
     const id = `custom-${crypto.randomUUID()}`;
+    const isUrl = /^https?:\/\//i.test(audience.trim());
     const pair: IPair = {
       id,
       position: 0,
       timeStart,
       timeEnd,
       subject: subject.trim(),
-      type: 'custom',
-      typeLabel: 'Своя пара',
-      shortType: 'СВОЯ',
-      teacher: teacher.trim() || 'Личное событие',
-      audience: audience.trim() || 'Своя запись',
+      type: typeMeta.id,
+      typeLabel: typeMeta.label,
+      shortType: typeMeta.short,
+      teacher: teacher.trim(),
+      audience: isUrl ? 'Онлайн' : audience.trim(),
       building: '',
+      onlineLink: isUrl ? audience.trim() : undefined,
+      isDistance: isUrl,
       isCustom: true,
       source: 'custom',
     };
@@ -1448,31 +1540,131 @@ export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <form className="modal-panel" onClick={(e) => e.stopPropagation()} onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="modal-header" style={{ marginBottom: 2 }}>
-          <h3 className="modal-pane-title">Добавить свою пару</h3>
-          <button type="button" className="btn" onClick={onClose}><X size={16} /></button>
+      <form
+        className="modal-panel reborn-cp-modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={submit}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
+
+        {/* Умная строка ввода (как на скриншоте Reborn!) */}
+        <div className="reborn-pill-field reborn-smart-pill">
+          <Sparkle size={18} color="var(--color-accent-primary)" weight="regular" />
+          <input
+            autoFocus
+            placeholder="Лабораторная по Иностранному языку в сфере IT в 17:00 в четверг..."
+            value={smartText}
+            onChange={(e) => handleSmartInput(e.target.value)}
+          />
+          <button
+            type="button"
+            className="modal-sheet-close-btn modal-mobile-only"
+            onClick={onClose}
+            title="Закрыть"
+          >
+            <X size={18} />
+          </button>
         </div>
 
-        <select className="select" value={weekday} onChange={(e) => setWeekday(e.target.value)}>
-          {WEEKDAYS.map((d) => <option key={d} value={d}>{d}</option>)}
-        </select>
-
-        <input className="input" placeholder="Название пары или события" value={subject} onChange={(e) => setSubject(e.target.value)} required />
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <input className="input" type="time" value={timeStart} onChange={(e) => setTimeStart(e.target.value)} />
-          <input className="input" type="time" value={timeEnd} onChange={(e) => setTimeEnd(e.target.value)} />
+        {/* Название предмета */}
+        <div className="reborn-pill-field">
+          <BookOpen size={18} color="var(--color-text-secondary)" />
+          <input
+            placeholder="Название предмета *"
+            value={subject}
+            onChange={(e) => setSubject(e.target.value)}
+            required
+          />
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-          <input className="input" placeholder="Аудитория (напр. 309/2)" value={audience} onChange={(e) => setAudience(e.target.value)} />
-          <input className="input" placeholder="Преподаватель / заметка" value={teacher} onChange={(e) => setTeacher(e.target.value)} />
+        {/* День недели + Начало + Конец */}
+        <div className="reborn-cp-row-3">
+          <div className="reborn-pill-field">
+            <CalendarBlank size={18} color="var(--color-text-secondary)" />
+            <select value={weekday} onChange={(e) => setWeekday(e.target.value)}>
+              {WEEKDAYS.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="reborn-pill-field">
+            <Clock size={18} color="var(--color-text-secondary)" />
+            <input
+              type="time"
+              value={timeStart}
+              onChange={(e) => {
+                setTimeStart(e.target.value);
+                setTimeEnd(addMinutesToHm(e.target.value, 90));
+              }}
+            />
+          </div>
+          <div className="reborn-pill-field">
+            <Flag size={18} color="var(--color-text-secondary)" />
+            <input
+              type="time"
+              value={timeEnd}
+              onChange={(e) => setTimeEnd(e.target.value)}
+            />
+          </div>
         </div>
 
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-          <button type="button" className="btn" onClick={onClose}>Отмена</button>
-          <button type="submit" className="btn btn-gradient">Добавить</button>
+        {/* Тип + Повторение */}
+        <div className="reborn-cp-row-2">
+          <div className="reborn-pill-field">
+            <SquaresFour size={18} color="var(--color-text-secondary)" />
+            <select
+              value={pairType}
+              onChange={(e) => setPairType(e.target.value as IPair['type'])}
+            >
+              {CUSTOM_TYPES.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="reborn-pill-field">
+            <Repeat size={18} color="var(--color-text-secondary)" />
+            <select
+              value={repeatMode}
+              onChange={(e) => setRepeatMode(e.target.value as 'once' | 'weekly')}
+            >
+              <option value="once">Эта неделя</option>
+              <option value="weekly">Каждую неделю</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Аудитория/Ссылка + Преподаватель */}
+        <div className="reborn-cp-row-2">
+          <div className="reborn-pill-field">
+            <MapPin size={18} color="var(--color-text-secondary)" />
+            <input
+              placeholder="Аудитория / Ссылка"
+              value={audience}
+              onChange={(e) => setAudience(e.target.value)}
+            />
+          </div>
+          <div className="reborn-pill-field">
+            <User size={18} color="var(--color-text-secondary)" />
+            <input
+              placeholder="Преподаватель"
+              value={teacher}
+              onChange={(e) => setTeacher(e.target.value)}
+            />
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+          <button
+            type="submit"
+            className="btn btn-gradient"
+            style={{ padding: '10px 26px', fontSize: '0.92rem', fontWeight: 700 }}
+          >
+            Добавить
+          </button>
         </div>
       </form>
     </div>

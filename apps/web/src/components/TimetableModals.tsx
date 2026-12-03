@@ -1,24 +1,36 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeft,
   ArrowSquareOut,
-  BookOpenText,
+  CaretRight,
   Check,
   Clock,
+  CloudArrowDown,
+  CloudArrowUp,
   Copy,
   DownloadSimple,
+  EnvelopeSimple,
+  FileText,
+  GraduationCap,
   Image as ImageIcon,
   MagnifyingGlass,
-  Paperclip,
+  MapPin,
+  PencilSimple,
   Plus,
   ShareNetwork,
   Star,
   Trash,
   UploadSimple,
+  UserPlus,
   X,
 } from '@phosphor-icons/react';
-import type { GenericEtisPage, IPair, ITimeTable } from '@etis-pwa/core';
-import { fetchSubjectDetails, getEtisFileUrl } from '../api/client';
-import type { ConsultationItem, RebornSettings } from '../features/store';
+import type { ITimeTable } from '@etis-pwa/core';
+import { fetchExternalIcs } from '../api/client';
+import type {
+  ConsultationItem,
+  ExternalCalendarSource,
+  RebornSettings,
+} from '../features/store';
 import {
   exportTimetableToIcs,
   parseIcsCalendar,
@@ -29,29 +41,125 @@ import { BELL_SCHEDULES } from '../features/bellSchedule';
 import { renderScheduleToPngBlob } from '../features/scheduleImage';
 import { resolveTheme } from '../features/theme';
 
-/* ==================== 1. КОНСУЛЬТАЦИИ (Реальный парсер DOCX + ручное добавление) ==================== */
+function IosSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <label className="ios-switch" onClick={(e) => e.stopPropagation()}>
+      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
+      <span className="ios-slider" />
+    </label>
+  );
+}
+
+/* ==================== 1. КОНСУЛЬТАЦИИ (Reborn 2-col modal: ЕТИС / Создать / Вкладки кафедр) ==================== */
 interface ConsultationsModalProps {
+  timetable?: ITimeTable;
   consultations: ConsultationItem[];
+  hiddenTabs: string[];
   onAdd: (item: Omit<ConsultationItem, 'id'>) => void;
-  onAddMany?: (items: Omit<ConsultationItem, 'id'>[]) => void;
+  onAddMany: (items: Omit<ConsultationItem, 'id'>[]) => void;
+  onUpdate: (id: string, patch: Partial<Omit<ConsultationItem, 'id'>>) => void;
   onDelete: (id: string) => void;
+  onRenameTab: (oldName: string, newName: string) => void;
+  onDeleteTab: (tabName: string) => void;
+  onToggleTabVisible: (tabName: string, visible: boolean) => void;
   onClose: () => void;
 }
 
+const DEFAULT_TAB_NAME = 'Мой список';
+
 export function ConsultationsModal({
+  timetable,
   consultations,
+  hiddenTabs,
   onAdd,
   onAddMany,
+  onUpdate,
   onDelete,
+  onRenameTab,
+  onDeleteTab,
+  onToggleTabVisible,
   onClose,
 }: ConsultationsModalProps) {
+  const tabs = useMemo(() => {
+    const names = new Set<string>();
+    for (const c of consultations) {
+      names.add(c.tabName?.trim() || DEFAULT_TAB_NAME);
+    }
+    return Array.from(names);
+  }, [consultations]);
+
+  const [activeView, setActiveView] = useState<'etis' | 'create' | string>(() =>
+    tabs.length > 0 ? tabs[0] : 'etis',
+  );
+  const [mobileAtRoot, setMobileAtRoot] = useState(true);
+  const [search, setSearch] = useState('');
+
+  // Импорт DOCX и создание вкладки
+  const [docxMsg, setDocxMsg] = useState<string | null>(null);
+  const [docxError, setDocxError] = useState<string | null>(null);
+  const [parsingDocx, setParsingDocx] = useState(false);
+  const [newTabTitle, setNewTabTitle] = useState('');
+
+  // Форма добавления / редактирования преподавателя внутри вкладки
+  const [teacherFormOpen, setTeacherFormOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [teacher, setTeacher] = useState('');
   const [department, setDepartment] = useState('');
   const [schedule, setSchedule] = useState('');
   const [room, setRoom] = useState('');
-  const [docxMsg, setDocxMsg] = useState<string | null>(null);
-  const [docxError, setDocxError] = useState<string | null>(null);
-  const [parsingDocx, setParsingDocx] = useState(false);
+  const [email, setEmail] = useState('');
+  const [note, setNote] = useState('');
+
+  // Переименование вкладки
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+
+  // Если текущая вкладка была удалена — возвращаемся в 'etis' или первую вкладку
+  useEffect(() => {
+    if (activeView !== 'etis' && activeView !== 'create' && !tabs.includes(activeView)) {
+      setActiveView(tabs[0] ?? 'etis');
+    }
+  }, [tabs, activeView]);
+
+  const etisConsultations = useMemo(() => {
+    if (!timetable) return [];
+    const list: { day: string; time: string; subject: string; teacher: string; audience: string }[] = [];
+    for (const day of timetable.days) {
+      for (const p of day.pairs) {
+        const isCons =
+          p.shortType.toLowerCase().includes('конс') ||
+          p.typeLabel.toLowerCase().includes('консульт') ||
+          p.subject.toLowerCase().includes('консультац');
+        if (isCons) {
+          list.push({
+            day: `${day.weekday}, ${day.dateLabel}`,
+            time: `${p.timeStart}–${p.timeEnd}`,
+            subject: p.subject,
+            teacher: p.teacher,
+            audience: p.audience,
+          });
+        }
+      }
+    }
+    return list;
+  }, [timetable]);
+
+  const activeTabItems = useMemo(() => {
+    if (activeView === 'etis' || activeView === 'create') return [];
+    const q = search.trim().toLowerCase();
+    return consultations
+      .filter((c) => (c.tabName?.trim() || DEFAULT_TAB_NAME) === activeView)
+      .filter((c) => {
+        if (!q) return true;
+        return (
+          c.teacher.toLowerCase().includes(q) ||
+          c.department.toLowerCase().includes(q) ||
+          c.schedule.toLowerCase().includes(q) ||
+          c.room.toLowerCase().includes(q) ||
+          (c.email ?? '').toLowerCase().includes(q)
+        );
+      });
+  }, [consultations, activeView, search]);
 
   const handleDocxFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -65,12 +173,13 @@ export function ConsultationsModal({
       if (parsed.length === 0) {
         setDocxError(`В файле «${file.name}» не удалось распознать строки с расписанием консультаций.`);
       } else {
-        if (onAddMany) {
-          onAddMany(parsed);
-        } else {
-          parsed.forEach((item) => onAdd(item));
-        }
-        setDocxMsg(`Из «${file.name}» распознано и добавлено консультаций: ${parsed.length}.`);
+        const cleanFileName = file.name.replace(/\.docx$/i, '').replace(/[_]+/g, ' ').trim();
+        const targetTab = newTabTitle.trim() || cleanFileName || `График ${new Date().getFullYear()}`;
+        onAddMany(parsed.map((item) => ({ ...item, tabName: targetTab })));
+        setNewTabTitle('');
+        setDocxMsg(`Добавлено преподавателей: ${parsed.length} во вкладку «${targetTab}».`);
+        setActiveView(targetTab);
+        setMobileAtRoot(false);
       }
     } catch (err) {
       setDocxError(err instanceof Error ? err.message : 'Ошибка чтения .docx файла');
@@ -79,99 +188,570 @@ export function ConsultationsModal({
     }
   };
 
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!teacher.trim() || !schedule.trim()) return;
-    onAdd({
-      teacher: teacher.trim(),
-      department: department.trim() || 'Кафедра ПГНИУ',
-      schedule: schedule.trim(),
-      room: room.trim() || 'Уточняется',
-    });
+  const openAddTeacher = (tabName?: string) => {
+    setEditingId(null);
     setTeacher('');
     setDepartment('');
     setSchedule('');
     setRoom('');
+    setEmail('');
+    setNote('');
+    if (tabName) setActiveView(tabName);
+    setTeacherFormOpen(true);
   };
+
+  const openEditTeacher = (c: ConsultationItem) => {
+    setEditingId(c.id);
+    setTeacher(c.teacher);
+    setDepartment(c.department);
+    setSchedule(c.schedule);
+    setRoom(c.room);
+    setEmail(c.email ?? '');
+    setNote(c.note ?? '');
+    setTeacherFormOpen(true);
+  };
+
+  const submitTeacher = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!teacher.trim() || !schedule.trim()) return;
+    const targetTab =
+      activeView !== 'etis' && activeView !== 'create'
+        ? activeView
+        : newTabTitle.trim() || DEFAULT_TAB_NAME;
+
+    if (editingId) {
+      onUpdate(editingId, {
+        teacher: teacher.trim(),
+        department: department.trim() || 'Преподаватель кафедры',
+        schedule: schedule.trim(),
+        room: room.trim(),
+        email: email.trim() || undefined,
+        note: note.trim() || undefined,
+      });
+    } else {
+      onAdd({
+        tabName: targetTab,
+        teacher: teacher.trim(),
+        department: department.trim() || 'Преподаватель кафедры',
+        schedule: schedule.trim(),
+        room: room.trim(),
+        email: email.trim() || undefined,
+        note: note.trim() || undefined,
+      });
+      setActiveView(targetTab);
+    }
+    setTeacherFormOpen(false);
+    setEditingId(null);
+  };
+
+  const isCustomTab = activeView !== 'etis' && activeView !== 'create';
+  const isTabVisible = isCustomTab ? !hiddenTabs.includes(activeView) : false;
+
+  const paneTitle =
+    activeView === 'etis'
+      ? 'Расписание ЕТИС'
+      : activeView === 'create'
+        ? 'Добавить / Создать'
+        : activeView;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div className="modal-header" style={{ marginBottom: 0 }}>
-          <h3 className="modal-pane-title">Консультации</h3>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
-        </div>
+      <div
+        className={`evolved-modal-shell ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
 
-        <div className="modal-group-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-            <div>
-              <div className="modal-row-title">Импорт из DOCX</div>
-              <div className="modal-row-sub">Загрузите график консультаций кафедры (.docx)</div>
+        <aside className="modal-sidebar">
+          <div className="modal-sidebar-head-row">
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={onClose}
+                title="Назад"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <div className="modal-sidebar-title">Консультации</div>
             </div>
-            <label className="btn btn-gradient">
-              <UploadSimple size={15} /> {parsingDocx ? 'Читаем…' : 'Загрузить'}
-              <input type="file" accept=".docx" hidden disabled={parsingDocx} onChange={handleDocxFile} />
-            </label>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-only"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
+            </button>
           </div>
-          {docxMsg && <div style={{ color: 'var(--color-green)', fontSize: '0.84rem', fontWeight: 600 }}>{docxMsg}</div>}
-          {docxError && <div style={{ color: 'var(--color-red)', fontSize: '0.84rem' }}>{docxError}</div>}
-        </div>
 
-        <form className="modal-group-card" onSubmit={submit} style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="modal-row-title">Добавить вручную</div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-            <input className="input" style={{ background: 'var(--color-input)', boxShadow: 'none' }} placeholder="Преподаватель" value={teacher} onChange={(e) => setTeacher(e.target.value)} required />
-            <input className="input" style={{ background: 'var(--color-input)', boxShadow: 'none' }} placeholder="Кафедра" value={department} onChange={(e) => setDepartment(e.target.value)} />
-          </div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 120px', gap: 8 }}>
-            <input className="input" style={{ background: 'var(--color-input)', boxShadow: 'none' }} placeholder="День и время (напр. Вт, 14:00–15:00)" value={schedule} onChange={(e) => setSchedule(e.target.value)} required />
-            <input className="input" style={{ background: 'var(--color-input)', boxShadow: 'none' }} placeholder="Ауд. 302/8" value={room} onChange={(e) => setRoom(e.target.value)} />
-          </div>
-          <div>
-            <button type="submit" className="btn btn-gradient"><Plus size={15} /> Добавить</button>
-          </div>
-        </form>
+          <div className="modal-sidebar-list">
+            <button
+              type="button"
+              className={`modal-nav-btn ${activeView === 'etis' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveView('etis');
+                setTeacherFormOpen(false);
+                setRenaming(false);
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <GraduationCap size={20} weight={activeView === 'etis' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Расписание ЕТИС</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
 
-        <div className="modal-group-card">
-          {consultations.length === 0 ? (
-            <div className="modal-row muted">Список консультаций пуст — загрузите .docx кафедры или добавьте вручную</div>
-          ) : (
-            consultations.map((c) => (
-              <div key={c.id} className="modal-row">
-                <div>
-                  <div className="modal-row-title">{c.teacher}</div>
-                  <div className="modal-row-sub">{c.schedule} · {c.room} · {c.department}</div>
+            <button
+              type="button"
+              className={`modal-nav-btn ${activeView === 'create' ? 'active' : ''}`}
+              onClick={() => {
+                setActiveView('create');
+                setTeacherFormOpen(false);
+                setRenaming(false);
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <UploadSimple size={20} weight={activeView === 'create' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Добавить / Создать</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
+
+            {tabs.map((tabName) => {
+              const active = activeView === tabName;
+              return (
+                <button
+                  key={tabName}
+                  type="button"
+                  className={`modal-nav-btn ${active ? 'active' : ''}`}
+                  onClick={() => {
+                    setActiveView(tabName);
+                    setTeacherFormOpen(false);
+                    setRenaming(false);
+                    setSearch('');
+                    setMobileAtRoot(false);
+                  }}
+                >
+                  <span className="modal-nav-icon">
+                    <FileText size={20} weight={active ? 'fill' : 'regular'} />
+                  </span>
+                  <span className="modal-nav-label">{tabName}</span>
+                  <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+                </button>
+              );
+            })}
+          </div>
+        </aside>
+
+        <section className="modal-content-pane">
+          <div className="modal-pane-header">
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={() => setMobileAtRoot(true)}
+                title="Назад к разделам"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <h3 className="modal-pane-title">{paneTitle}</h3>
+            </div>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-close"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
+            </button>
+          </div>
+
+          {activeView === 'etis' && (
+            <div className="modal-group-card">
+              {etisConsultations.length === 0 ? (
+                <div className="modal-row muted" style={{ padding: '20px 18px' }}>
+                  На выбранной неделе в официальном расписании ЕТИС консультаций нет. Вы можете загрузить график кафедры (.docx) во вкладке «Добавить / Создать».
                 </div>
-                <button className="btn" style={{ padding: 7 }} onClick={() => onDelete(c.id)}>
-                  <Trash size={15} />
+              ) : (
+                etisConsultations.map((item, idx) => (
+                  <div key={`${item.subject}-${idx}`} className="modal-row">
+                    <div>
+                      <div className="modal-row-title">{item.teacher || item.subject}</div>
+                      <div className="modal-row-sub">
+                        {item.day} · {item.time}
+                        {item.audience ? ` · ${item.audience}` : ''}
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {activeView === 'create' && (
+            <>
+              <div className="modal-group-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div className="modal-row-title">Импорт графика кафедры (.docx)</div>
+                <div className="modal-row-sub">
+                  Загрузите Word-файл с расписанием консультаций кафедры — преподаватели, время, аудитории и почта распознаются автоматически в отдельную вкладку.
+                </div>
+                <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                  <FileText size={18} className="reborn-pill-icon" />
+                  <input
+                    placeholder="Название вкладки (необязательно, напр. Осенний семестр 2026/2027)"
+                    value={newTabTitle}
+                    onChange={(e) => setNewTabTitle(e.target.value)}
+                  />
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <label className="btn btn-gradient">
+                    <UploadSimple size={16} weight="bold" /> {parsingDocx ? 'Распознаём…' : 'Выбрать .docx файл'}
+                    <input type="file" accept=".docx" hidden disabled={parsingDocx} onChange={handleDocxFile} />
+                  </label>
+                </div>
+                {docxMsg && <div style={{ color: 'var(--color-green)', fontSize: '0.86rem', fontWeight: 600 }}>{docxMsg}</div>}
+                {docxError && <div style={{ color: 'var(--color-red)', fontSize: '0.86rem' }}>{docxError}</div>}
+              </div>
+
+              <form
+                className="modal-group-card"
+                onSubmit={submitTeacher}
+                style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}
+              >
+                <div className="modal-row-title">Добавить преподавателя вручную</div>
+                <div className="reborn-cp-row-2">
+                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                    <input
+                      placeholder="ФИО преподавателя *"
+                      value={teacher}
+                      onChange={(e) => setTeacher(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                    <input
+                      placeholder="Должность / кафедра"
+                      value={department}
+                      onChange={(e) => setDepartment(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="reborn-cp-row-2">
+                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                    <input
+                      placeholder="Время (напр. Вторник 17:00-18:00) *"
+                      value={schedule}
+                      onChange={(e) => setSchedule(e.target.value)}
+                      required
+                    />
+                  </div>
+                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                    <input
+                      placeholder="Аудитория (напр. ауд. 302/8)"
+                      value={room}
+                      onChange={(e) => setRoom(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div className="reborn-cp-row-2">
+                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                    <input
+                      placeholder="Email (необязательно)"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                    />
+                  </div>
+                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                    <input
+                      placeholder="Примечание (напр. по записи)"
+                      value={note}
+                      onChange={(e) => setNote(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
+                  <button type="submit" className="btn btn-gradient">
+                    <Plus size={15} weight="bold" /> Добавить
+                  </button>
+                </div>
+              </form>
+            </>
+          )}
+
+          {isCustomTab && (
+            <>
+              <div className="modal-group-card">
+                <div className="modal-row">
+                  <span className="modal-row-title">Отображать в расписании</span>
+                  <IosSwitch
+                    checked={isTabVisible}
+                    onChange={(v) => onToggleTabVisible(activeView, v)}
+                  />
+                </div>
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => openAddTeacher(activeView)}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <UserPlus size={19} color="var(--color-accent-primary)" />
+                    <span className="modal-row-title">Добавить преподавателя</span>
+                  </div>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
+                </button>
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => {
+                    setRenameDraft(activeView);
+                    setRenaming((v) => !v);
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <PencilSimple size={19} color="var(--color-text-secondary)" />
+                    <span className="modal-row-title">Переименовать вкладку</span>
+                  </div>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
+                </button>
+
+                {renaming && (
+                  <div className="modal-row" style={{ gap: 8 }}>
+                    <input
+                      className="input"
+                      style={{ background: 'var(--color-input)', boxShadow: 'none' }}
+                      value={renameDraft}
+                      onChange={(e) => setRenameDraft(e.target.value)}
+                      placeholder="Новое название вкладки"
+                      autoFocus
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-gradient"
+                      onClick={() => {
+                        const trimmed = renameDraft.trim();
+                        if (trimmed && trimmed !== activeView) {
+                          onRenameTab(activeView, trimmed);
+                          setActiveView(trimmed);
+                        }
+                        setRenaming(false);
+                      }}
+                    >
+                      OK
+                    </button>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => {
+                    if (window.confirm(`Удалить вкладку «${activeView}» со всеми преподавателями?`)) {
+                      onDeleteTab(activeView);
+                      setActiveView('etis');
+                    }
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <Trash size={19} color="var(--color-red)" />
+                    <span className="modal-row-title" style={{ color: 'var(--color-red)' }}>
+                      Удалить вкладку
+                    </span>
+                  </div>
                 </button>
               </div>
-            ))
+
+              {teacherFormOpen && (
+                <form
+                  className="modal-group-card"
+                  onSubmit={submitTeacher}
+                  style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 10 }}
+                >
+                  <div className="modal-row-title">
+                    {editingId ? 'Редактировать преподавателя' : 'Новый преподаватель'}
+                  </div>
+                  <div className="reborn-cp-row-2">
+                    <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                      <input
+                        placeholder="ФИО преподавателя *"
+                        value={teacher}
+                        onChange={(e) => setTeacher(e.target.value)}
+                        required
+                        autoFocus
+                      />
+                    </div>
+                    <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                      <input
+                        placeholder="Должность / степень"
+                        value={department}
+                        onChange={(e) => setDepartment(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="reborn-cp-row-2">
+                    <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                      <input
+                        placeholder="Время (напр. Вторник 17:00-18:00) *"
+                        value={schedule}
+                        onChange={(e) => setSchedule(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                      <input
+                        placeholder="Аудитория (напр. ауд. 302/8)"
+                        value={room}
+                        onChange={(e) => setRoom(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="reborn-cp-row-2">
+                    <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                      <input
+                        placeholder="Email"
+                        value={email}
+                        onChange={(e) => setEmail(e.target.value)}
+                      />
+                    </div>
+                    <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                      <input
+                        placeholder="Примечание"
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                    <button
+                      type="button"
+                      className="btn"
+                      onClick={() => {
+                        setTeacherFormOpen(false);
+                        setEditingId(null);
+                      }}
+                    >
+                      Отмена
+                    </button>
+                    <button type="submit" className="btn btn-gradient">
+                      {editingId ? 'Сохранить' : 'Добавить'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              <div className="pill-search-box">
+                <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
+                <input
+                  placeholder="Поиск преподавателя..."
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              {activeTabItems.length === 0 ? (
+                <div className="cons-teacher-card muted" style={{ textAlign: 'center', padding: 22 }}>
+                  Ничего не найдено
+                </div>
+              ) : (
+                <div className="cons-cards-list">
+                  {activeTabItems.map((c) => (
+                    <article key={c.id} className="cons-teacher-card">
+                      <div className="cons-card-top">
+                        <div style={{ minWidth: 0 }}>
+                          <div className="cons-teacher-name">{c.teacher}</div>
+                          {c.department && <div className="cons-teacher-dept">{c.department}</div>}
+                        </div>
+                        <div className="cons-card-actions">
+                          <button
+                            type="button"
+                            className="cons-icon-btn"
+                            title="Редактировать"
+                            onClick={() => openEditTeacher(c)}
+                          >
+                            <PencilSimple size={17} />
+                          </button>
+                          <button
+                            type="button"
+                            className="cons-icon-btn danger"
+                            title="Удалить"
+                            onClick={() => onDelete(c.id)}
+                          >
+                            <Trash size={17} />
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="cons-time-pill">{c.schedule}</div>
+
+                      {(c.room || c.email) && (
+                        <div className="cons-meta-list">
+                          {c.room && (
+                            <div className="cons-meta-row">
+                              <MapPin size={15} />
+                              <span>{c.room}</span>
+                            </div>
+                          )}
+                          {c.email && (
+                            <div className="cons-meta-row">
+                              <EnvelopeSimple size={15} />
+                              <a href={`mailto:${c.email}`}>{c.email}</a>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      {c.note && <div className="cons-note-box">{c.note}</div>}
+                    </article>
+                  ))}
+                </div>
+              )}
+            </>
           )}
-        </div>
+        </section>
       </div>
     </div>
   );
 }
 
-/* ==================== 2. СИНХРОНИЗАЦИЯ КАЛЕНДАРЕЙ (.ics импорт + экспорт) ==================== */
+/* ==================== 2. СИНХРОНИЗАЦИЯ КАЛЕНДАРЕЙ (Reborn 2-col: Экспорт / Импорт webcal) ==================== */
 interface CalendarSyncModalProps {
   timetable: ITimeTable;
   existingCount: number;
+  externalCalendars: ExternalCalendarSource[];
   onImport: (events: ImportedCalendarEvent[]) => void;
+  onAddCalendarUrl: (source: ExternalCalendarSource, events: ImportedCalendarEvent[]) => void;
+  onRemoveCalendarUrl: (sourceId: string) => void;
   onClear: () => void;
   onClose: () => void;
+}
+
+const CAL_DOT_COLORS = ['#00B4D8', '#FF2D55', '#5856D6', '#34C759', '#FF9500', '#AF52DE'];
+
+function formatShortCalUrl(url: string): string {
+  if (url.length <= 36) return url;
+  return `${url.slice(0, 22)}...${url.slice(-9)}`;
 }
 
 export function CalendarSyncModal({
   timetable,
   existingCount,
+  externalCalendars,
   onImport,
+  onAddCalendarUrl,
+  onRemoveCalendarUrl,
   onClear,
   onClose,
 }: CalendarSyncModalProps) {
-  const [icsText, setIcsText] = useState('');
+  const [section, setSection] = useState<'export' | 'import'>('import');
+  const [mobileAtRoot, setMobileAtRoot] = useState(true);
+  const [urlInput, setUrlInput] = useState('');
+  const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   const handleDownloadIcs = () => {
     const content = exportTimetableToIcs(timetable);
@@ -182,136 +762,406 @@ export function CalendarSyncModal({
     a.download = `etis-week-${timetable.week}.ics`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatus(`Скачан файл etis-week-${timetable.week}.ics — откройте его в Apple или Google Calendar.`);
+    setError(null);
+    setStatus(`Скачан файл etis-week-${timetable.week}.ics — откройте его в Apple, Google или Outlook Calendar.`);
+  };
+
+  const handleAddUrl = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const raw = urlInput.trim();
+    if (!raw) return;
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const icsText = await fetchExternalIcs(raw);
+      const parsed = parseIcsCalendar(icsText);
+      const color = CAL_DOT_COLORS[externalCalendars.length % CAL_DOT_COLORS.length];
+      const source: ExternalCalendarSource = {
+        id: crypto.randomUUID(),
+        url: raw,
+        color,
+        count: parsed.length,
+      };
+      onAddCalendarUrl(source, parsed);
+      setUrlInput('');
+      setStatus(
+        parsed.length > 0
+          ? `Календарь подключён — добавлено событий: ${parsed.length}.`
+          : 'Календарь подключён, но активных событий VEVENT пока не найдено.',
+      );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Не удалось загрузить календарь по ссылке');
+    } finally {
+      setBusy(false);
+    }
   };
 
   const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    setIcsText(await file.text());
-  };
-
-  const applyImport = () => {
-    const parsed = parseIcsCalendar(icsText);
-    if (parsed.length === 0) {
-      setStatus('События VEVENT не найдены. Проверьте формат .ics файла.');
-      return;
+    setError(null);
+    setStatus(null);
+    try {
+      const text = await file.text();
+      const parsed = parseIcsCalendar(text);
+      if (parsed.length === 0) {
+        setError('События VEVENT в файле не найдены.');
+        return;
+      }
+      onImport(parsed);
+      setStatus(`Из файла «${file.name}» импортировано событий: ${parsed.length}.`);
+    } catch {
+      setError('Не удалось прочитать .ics файл.');
     }
-    onImport(parsed);
-    setStatus(`Импортировано событий: ${parsed.length}`);
-    setIcsText('');
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div className="modal-header" style={{ marginBottom: 0 }}>
-          <h3 className="modal-pane-title">Синхронизация календарей</h3>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
-        </div>
+      <div
+        className={`evolved-modal-shell ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
 
-        <div className="modal-group-card" style={{ padding: 14 }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-            <div>
-              <div className="modal-row-title">Экспорт недели в .ics</div>
-              <div className="modal-row-sub">Для Apple Calendar (iCloud), Google Calendar и Outlook</div>
+        <aside className="modal-sidebar">
+          <div className="modal-sidebar-head-row">
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={onClose}
+                title="Назад"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <div className="modal-sidebar-title">Синхронизация</div>
             </div>
-            <button className="btn btn-gradient" onClick={handleDownloadIcs}>
-              <DownloadSimple size={15} /> Скачать .ics
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-only"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
             </button>
           </div>
-        </div>
 
-        <div className="modal-group-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
-          <div className="modal-row-title">Импорт внешнего календаря (.ics)</div>
-          <div className="modal-row-sub">Активных внешних событий: {existingCount}</div>
-          <label className="btn" style={{ width: 'fit-content' }}>
-            <UploadSimple size={15} /> Выбрать .ics файл
-            <input type="file" accept=".ics,text/calendar" hidden onChange={handleFile} />
-          </label>
-          <textarea
-            className="textarea"
-            style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-            rows={4}
-            placeholder="Или вставьте содержимое .ics файла сюда…"
-            value={icsText}
-            onChange={(e) => setIcsText(e.target.value)}
-          />
-          <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-            {existingCount > 0 ? (
-              <button className="btn" onClick={onClear}>Очистить импорт</button>
-            ) : <span />}
-            <button className="btn btn-gradient" onClick={applyImport}>Добавить в расписание</button>
+          <div className="modal-sidebar-list">
+            <button
+              type="button"
+              className={`modal-nav-btn ${section === 'export' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('export');
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <CloudArrowUp size={20} weight={section === 'export' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Экспорт (Из ЕТИС)</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
+
+            <button
+              type="button"
+              className={`modal-nav-btn ${section === 'import' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('import');
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <CloudArrowDown size={20} weight={section === 'import' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Импорт (В ЕТИС)</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
           </div>
-        </div>
+        </aside>
 
-        {status && <div className="muted" style={{ padding: '0 4px' }}>{status}</div>}
+        <section className="modal-content-pane">
+          <div className="modal-pane-header">
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={() => setMobileAtRoot(true)}
+                title="Назад"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <h3 className="modal-pane-title">
+                {section === 'export' ? 'Экспорт расписания' : 'Импорт из календаря'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-close"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
+            </button>
+          </div>
+
+          {section === 'export' && (
+            <>
+              <div className="cal-info-card">
+                <div className="cal-info-title">
+                  Экспортируйте текущую неделю ({timetable.week} нед. · {timetable.dateRange}) в универсальный формат .ics.
+                </div>
+                <div className="cal-info-sub">
+                  Файл поддерживается Apple Calendar (iCloud), Google Calendar, Яндекс Календарём и Microsoft Outlook.
+                </div>
+              </div>
+
+              <div className="modal-group-card" style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                <div>
+                  <div className="modal-row-title">Скачать расписание недели</div>
+                  <div className="modal-row-sub">etis-week-{timetable.week}.ics</div>
+                </div>
+                <button type="button" className="btn btn-gradient" onClick={handleDownloadIcs}>
+                  <DownloadSimple size={16} weight="bold" /> Скачать .ics
+                </button>
+              </div>
+            </>
+          )}
+
+          {section === 'import' && (
+            <>
+              <div className="cal-info-card">
+                <div className="cal-info-title">
+                  Вставьте ссылку на ваш публичный календарь в формате .ics, чтобы видеть личные события в расписании ЕТИС.
+                </div>
+                <div className="cal-info-sub">
+                  В Apple Calendar: нажмите иконку «i» у календаря → Включите «Публичный календарь» → Поделиться ссылкой → Вставить сюда.
+                </div>
+              </div>
+
+              <form className="cal-url-row" onSubmit={handleAddUrl}>
+                <input
+                  className="cal-url-input"
+                  placeholder="webcal://... или https://..."
+                  value={urlInput}
+                  onChange={(e) => setUrlInput(e.target.value)}
+                />
+                <button
+                  type="submit"
+                  className="cal-add-btn"
+                  disabled={busy || !urlInput.trim()}
+                >
+                  <Plus size={16} weight="bold" />
+                  <span>{busy ? 'Загрузка…' : 'Добавить'}</span>
+                </button>
+              </form>
+
+              {externalCalendars.length > 0 && (
+                <div className="cal-linked-list">
+                  {externalCalendars.map((cal) => (
+                    <div key={cal.id} className="cal-linked-item">
+                      <div className="cal-linked-left">
+                        <span className="cal-color-dot" style={{ background: cal.color }} />
+                        <span className="cal-linked-url" title={cal.url}>
+                          {formatShortCalUrl(cal.url)}
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        className="cons-icon-btn danger"
+                        title="Удалить календарь"
+                        onClick={() => onRemoveCalendarUrl(cal.id)}
+                      >
+                        <Trash size={18} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <div className="cal-file-fallback">
+                <label className="btn">
+                  <UploadSimple size={15} /> Загрузить .ics файл
+                  <input type="file" accept=".ics,text/calendar" hidden onChange={handleFile} />
+                </label>
+                {existingCount > 0 && (
+                  <button type="button" className="btn" style={{ color: 'var(--color-red)' }} onClick={onClear}>
+                    Очистить события ({existingCount})
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+
+          {status && <div style={{ color: 'var(--color-green)', fontSize: '0.86rem', fontWeight: 600, padding: '0 4px' }}>{status}</div>}
+          {error && <div style={{ color: 'var(--color-red)', fontSize: '0.86rem', padding: '0 4px' }}>{error}</div>}
+        </section>
       </div>
     </div>
   );
 }
 
-/* ==================== 3. НЕДЕЛЬНАЯ СВОДКА ==================== */
+/* ==================== 3. НЕДЕЛЬНАЯ СВОДКА (Reborn 1-to-1: Текущая неделя + Среднее) ==================== */
 interface WeeklySummaryModalProps {
   timetable: ITimeTable;
   onClose: () => void;
 }
 
+function formatStudyMinutes(totalMinutes: number): string {
+  const rounded = Math.round(totalMinutes);
+  const hours = Math.floor(rounded / 60);
+  const mins = rounded % 60;
+  if (hours === 0) return `${mins} мин`;
+  if (mins === 0) return `${hours} ч`;
+  return `${hours} ч ${mins} мин`;
+}
+
+function pluralPairsAccusative(diff: number): string {
+  const abs = Math.abs(diff);
+  const rounded = Math.round(abs * 10) / 10;
+  if (Math.abs(rounded - Math.round(rounded)) > 0.01) {
+    return `${rounded.toFixed(1)} пару`;
+  }
+  const n = Math.round(rounded);
+  const mod10 = n % 10;
+  const mod100 = n % 100;
+  if (mod10 === 1 && mod100 !== 11) return `${n} пару`;
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return `${n} пары`;
+  return `${n} пар`;
+}
+
+function getCachedWeeksPairCounts(currentTimetable: ITimeTable): number[] {
+  const counts = new Map<number, number>();
+  const currentTotal = currentTimetable.days.reduce((sum, d) => sum + d.pairs.length, 0);
+  counts.set(currentTimetable.week, currentTotal);
+
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (!k || !k.startsWith('etis_offline_cache_v1:week:')) continue;
+      if (k.endsWith(':week:latest')) continue;
+      const raw = localStorage.getItem(k);
+      if (!raw) continue;
+      const parsed = JSON.parse(raw) as { data?: { timetable?: ITimeTable } };
+      const tt = parsed?.data?.timetable;
+      if (tt && typeof tt.week === 'number' && Array.isArray(tt.days)) {
+        const cnt = tt.days.reduce((sum, d) => sum + (d.pairs?.length ?? 0), 0);
+        if (!counts.has(tt.week)) {
+          counts.set(tt.week, cnt);
+        }
+      }
+    }
+  } catch {
+    // ignore storage parse errors
+  }
+
+  return Array.from(counts.values());
+}
+
 export function WeeklySummaryModal({ timetable, onClose }: WeeklySummaryModalProps) {
   const stats = useMemo(() => {
     const allPairs = timetable.days.flatMap((d) => d.pairs);
-    const studyDays = timetable.days.filter((d) => d.pairs.length > 0).length;
-    const freeDays = timetable.days.length - studyDays;
+    const total = allPairs.length;
     const lectures = allPairs.filter((p) => p.type === 'lecture').length;
     const practices = allPairs.filter((p) => p.type === 'practice').length;
     const labs = allPairs.filter((p) => p.type === 'lab').length;
-    const earliest = allPairs.map((p) => p.timeStart).sort()[0] ?? '—';
-    const latest = allPairs.map((p) => p.timeEnd).sort().reverse()[0] ?? '—';
-    return { total: allPairs.length, studyDays, freeDays, lectures, practices, labs, earliest, latest };
+    const other = total - lectures - practices - labs;
+    const minutes = total * 90;
+
+    const weekCounts = getCachedWeeksPairCounts(timetable);
+    const weeksSample = weekCounts.length;
+    const avgPairs =
+      weeksSample > 0 ? weekCounts.reduce((a, b) => a + b, 0) / weeksSample : total;
+    const avgMinutes = avgPairs * 90;
+    const diff = total - avgPairs;
+
+    return {
+      total,
+      minutes,
+      lectures,
+      practices,
+      labs,
+      other,
+      weeksSample,
+      avgPairs,
+      avgMinutes,
+      diff,
+    };
   }, [timetable]);
+
+  const diffLabel =
+    stats.weeksSample > 1 && Math.abs(stats.diff) >= 0.1
+      ? stats.diff < 0
+        ? `(ниже на ${pluralPairsAccusative(stats.diff)})`
+        : `(выше на ${pluralPairsAccusative(stats.diff)})`
+      : null;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div className="modal-header" style={{ marginBottom: 0 }}>
-          <div>
-            <h3 className="modal-pane-title">Недельная сводка</h3>
-            <div className="muted">{timetable.week} неделя · {timetable.dateRange}</div>
-          </div>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
+      <div
+        className="modal-panel reborn-summary-modal"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
+
+        <div className="summary-section-head">
+          <span className="summary-section-label">ЗА ТЕКУЩУЮ НЕДЕЛЮ</span>
+          {diffLabel && (
+            <span
+              className={`summary-diff-tag ${stats.diff < 0 ? 'lighter' : 'heavier'}`}
+            >
+              {diffLabel}
+            </span>
+          )}
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10 }}>
-          <div className="reborn-card" style={{ textAlign: 'center', padding: 14 }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-accent)' }}>{stats.total}</div>
-            <div className="muted">Всего занятий</div>
+        <div className="summary-grid-2">
+          <div className="summary-stat-card">
+            <div className="summary-stat-eyebrow">УЧЕБНЫХ ПАР</div>
+            <div className="summary-stat-value">{stats.total}</div>
           </div>
-          <div className="reborn-card" style={{ textAlign: 'center', padding: 14 }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800, color: 'var(--color-green)' }}>{stats.freeDays}</div>
-            <div className="muted">Выходных</div>
-          </div>
-          <div className="reborn-card" style={{ textAlign: 'center', padding: 14 }}>
-            <div style={{ fontSize: '1.5rem', fontWeight: 800 }}>{stats.studyDays}</div>
-            <div className="muted">Учебных дней</div>
+          <div className="summary-stat-card">
+            <div className="summary-stat-eyebrow">ВРЕМЕНИ НА УЧЕБЕ</div>
+            <div className="summary-stat-value accent">{formatStudyMinutes(stats.minutes)}</div>
           </div>
         </div>
 
-        <div className="modal-group-card">
-          <div className="modal-row">
-            <span className="modal-row-title">Лекции</span>
-            <span className="grade-badge g4">{stats.lectures}</span>
+        <div className="summary-type-pills">
+          {stats.lectures > 0 && (
+            <span className="summary-type-pill lec">Лекции: {stats.lectures}</span>
+          )}
+          {stats.practices > 0 && (
+            <span className="summary-type-pill prac">Практики: {stats.practices}</span>
+          )}
+          {stats.labs > 0 && (
+            <span className="summary-type-pill lab">Лабораторные: {stats.labs}</span>
+          )}
+          {stats.other > 0 && (
+            <span className="summary-type-pill other">Другое: {stats.other}</span>
+          )}
+          {stats.total === 0 && (
+            <span className="summary-type-pill prac">Свободная неделя</span>
+          )}
+        </div>
+
+        <div className="summary-section-head" style={{ marginTop: 18 }}>
+          <span className="summary-section-label">В СРЕДНЕМ ЗА НЕДЕЛЮ</span>
+          <span className="summary-sample-note">(на основе {stats.weeksSample} нед.)</span>
+        </div>
+
+        <div className="summary-grid-2">
+          <div className="summary-stat-card">
+            <div className="summary-stat-eyebrow">УЧЕБНЫХ ПАР</div>
+            <div className="summary-stat-value">
+              {stats.weeksSample > 1 ? stats.avgPairs.toFixed(1) : stats.total}
+            </div>
           </div>
-          <div className="modal-row">
-            <span className="modal-row-title">Практики</span>
-            <span className="grade-badge g5">{stats.practices}</span>
-          </div>
-          <div className="modal-row">
-            <span className="modal-row-title">Лабораторные</span>
-            <span className="grade-badge" style={{ background: 'var(--color-purple-soft)', color: 'var(--color-purple)' }}>{stats.labs}</span>
-          </div>
-          <div className="modal-row">
-            <span className="modal-row-title">Самое раннее начало / конец</span>
-            <strong>{stats.earliest} — {stats.latest}</strong>
+          <div className="summary-stat-card">
+            <div className="summary-stat-eyebrow">ВРЕМЕНИ НА УЧЕБЕ</div>
+            <div className="summary-stat-value accent">
+              {formatStudyMinutes(stats.avgMinutes)}
+            </div>
           </div>
         </div>
       </div>
@@ -319,7 +1169,7 @@ export function WeeklySummaryModal({ timetable, onClose }: WeeklySummaryModalPro
   );
 }
 
-/* ==================== 4. ШЕРИНГ РАСПИСАНИЯ (PNG-картинка + Текст) ==================== */
+/* ==================== 4. ШЕРИНГ РАСПИСАНИЯ (Reborn "Предпросмотр" с живой PNG-картинкой) ==================== */
 interface ShareScheduleModalProps {
   timetable: ITimeTable;
   initialScope?: string;
@@ -334,9 +1184,10 @@ export function ShareScheduleModal({
   onClose,
 }: ShareScheduleModalProps) {
   const [scope, setScope] = useState<'week' | string>(initialScope || 'week');
-  const [copied, setCopied] = useState(false);
-  const [pngBusy, setPngBusy] = useState(false);
-  const [pngStatus, setPngStatus] = useState<string | null>(null);
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
+  const [rendering, setRendering] = useState(true);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   const selectedDays = useMemo(
     () => (scope === 'week' ? timetable.days : timetable.days.filter((d) => d.weekday === scope)),
@@ -344,30 +1195,27 @@ export function ShareScheduleModal({
   );
 
   const formattedText = useMemo(() => {
-    const header = `📅 Расписание ЕТИС — ${timetable.week} неделя (${timetable.dateRange})\n`;
+    const header = `Расписание ЕТИС — ${timetable.week} неделя (${timetable.dateRange})\n`;
     const body = selectedDays
       .map((d) => {
-        if (d.pairs.length === 0) return `\n🌿 ${d.weekday} (${d.dateLabel}): Выходной`;
+        if (d.pairs.length === 0) return `\n${d.weekday} (${d.dateLabel}): Выходной`;
         const rows = d.pairs
           .map(
             (p) =>
               `  • ${p.timeStart} [${p.shortType}] ${p.subject} — ${p.audience} (${p.teacher})`,
           )
           .join('\n');
-        return `\n📌 ${d.weekday} (${d.dateLabel}):\n${rows}`;
+        return `\n${d.weekday} (${d.dateLabel}):\n${rows}`;
       })
       .join('\n');
-
     return `${header}${body}`;
   }, [timetable, selectedDays]);
 
-  const copyText = async () => {
-    await navigator.clipboard.writeText(formattedText);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  };
+  useEffect(() => {
+    let active = true;
+    let createdUrl: string | null = null;
+    setRendering(true);
 
-  const buildPngBlob = async () => {
     const resolved = resolveTheme(settings.theme, {
       themeSwitchMode: settings.themeSwitchMode,
       oledNight: settings.oledNight,
@@ -381,7 +1229,7 @@ export function ShareScheduleModal({
         ? settings.accent.darkColors
         : settings.accent.lightColors;
 
-    return renderScheduleToPngBlob({
+    renderScheduleToPngBlob({
       timetable,
       days: selectedDays,
       watermark: settings.screenshotWatermark,
@@ -389,73 +1237,139 @@ export function ShareScheduleModal({
       isDark,
       accentPrimary: palette[0],
       accentSecondary: settings.accent.useGradient ? palette[1] : palette[0],
-    });
+    })
+      .then((blob) => {
+        if (!active) return;
+        createdUrl = URL.createObjectURL(blob);
+        setPreviewBlob(blob);
+        setPreviewUrl(createdUrl);
+        setRendering(false);
+      })
+      .catch(() => {
+        if (active) setRendering(false);
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [timetable, selectedDays, settings]);
+
+  const fileName = `etis-week-${timetable.week}-${scope === 'week' ? 'all' : scope.toLowerCase()}.png`;
+
+  const handleDownload = () => {
+    if (!previewUrl) return;
+    const a = document.createElement('a');
+    a.href = previewUrl;
+    a.download = fileName;
+    a.click();
+    setShareFeedback('Сохранено');
+    setTimeout(() => setShareFeedback(null), 1800);
   };
 
-  const handleDownloadPng = async () => {
-    setPngBusy(true);
-    setPngStatus(null);
-    try {
-      const blob = await buildPngBlob();
-      const fileName = `etis-week-${timetable.week}-${scope === 'week' ? 'all' : scope.toLowerCase()}.png`;
-      const file = new File([blob], fileName, { type: 'image/png' });
-
+  const handleShare = async () => {
+    if (previewBlob) {
+      const file = new File([previewBlob], fileName, { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try {
           await navigator.share({
             files: [file],
             title: `Расписание ЕТИС · ${timetable.week} неделя`,
           });
-          setPngStatus('Картинка отправлена!');
+          setShareFeedback('Отправлено');
+          setTimeout(() => setShareFeedback(null), 1800);
           return;
         } catch {
-          // fallback к скачиванию
+          // fallback к копированию
         }
       }
-
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = fileName;
-      a.click();
-      URL.revokeObjectURL(url);
-      setPngStatus(`Сохранено изображение ${fileName}`);
-    } catch (err) {
-      setPngStatus(err instanceof Error ? err.message : 'Ошибка экспорта PNG');
-    } finally {
-      setPngBusy(false);
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': previewBlob })]);
+          setShareFeedback('Скопировано');
+          setTimeout(() => setShareFeedback(null), 1800);
+          return;
+        } catch {
+          // fallback к тексту
+        }
+      }
     }
+    await navigator.clipboard.writeText(formattedText);
+    setShareFeedback('Текст скопирован');
+    setTimeout(() => setShareFeedback(null), 1800);
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-        <div className="modal-header" style={{ marginBottom: 0 }}>
-          <h3 className="modal-pane-title">Поделиться расписанием</h3>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
+      <div
+        className="modal-panel share-preview-modal"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
+
+        <div className="share-preview-header">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <ImageIcon size={22} weight="duotone" color="var(--color-accent-primary)" />
+            <h3 className="modal-pane-title">Предпросмотр</h3>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+            <select
+              className="share-scope-select"
+              value={scope}
+              onChange={(e) => setScope(e.target.value)}
+            >
+              <option value="week">Вся неделя</option>
+              {timetable.days.map((d) => (
+                <option key={d.weekday} value={d.weekday}>
+                  {d.weekday}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              className="modal-sheet-close-btn"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
+            </button>
+          </div>
         </div>
 
-        <select className="select" value={scope} onChange={(e) => setScope(e.target.value)}>
-          <option value="week">Вся неделя ({timetable.dateRange})</option>
-          {timetable.days.map((d) => (
-            <option key={d.weekday} value={d.weekday}>
-              Только {d.weekday} ({d.dateLabel})
-            </option>
-          ))}
-        </select>
+        <div className="share-preview-body">
+          <div className="share-preview-frame">
+            {rendering || !previewUrl ? (
+              <div className="muted" style={{ padding: 48, textAlign: 'center' }}>
+                Готовим предпросмотр…
+              </div>
+            ) : (
+              <img
+                src={previewUrl}
+                alt={`Расписание ${timetable.dateRange}`}
+                className="share-preview-img"
+              />
+            )}
+          </div>
+        </div>
 
-        <textarea className="textarea" rows={9} readOnly value={formattedText} />
-
-        {pngStatus && <div className="muted" style={{ fontSize: '0.84rem' }}>{pngStatus}</div>}
-
-        <div style={{ display: 'flex', justifyContent: 'flex-end', flexWrap: 'wrap', gap: 8 }}>
-          <button className="btn" onClick={copyText}>
-            {copied ? <Check size={15} /> : <Copy size={15} />}
-            {copied ? 'Скопировано!' : 'Копировать текст'}
+        <div className="share-preview-actions">
+          <button
+            type="button"
+            className="share-download-pill"
+            onClick={handleDownload}
+            disabled={rendering || !previewUrl}
+          >
+            <DownloadSimple size={18} weight="bold" />
+            <span>Скачать</span>
           </button>
-          <button className="btn btn-gradient" onClick={handleDownloadPng} disabled={pngBusy}>
-            {pngBusy ? <ShareNetwork size={15} /> : <ImageIcon size={15} />}
-            {pngBusy ? 'Генерируем PNG…' : 'Сохранить PNG'}
+          <button
+            type="button"
+            className="share-secondary-pill"
+            onClick={handleShare}
+            disabled={rendering}
+          >
+            <ShareNetwork size={17} />
+            <span>{shareFeedback ?? 'Поделиться'}</span>
           </button>
         </div>
       </div>
@@ -492,9 +1406,10 @@ export function DetailedScheduleModal({ timetable, onClose }: DetailedScheduleMo
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" style={{ maxWidth: 680, display: 'flex', flexDirection: 'column', gap: 14 }} onClick={(e) => e.stopPropagation()}>
+        <div className="drawer-handle modal-sheet-handle" />
         <div className="modal-header" style={{ marginBottom: 0 }}>
           <h3 className="modal-pane-title">Подробное расписание ({timetable.week} неделя)</h3>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
+          <button className="modal-sheet-close-btn modal-mobile-close" onClick={onClose}><X size={20} /></button>
         </div>
 
         <div className="pill-search-box">
@@ -552,6 +1467,7 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="drawer-handle modal-sheet-handle" />
         <div className="modal-header" style={{ marginBottom: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             <Clock size={22} color="var(--color-accent-primary)" />
@@ -560,7 +1476,7 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
               <div className="muted">{activeGroup.subtitle}</div>
             </div>
           </div>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
+          <button className="modal-sheet-close-btn modal-mobile-close" onClick={onClose}><X size={20} /></button>
         </div>
 
         <div className="segmented-capsule" style={{ padding: 4 }}>
@@ -614,7 +1530,7 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
   );
 }
 
-/* ==================== 7. ОСТАВИТЬ ОТЗЫВ / НАШЛИ ОШИБКУ (реальный GitHub Issue + буфер обмена) ==================== */
+/* ==================== 7. ОСТАВИТЬ ОТЗЫВ / НАШЛИ ОШИБКУ ==================== */
 interface FeedbackModalProps {
   onClose: () => void;
 }
@@ -657,9 +1573,10 @@ export function FeedbackModal({ onClose }: FeedbackModalProps) {
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+        <div className="drawer-handle modal-sheet-handle" />
         <div className="modal-header" style={{ marginBottom: 0 }}>
           <h3 className="modal-pane-title">Отзыв о ЕТИС EVOLVED</h3>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
+          <button className="modal-sheet-close-btn modal-mobile-close" onClick={onClose}><X size={20} /></button>
         </div>
 
         <form onSubmit={openGithubIssue} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
@@ -705,214 +1622,6 @@ export function FeedbackModal({ onClose }: FeedbackModalProps) {
             </div>
           </div>
         </form>
-      </div>
-    </div>
-  );
-}
-
-
-/* ==================== 8. ОПИСАНИЕ ПРЕДМЕТА / ТЕМАТИКА (stu.tpr / stu.theme) ==================== */
-interface SubjectInfoModalProps {
-  pair: IPair;
-  demoMode?: boolean;
-  onClose: () => void;
-}
-
-export function SubjectInfoModal({ pair, demoMode, onClose }: SubjectInfoModalProps) {
-  const [data, setData] = useState<GenericEtisPage | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const originalUrl = pair.subjectLink
-    ? pair.subjectLink.startsWith('http')
-      ? pair.subjectLink
-      : `https://student.psu.ru/pls/stu_cus_et/${pair.subjectLink.replace(/^\/+/, '')}`
-    : null;
-
-  useEffect(() => {
-    if (!pair.subjectLink) {
-      setLoading(false);
-      return;
-    }
-    if (demoMode) {
-      setData({
-        title: pair.subject,
-        submenu: [],
-        blocks: [
-          {
-            type: 'card',
-            title: `${pair.typeLabel} · ${pair.teacher || 'ПГНИУ'}`,
-            paragraphs: [
-              'В реальном аккаунте здесь загружается полная карточка дисциплины (stu.tpr): тематический план, распределение баллов по контрольным точкам и прикреплённые учебные материалы.',
-            ],
-            links: [],
-          },
-        ],
-      });
-      setLoading(false);
-      return;
-    }
-
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    fetchSubjectDetails(pair.subjectLink)
-      .then((res) => {
-        if (!cancelled) setData(res);
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err instanceof Error ? err.message : 'Не удалось загрузить описание предмета');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-
-    return () => {
-      cancelled = true;
-    };
-  }, [pair, demoMode]);
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className="guest-modal-shell"
-        style={{ maxWidth: 720 }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="guest-modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-            <div className="guest-header-badge">
-              <BookOpenText size={20} weight="bold" />
-            </div>
-            <div style={{ minWidth: 0 }}>
-              <h3 className="guest-modal-title">{pair.subject}</h3>
-              <div className="guest-modal-sub">
-                {[pair.typeLabel, pair.teacher, pair.audience].filter(Boolean).join(' · ')}
-              </div>
-            </div>
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-            {originalUrl && (
-              <a
-                href={originalUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="btn"
-                style={{ padding: '7px 12px', fontSize: '0.8rem' }}
-                title="Открыть в ЕТИС"
-              >
-                <ArrowSquareOut size={15} /> ЕТИС
-              </a>
-            )}
-            <button type="button" className="guest-icon-circle-btn" onClick={onClose}>
-              <X size={18} />
-            </button>
-          </div>
-        </div>
-
-        <div className="guest-modal-body">
-          {loading && (
-            <div className="modal-group-card" style={{ padding: 18 }}>
-              <span className="muted">Загружаем программу и описание предмета из ЕТИС…</span>
-            </div>
-          )}
-          {error && (
-            <div className="modal-group-card" style={{ padding: 18, color: 'var(--color-red)' }}>
-              {error}
-            </div>
-          )}
-          {!loading && !error && data && (
-            <>
-              {data.blocks.length === 0 && (
-                <div className="modal-group-card" style={{ padding: 18 }}>
-                  <span className="muted">В ЕТИС пока нет подробного описания для этой дисциплины.</span>
-                </div>
-              )}
-              {data.blocks.map((block, idx) => {
-                if (block.type === 'heading') {
-                  return (
-                    <h4 key={idx} className="section-page-h2" style={{ margin: '4px 0 0', fontSize: '0.96rem' }}>
-                      {block.text}
-                    </h4>
-                  );
-                }
-                if (block.type === 'notice') {
-                  return (
-                    <div key={idx} className="modal-group-card muted" style={{ padding: 14, lineHeight: 1.5 }}>
-                      {block.text}
-                    </div>
-                  );
-                }
-                if (block.type === 'table') {
-                  return (
-                    <div key={idx} className="reborn-card grades-table-card" style={{ overflowX: 'auto' }}>
-                      <table className="evolved-table">
-                        {block.headers.length > 0 && (
-                          <thead>
-                            <tr>
-                              {block.headers.map((h, hi) => (
-                                <th key={hi}>{h}</th>
-                              ))}
-                            </tr>
-                          </thead>
-                        )}
-                        <tbody>
-                          {block.rows.map((row, ri) => (
-                            <tr key={ri}>
-                              {row.map((cell, ci) => (
-                                <td key={ci} className={ci === 0 ? 'col-primary' : ''}>
-                                  {cell.href ? (
-                                    <a
-                                      href={getEtisFileUrl(cell.href)}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="topic-link"
-                                    >
-                                      {cell.text}
-                                    </a>
-                                  ) : (
-                                    cell.text
-                                  )}
-                                </td>
-                              ))}
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    </div>
-                  );
-                }
-                return (
-                  <div key={idx} className="modal-group-card" style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    {block.title && <div style={{ fontWeight: 700 }}>{block.title}</div>}
-                    {block.paragraphs.map((p, pi) => (
-                      <p key={pi} className="announce-paragraph" style={{ margin: 0 }}>
-                        {p}
-                      </p>
-                    ))}
-                    {block.links.length > 0 && (
-                      <div className="announce-attachments">
-                        {block.links.map((ln, li) => (
-                          <a
-                            key={li}
-                            href={getEtisFileUrl(ln.href)}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="attachment-pill"
-                          >
-                            <Paperclip size={14} /> {ln.text}
-                          </a>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </>
-          )}
-        </div>
       </div>
     </div>
   );

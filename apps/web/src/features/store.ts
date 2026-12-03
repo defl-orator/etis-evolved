@@ -68,6 +68,26 @@ export interface ConsultationItem {
   department: string;
   schedule: string;
   room: string;
+  tabName?: string;
+  email?: string;
+  note?: string;
+}
+
+export interface ExternalCalendarSource {
+  id: string;
+  url: string;
+  color: string;
+  count: number;
+}
+
+export interface SyncPreferences {
+  customPairs: boolean;
+  notes: boolean;
+  diary: boolean;
+  theme: boolean;
+  uiSettings: boolean;
+  marksHistory: boolean;
+  consultations: boolean;
 }
 
 export interface PairOverride {
@@ -83,12 +103,15 @@ export interface RebornLocalData {
   notes: DiaryNote[];
   customPairs: CustomPairItem[];
   icsEvents: ImportedCalendarEvent[];
+  externalCalendars?: ExternalCalendarSource[];
   consultations: ConsultationItem[];
+  consultationTabsHidden?: string[];
   pairOverrides: Record<string, PairOverride>;
   importantPairIds: string[];
   joinedAt: string;
   recoveryKey: string;
   syncEnabled: boolean;
+  syncPreferences?: SyncPreferences;
   usedEncryption?: boolean;
 }
 
@@ -150,18 +173,31 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   showGpaBadges: true,
 };
 
+export const DEFAULT_SYNC_PREFS: SyncPreferences = {
+  customPairs: true,
+  notes: true,
+  diary: true,
+  theme: true,
+  uiSettings: true,
+  marksHistory: true,
+  consultations: true,
+};
+
 function createFreshData(): RebornLocalData {
   return {
     settings: DEFAULT_SETTINGS,
     notes: [],
     customPairs: [],
     icsEvents: [],
+    externalCalendars: [],
     consultations: [],
+    consultationTabsHidden: [],
     pairOverrides: {},
     importantPairIds: [],
     joinedAt: new Date().toISOString(),
     recoveryKey: generateRecoveryKey(),
     syncEnabled: true,
+    syncPreferences: DEFAULT_SYNC_PREFS,
     usedEncryption: false,
   };
 }
@@ -199,12 +235,20 @@ export function loadLocalData(): RebornLocalData {
       notes: cleanNotes,
       customPairs: Array.isArray(parsed.customPairs) ? parsed.customPairs : [],
       icsEvents: Array.isArray(parsed.icsEvents) ? parsed.icsEvents : [],
+      externalCalendars: Array.isArray(parsed.externalCalendars) ? parsed.externalCalendars : [],
       consultations: cleanConsultations,
+      consultationTabsHidden: Array.isArray(parsed.consultationTabsHidden)
+        ? parsed.consultationTabsHidden
+        : [],
       pairOverrides: parsed.pairOverrides ?? {},
       importantPairIds: Array.isArray(parsed.importantPairIds) ? parsed.importantPairIds : [],
       joinedAt: parsed.joinedAt || new Date().toISOString(),
       recoveryKey: parsed.recoveryKey || generateRecoveryKey(),
       syncEnabled: parsed.syncEnabled ?? true,
+      syncPreferences: {
+        ...DEFAULT_SYNC_PREFS,
+        ...(parsed.syncPreferences ?? {}),
+      },
       usedEncryption: Boolean(parsed.usedEncryption),
     };
   } catch {
