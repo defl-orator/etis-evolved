@@ -11,7 +11,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
-      includeAssets: ['bear-logo.png', 'icon.svg'],
+      includeAssets: ['bear-logo.png', 'apple-touch-icon.png', 'pwa-icon-192.png', 'pwa-icon-512.png', 'icon.svg'],
       manifest: {
         name: 'ЕТИС EVOLVED',
         short_name: 'ЕТИС EVOLVED',
@@ -24,7 +24,13 @@ export default defineConfig({
         lang: 'ru',
         icons: [
           {
-            src: '/bear-logo.png',
+            src: '/pwa-icon-192.png',
+            sizes: '192x192',
+            type: 'image/png',
+            purpose: 'any',
+          },
+          {
+            src: '/pwa-icon-512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'any maskable',
@@ -32,7 +38,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,woff2}', 'bear-logo.png'],
+        globPatterns: ['**/*.{js,css,html,svg,woff2}', 'bear-logo.png', 'apple-touch-icon.png', 'pwa-icon-*.png'],
         globIgnores: ['img/**', 'index.html'],
         navigateFallback: '/app/index.html',
         navigateFallbackDenylist: [/^\/$/, /^\/api\//, /^\/img\//],

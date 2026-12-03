@@ -7,7 +7,6 @@ import {
   Book,
   BookOpenText,
   Books,
-  Bug,
   CalendarBlank,
   CalendarDots,
   CalendarX,
@@ -39,7 +38,6 @@ import {
   SignIn,
   SignOut,
   SneakerMove,
-  Sparkle,
   SquaresFour,
   User,
   UserCircle,
@@ -84,7 +82,6 @@ interface SidebarProps {
   onOpenSettings: () => void;
   onOpenProfile: () => void;
   onOpenDiary: () => void;
-  onOpenFeedback: () => void;
   onOpenLogin: () => void;
   onLogout: () => void;
   demoMode: boolean;
@@ -122,7 +119,6 @@ export function Sidebar({
   onOpenSettings,
   onOpenProfile,
   onOpenDiary,
-  onOpenFeedback,
   onOpenLogin,
   onLogout,
   demoMode,
@@ -224,7 +220,10 @@ export function Sidebar({
       <div className="sidebar-header">
         <div className="sidebar-brand">
           <BearLogo />
-          <span>ЕТИС</span>
+          <span className="sidebar-brand-text">
+            <span>ЕТИС</span>
+            <span className="sidebar-brand-evolved">EVOLVED</span>
+          </span>
         </div>
         <div className="sidebar-header-pill">
           <button onClick={() => onOpenSearch(false)} title="Глобальный поиск (⌘K)">
@@ -438,7 +437,7 @@ export function Sidebar({
                 >
                   {item.icon(isActive)}
                   <span>{item.label}</span>
-                  <CaretRight size={16} color="var(--color-text-muted)" />
+                  <CaretRight size={16} color={isActive ? '#ffffff' : 'var(--color-text-muted)'} />
                 </button>
               );
             })}
@@ -475,7 +474,10 @@ export function Sidebar({
               width={30}
               height={30}
             />
-            <span>ЕТИС</span>
+            <span className="sidebar-brand-text">
+              <span>ЕТИС</span>
+              <span className="sidebar-brand-evolved">EVOLVED</span>
+            </span>
           </div>
           <div className="sidebar-header-pill mobile-sheet-pill">
             <button
@@ -506,9 +508,12 @@ export function Sidebar({
             className={`mobile-sheet-row ${activePage === 'teach-plan' ? 'is-active-row' : ''}`}
             onClick={() => go('teach-plan')}
           >
-            <GraduationCap size={22} />
+            <GraduationCap size={22} weight={activePage === 'teach-plan' ? 'fill' : 'regular'} />
             <span>Мой учебный план</span>
-            <CaretRight size={16} color="var(--color-text-muted)" />
+            <CaretRight
+              size={16}
+              color={activePage === 'teach-plan' ? '#ffffff' : 'var(--color-text-muted)'}
+            />
           </button>
         </div>
 
@@ -525,7 +530,10 @@ export function Sidebar({
               >
                 {activeChild ? activeChild.icon(true) : folder.icon}
                 <span>{activeChild ? activeChild.label : folder.label}</span>
-                <CaretRight size={16} color="var(--color-text-muted)" />
+                <CaretRight
+                  size={16}
+                  color={activeChild ? '#ffffff' : 'var(--color-text-muted)'}
+                />
               </button>
             );
           })}
@@ -567,34 +575,6 @@ export function Sidebar({
           >
             <BookOpenText size={22} />
             <span>Дневник</span>
-            <CaretRight size={16} color="var(--color-text-muted)" />
-          </button>
-        </div>
-
-        {/* Группа 4: ЕТИС EVOLVED, Нашли ошибку? (выход находится внутри папки «Аккаунт», как в Reborn!) */}
-        <div className="mobile-sheet-group">
-          <button
-            type="button"
-            className="mobile-sheet-row"
-            onClick={() => {
-              onToggleMobileDrawer(false);
-              onOpenSettings();
-            }}
-          >
-            <Sparkle size={22} />
-            <span style={{ fontWeight: 700 }}>ЕТИС EVOLVED</span>
-            <CaretRight size={16} color="var(--color-text-muted)" />
-          </button>
-          <button
-            type="button"
-            className="mobile-sheet-row"
-            onClick={() => {
-              onToggleMobileDrawer(false);
-              onOpenFeedback();
-            }}
-          >
-            <Bug size={22} />
-            <span>Нашли ошибку?</span>
             <CaretRight size={16} color="var(--color-text-muted)" />
           </button>
         </div>

@@ -196,6 +196,7 @@ export function TimetableView({
   const weekCapsuleRef = useRef<HTMLDivElement | null>(null);
   const hasCenteredWeekRef = useRef(false);
   const touchStartX = useRef<number | null>(null);
+  const dayHeaderSwipeRef = useRef<{ x: number; y: number; weekday: string } | null>(null);
   const pairSwipeRef = useRef<{ x: number; y: number; pair: IPair; dayIso?: string; isPast: boolean } | null>(null);
 
   useEffect(() => {
@@ -546,7 +547,27 @@ export function TimetableView({
 
         return (
           <article key={day.key} className="reborn-card day-card">
-            <header className="day-header">
+            <header
+              className="day-header"
+              onTouchStart={(e) => {
+                if (day.isDaysOff) return;
+                const t = e.touches[0];
+                if (t) dayHeaderSwipeRef.current = { x: t.clientX, y: t.clientY, weekday: day.weekday };
+              }}
+              onTouchEnd={(e) => {
+                const start = dayHeaderSwipeRef.current;
+                dayHeaderSwipeRef.current = null;
+                if (!start) return;
+                const t = e.changedTouches[0];
+                if (!t) return;
+                const dx = t.clientX - start.x;
+                const dy = Math.abs(t.clientY - start.y);
+                if (dy < 40 && dx < -55) {
+                  touchStartX.current = null;
+                  onOpenTimetableModal('share', start.weekday);
+                }
+              }}
+            >
               <div className="day-title-group">
                 <span>{day.title}</span>
                 {settings.datesOnLeft && (

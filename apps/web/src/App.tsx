@@ -865,7 +865,6 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
         onOpenDiary={() => setDiaryOpen(true)}
-        onOpenFeedback={() => setTimetableModal('feedback')}
         onOpenLogin={() => {
           setDemoMode(false);
           setAuthStatus('unauthenticated');
