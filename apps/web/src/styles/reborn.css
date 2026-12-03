@@ -2051,6 +2051,80 @@ textarea {
   gap: 10px;
 }
 
+.login-corner-buttons {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.login-menu-popover {
+  min-width: 268px;
+  background: var(--color-card);
+  border-radius: 20px;
+  padding: 6px;
+  box-shadow: var(--shadow-dialog);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: modalScaleIn 0.16s ease;
+}
+
+.login-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border: none;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--color-text-primary);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.login-menu-item:hover {
+  background: var(--color-highlight);
+}
+
+.login-menu-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--color-highlight);
+  color: var(--color-accent-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.login-menu-icon.accent {
+  background: var(--color-accent-active);
+}
+
+.login-menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.login-menu-text strong {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.25;
+}
+
+.login-menu-text span {
+  font-size: 0.77rem;
+  color: var(--color-text-secondary);
+  line-height: 1.25;
+}
+
 .login-help-btn {
   width: 40px;
   height: 40px;

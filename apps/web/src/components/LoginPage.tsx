@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import QRCode from 'qrcode';
 import {
   AndroidLogo,
@@ -7,6 +7,7 @@ import {
   CalendarBlank,
   CheckCircle,
   DeviceMobile,
+  DotsThree,
   DownloadSimple,
   Eye,
   EyeSlash,
@@ -68,6 +69,8 @@ export function LoginPage({
   );
   const [showPassword, setShowPassword] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const cornerRef = useRef<HTMLDivElement | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(sessionNotice ?? null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
@@ -91,9 +94,18 @@ export function LoginPage({
     };
     window.addEventListener('beforeinstallprompt', onBeforeInstall);
 
+    const onOutsideClick = (e: MouseEvent) => {
+      if (cornerRef.current && !cornerRef.current.contains(e.target as Node)) {
+        setHelpOpen(false);
+        setMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onOutsideClick);
+
     return () => {
       mq.removeEventListener('change', onChange);
       window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      document.removeEventListener('mousedown', onOutsideClick);
     };
   }, []);
 
@@ -163,15 +175,70 @@ export function LoginPage({
 
   return (
     <div className="login-page-wrap">
-      <div className="login-help-corner">
-        <button
-          type="button"
-          className="login-help-btn"
-          onClick={() => setHelpOpen((v) => !v)}
-          title="Информация для входа и техподдержка"
-        >
-          {helpOpen ? <X size={19} /> : <Info size={20} />}
-        </button>
+      <div className="login-help-corner" ref={cornerRef}>
+        <div className="login-corner-buttons">
+          <button
+            type="button"
+            className="login-help-btn"
+            onClick={() => {
+              setMenuOpen(false);
+              setHelpOpen((v) => !v);
+            }}
+            title="Информация для входа и техподдержка"
+          >
+            {helpOpen ? <X size={19} /> : <Info size={20} />}
+          </button>
+
+          <button
+            type="button"
+            className="login-help-btn"
+            onClick={() => {
+              setHelpOpen(false);
+              setMenuOpen((v) => !v);
+            }}
+            title="Дополнительные возможности"
+            aria-label="Меню"
+          >
+            {menuOpen ? <X size={19} /> : <DotsThree size={22} weight="bold" />}
+          </button>
+        </div>
+
+        {menuOpen && (
+          <div className="login-menu-popover">
+            <button
+              type="button"
+              className="login-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onOpenGuestSearch();
+              }}
+            >
+              <span className="login-menu-icon">
+                <CalendarBlank size={18} weight="bold" />
+              </span>
+              <span className="login-menu-text">
+                <strong>Расписание без входа</strong>
+                <span>Группы, преподаватели и аудитории</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="login-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onEnterDemo();
+              }}
+            >
+              <span className="login-menu-icon accent">
+                <Sparkle size={18} weight="fill" />
+              </span>
+              <span className="login-menu-text">
+                <strong>Демо-режим</strong>
+                <span>Посмотреть интерфейс без аккаунта</span>
+              </span>
+            </button>
+          </div>
+        )}
 
         {helpOpen && (
           <div className="login-help-popover">
@@ -210,28 +277,6 @@ export function LoginPage({
               </>
             )}
           </h1>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 14 }}>
-            <button
-              type="button"
-              className="login-demo-chip"
-              style={{ marginTop: 0 }}
-              onClick={onOpenGuestSearch}
-              title="Найти расписание любой группы, преподавателя или аудитории без входа"
-            >
-              <CalendarBlank size={15} weight="bold" />
-              <span>Расписание без входа</span>
-            </button>
-            <button
-              type="button"
-              className="login-demo-chip"
-              style={{ marginTop: 0 }}
-              onClick={onEnterDemo}
-              title="Посмотреть интерфейс на демо-данных без входа"
-            >
-              <Sparkle size={15} weight="fill" />
-              <span>Демо-режим</span>
-            </button>
-          </div>
         </div>
 
         {mode === 'login' ? (
