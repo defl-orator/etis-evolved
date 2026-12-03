@@ -3,15 +3,23 @@ import { Hono } from 'hono';
 import { deleteCookie, getCookie } from 'hono/cookie';
 import {
   cutCertificateViewHtml,
+  parseAboutPage,
+  parseAdvicePage,
   parseCertificatesPage,
+  parseContractDetailPage,
+  parseContractsPage,
+  parseElectronicResourcesPage,
   parseGenericEtisPage,
   parseLibraryPage,
+  parseOrdersPage,
   parsePeSlotsPage,
   parsePublicTimetableHtml,
   parseQuestionnaireForm,
   parseQuestionnaireList,
   parseSubjectOrThemePage,
   parseTeachersPage,
+  parseVisitsJournalPage,
+  parseVisitsPairPage,
   type IGuestAudience,
   type IGuestFaculty,
   type IGuestGroup,
@@ -187,6 +195,136 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     } catch (err) {
       return c.json(
         { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки библиотеки' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.7 ЭЛЕКТРОННЫЕ РЕСУРСЫ (stu.electr) ==================== */
+  app.get('/api/electronic-resources', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    try {
+      const { html, unauthorized } = await fetchEtisPage('stu.electr', session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      return c.json({ ok: true, data: parseElectronicResourcesPage(html) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки электронных ресурсов' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.8 ПРИКАЗЫ (stu.orders) ==================== */
+  app.get('/api/orders', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    try {
+      const { html, unauthorized } = await fetchEtisPage('stu.orders', session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      return c.json({ ok: true, data: parseOrdersPage(html) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки приказов' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.9 ДОГОВОРЫ (stu_pay.contract_list и детализация) ==================== */
+  app.get('/api/contracts', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    const detailHref = c.req.query('href')?.trim();
+    try {
+      const target = detailHref || 'stu_pay.contract_list';
+      const { html, unauthorized } = await fetchEtisPage(target, session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      if (detailHref) {
+        return c.json({ ok: true, data: parseContractDetailPage(html, detailHref) });
+      }
+      return c.json({ ok: true, data: parseContractsPage(html) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки договоров' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.10 ЖУРНАЛ ПОСЕЩЕНИЙ (stu_jour.group_tt / tt_pair) ==================== */
+  app.get('/api/visits-journal', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    const pairHref = c.req.query('href')?.trim();
+    try {
+      const target = pairHref || 'stu_jour.group_tt';
+      const { html, unauthorized } = await fetchEtisPage(target, session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      if (pairHref) {
+        return c.json({ ok: true, data: parseVisitsPairPage(html) });
+      }
+      return c.json({ ok: true, data: parseVisitsJournalPage(html) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки журнала посещений' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.11 РЕКОМЕНДАЦИИ И СОВЕТЫ (stu_plus.advice) ==================== */
+  app.get('/api/advice', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    try {
+      const { html, unauthorized } = await fetchEtisPage('stu_plus.advice', session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      return c.json({ ok: true, data: parseAdvicePage(html) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки рекомендаций' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.12 О РЕСУРСЕ (stu.about) ==================== */
+  app.get('/api/about', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    try {
+      const { html, unauthorized } = await fetchEtisPage('stu.about', session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      return c.json({ ok: true, data: parseAboutPage(html) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки страницы «О ресурсе»' },
         502,
       );
     }

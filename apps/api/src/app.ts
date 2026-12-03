@@ -3,7 +3,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
-  parseAbsences,
+  parseAbsencesPage,
   parseAnnounces,
   parseGenericEtisPage,
   parseMarksTablePage,
@@ -466,7 +466,7 @@ app.get('/api/absences', async (c) => {
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
       return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
     }
-    return c.json({ ok: true, data: parseAbsences(html) });
+    return c.json({ ok: true, data: parseAbsencesPage(html) });
   } catch (err) {
     return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
   }

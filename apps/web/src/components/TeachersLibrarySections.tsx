@@ -368,7 +368,7 @@ export function LibrarySection({ demoMode }: { demoMode?: boolean }) {
           </div>
         ) : (
           <>
-            <div className="semester-seg-group">
+            <div className="semester-inner-track">
               {LIB_TABS.map((t, idx) => {
                 const active = t.id === mode;
                 const prevActive = idx > 0 && LIB_TABS[idx - 1].id === mode;

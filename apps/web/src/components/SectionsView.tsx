@@ -25,7 +25,6 @@ import {
   changeAccountEmail,
   changeAccountPassword,
   fetchGenericEtisPage,
-  fetchLiveAbsences,
   fetchLiveTeachPlan,
   fetchPersonalRecords,
   getEtisFileUrl,
@@ -33,7 +32,6 @@ import {
   switchPersonalRecord,
 } from '../api/client';
 import {
-  DEMO_ABSENCES,
   DEMO_PERSONAL_RECORDS,
   DEMO_TEACH_PLAN,
 } from '../features/demoData';
@@ -47,6 +45,15 @@ import {
   QuestionnairesSection,
 } from './RecordsSections';
 import { LibrarySection, TeachersSection } from './TeachersLibrarySections';
+import {
+  AboutSection,
+  AbsencesSection,
+  AdviceSection,
+  ContractsSection,
+  ElectronicResourcesSection,
+  OrdersSection,
+  VisitsJournalSection,
+} from './ExtraRebornSections';
 import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
 
 interface SectionsViewProps {
@@ -363,6 +370,12 @@ export function SectionsView({
   const isTeachPlan = page === 'teach-plan';
   const isFeed = page === 'announces' || page === 'messages';
   const isAttendance = page === 'attendance';
+  const isVisitsJournal = page === 'visits-journal';
+  const isResources = page === 'resources';
+  const isOrders = page === 'orders';
+  const isContracts = page === 'contracts';
+  const isAdvice = page === 'advice';
+  const isAbout = page === 'about';
   const isPersonalRecords = page === 'personal-records';
   const isChangePassword = page === 'change-password';
   const isChangeEmail = page === 'change-email';
@@ -375,6 +388,12 @@ export function SectionsView({
     !isTeachPlan &&
     !isFeed &&
     !isAttendance &&
+    !isVisitsJournal &&
+    !isResources &&
+    !isOrders &&
+    !isContracts &&
+    !isAdvice &&
+    !isAbout &&
     !isPersonalRecords &&
     !isChangePassword &&
     !isChangeEmail &&
@@ -399,19 +418,6 @@ export function SectionsView({
         ? undefined
         : readOfflineCache<Awaited<ReturnType<typeof fetchLiveTeachPlan>>>(`teach-plan-v2:${tpMode}`)?.data,
     enabled: isTeachPlan,
-  });
-
-  const absencesQuery = useQuery({
-    queryKey: ['live-absences'],
-    queryFn: async () => {
-      if (demoMode) return DEMO_ABSENCES;
-      const res = await fetchLiveAbsences();
-      writeOfflineCache('absences', res);
-      return res;
-    },
-    initialData: () =>
-      demoMode ? undefined : readOfflineCache<Awaited<ReturnType<typeof fetchLiveAbsences>>>('absences')?.data,
-    enabled: isAttendance,
   });
 
   const personalRecordsQuery = useQuery({
@@ -905,75 +911,27 @@ export function SectionsView({
     );
   }
 
-  /* ==================== 3. ПРОПУЩЕННЫЕ ЗАНЯТИЯ (реальный /api/absences + статистика) ==================== */
+  /* ==================== 3. СПЕЦИАЛИЗИРОВАННЫЕ РАЗДЕЛЫ REBORN ==================== */
   if (isAttendance) {
-    const items = absencesQuery.data ?? [];
-    const filtered = items.filter(
-      (a) =>
-        !q ||
-        a.subject.toLowerCase().includes(q) ||
-        a.date.toLowerCase().includes(q) ||
-        (a.reason ?? '').toLowerCase().includes(q),
-    );
-    const excusedCount = items.filter((a) => (a.reason ?? '').toLowerCase().includes('уваж')).length;
-
-    return (
-      <div className="reborn-main">
-        <div className="reborn-card" style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 10, padding: 14 }}>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--color-red)' }}>{items.length}</div>
-            <div className="muted">Всего пропусков</div>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '1.45rem', fontWeight: 800, color: 'var(--color-green)' }}>{excusedCount}</div>
-            <div className="muted">Уважительных</div>
-          </div>
-          <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '1.45rem', fontWeight: 800 }}>{items.length - excusedCount}</div>
-            <div className="muted">Прочих</div>
-          </div>
-        </div>
-
-        <div className="pill-search-box">
-          <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
-          <input
-            placeholder="Поиск по предмету или дате пропуска…"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-
-        {absencesQuery.isLoading && <div className="reborn-card muted">Загружаем пропущенные занятия…</div>}
-        {!absencesQuery.isLoading && filtered.length === 0 && (
-          <div className="reborn-card muted">Пропущенных занятий не найдено.</div>
-        )}
-
-        {filtered.length > 0 && (
-          <div className="reborn-card grades-table-card" style={{ overflowX: 'auto' }}>
-            <table className="evolved-table">
-              <thead>
-                <tr>
-                  <th>ДАТА</th>
-                  <th>ДИСЦИПЛИНА</th>
-                  <th className="col-center">ВИД</th>
-                  <th>ПРИЧИНА</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.map((item) => (
-                  <tr key={item.id}>
-                    <td style={{ whiteSpace: 'nowrap' }}>{item.date}</td>
-                    <td className="col-primary">{item.subject}</td>
-                    <td className="col-center">{item.type}</td>
-                    <td>{item.reason || '—'}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </div>
-    );
+    return <AbsencesSection demoMode={demoMode} />;
+  }
+  if (isVisitsJournal) {
+    return <VisitsJournalSection demoMode={demoMode} />;
+  }
+  if (isResources) {
+    return <ElectronicResourcesSection demoMode={demoMode} />;
+  }
+  if (isOrders) {
+    return <OrdersSection demoMode={demoMode} />;
+  }
+  if (isContracts) {
+    return <ContractsSection demoMode={demoMode} />;
+  }
+  if (isAdvice) {
+    return <AdviceSection demoMode={demoMode} />;
+  }
+  if (isAbout) {
+    return <AboutSection demoMode={demoMode} />;
   }
 
   /* ==================== 4. СМЕНА ЛИЧНОЙ ЗАПИСИ (из ETIS-mobile) ==================== */

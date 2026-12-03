@@ -460,3 +460,146 @@ export interface ISubjectDetailPage {
   themes: ISubjectThemeItem[];
   sections: ISubjectSection[];
 }
+
+/* ==================== СПЕЦИАЛИЗИРОВАННЫЕ РАЗДЕЛЫ REBORN ==================== */
+export interface IAbsenceTermTab {
+  label: string;
+  term?: string;
+  active: boolean;
+}
+
+export interface IAbsenceDatePill {
+  date: string;
+  valid: boolean;
+  title?: string;
+}
+
+export interface IAbsenceRow {
+  id: string;
+  index: string;
+  dates: IAbsenceDatePill[];
+  subject: string;
+  workType: string;
+  teacher: string;
+}
+
+export interface IAbsencesPage {
+  terms: IAbsenceTermTab[];
+  rows: IAbsenceRow[];
+  total: number;
+  valid: number;
+  invalid: number;
+}
+
+export interface IVisitsJournalItem {
+  id: string;
+  title: string;
+  type: 'lek' | 'pract' | 'lab' | 'other';
+  badge: string;
+  href: string;
+}
+
+export interface IVisitsJournalPage {
+  groupTitle: string;
+  items: IVisitsJournalItem[];
+}
+
+export interface IVisitsPairPage {
+  group: string;
+  subject: string;
+  teacher?: string;
+  department?: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface IElectronicResourceRow {
+  id: string;
+  name: string;
+  href?: string;
+  login?: string;
+  password?: string;
+  mergedNote?: string;
+  copyableLogin?: boolean;
+  copyablePassword?: boolean;
+}
+
+export interface IElectronicResourceGroup {
+  id: string;
+  title: string;
+  items: IElectronicResourceRow[];
+}
+
+export interface IElectronicResourcesPage {
+  groups: IElectronicResourceGroup[];
+  libraryInfo?: {
+    text: string;
+    linkText?: string;
+    linkHref?: string;
+  };
+}
+
+export interface IOrderItem {
+  id: string;
+  meta: string;
+  title: string;
+  href: string;
+  kind:
+    | 'gratitude'
+    | 'enroll'
+    | 'transfer'
+    | 'academic_leave'
+    | 'return'
+    | 'trip'
+    | 'advisor'
+    | 'duplicate'
+    | 'default';
+}
+
+export interface IContractItem {
+  id: string;
+  title: string;
+  meta: string;
+  status?: string;
+  statusKind: 'active' | 'terminated' | 'completed' | 'other';
+  href: string;
+}
+
+export interface IContractsPage {
+  items: IContractItem[];
+  instruction?: {
+    title: string;
+    href: string;
+  };
+}
+
+export interface IContractDetailTable {
+  title?: string;
+  headers: string[];
+  rows: { text: string; href?: string; isReceipt?: boolean }[][];
+}
+
+export interface IContractDetailPage {
+  title: string;
+  balance?: string;
+  notice?: string;
+  tables: IContractDetailTable[];
+  pdfInstruction?: { title: string; href: string };
+  etisHref: string;
+}
+
+export interface IAdviceItem {
+  id: string;
+  title: string;
+  href: string;
+  fileKind: 'pdf' | 'video' | 'article';
+}
+
+export interface IAboutBlock {
+  type: 'heading' | 'paragraph';
+  text: string;
+}
+
+export interface IAboutPage {
+  blocks: IAboutBlock[];
+}

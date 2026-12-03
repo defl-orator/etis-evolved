@@ -1,8 +1,13 @@
 import type {
   GenericEtisPage,
   GenericPageBlock,
-  IAbsenceItem,
+  IAboutPage,
+  IAbsencesPage,
+  IAdviceItem,
   ICertificatesPage,
+  IContractDetailPage,
+  IContractsPage,
+  IElectronicResourcesPage,
   IGuestAudience,
   IGuestFaculty,
   IGuestGroup,
@@ -10,6 +15,7 @@ import type {
   ILibraryPage,
   IMessage,
   IMessagesPage,
+  IOrderItem,
   IPeSlotsPage,
   IPersonalRecord,
   IPointUpdate,
@@ -21,6 +27,8 @@ import type {
   ITeachPlanSemester,
   ITeachersPage,
   ITimeTable,
+  IVisitsJournalPage,
+  IVisitsPairPage,
   StudentInfo,
 } from '@etis-pwa/core';
 
@@ -231,9 +239,9 @@ export function fetchLiveAnnounces(): Promise<IMessage[]> {
   return apiFetch<IMessage[]>('/api/announces');
 }
 
-export function fetchLiveAbsences(term?: number): Promise<IAbsenceItem[]> {
-  const qs = term ? `?term=${term}` : '';
-  return apiFetch<IAbsenceItem[]>(`/api/absences${qs}`);
+export function fetchLiveAbsences(term?: string): Promise<IAbsencesPage> {
+  const qs = term ? `?term=${encodeURIComponent(term)}` : '';
+  return apiFetch<IAbsencesPage>(`/api/absences${qs}`);
 }
 
 export function fetchPersonalRecords(): Promise<IPersonalRecord[]> {
@@ -289,6 +297,38 @@ export function fetchLibrary(
   const params = new URLSearchParams({ mode });
   if (q && q.trim()) params.set('q', q.trim());
   return apiFetch<ILibraryPage>(`/api/library?${params.toString()}`);
+}
+
+export function fetchElectronicResources(): Promise<IElectronicResourcesPage> {
+  return apiFetch<IElectronicResourcesPage>('/api/electronic-resources');
+}
+
+export function fetchOrders(): Promise<IOrderItem[]> {
+  return apiFetch<IOrderItem[]>('/api/orders');
+}
+
+export function fetchContracts(): Promise<IContractsPage> {
+  return apiFetch<IContractsPage>('/api/contracts');
+}
+
+export function fetchContractDetail(href: string): Promise<IContractDetailPage> {
+  return apiFetch<IContractDetailPage>(`/api/contracts?href=${encodeURIComponent(href)}`);
+}
+
+export function fetchVisitsJournal(): Promise<IVisitsJournalPage> {
+  return apiFetch<IVisitsJournalPage>('/api/visits-journal');
+}
+
+export function fetchVisitsPair(href: string): Promise<IVisitsPairPage> {
+  return apiFetch<IVisitsPairPage>(`/api/visits-journal?href=${encodeURIComponent(href)}`);
+}
+
+export function fetchAdvice(): Promise<IAdviceItem[]> {
+  return apiFetch<IAdviceItem[]>('/api/advice');
+}
+
+export function fetchAbout(): Promise<IAboutPage> {
+  return apiFetch<IAboutPage>('/api/about');
 }
 
 /* ==================== СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
