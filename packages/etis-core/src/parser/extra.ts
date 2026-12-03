@@ -61,7 +61,7 @@ function extractParagraphs($: cheerio.CheerioAPI, el: cheerio.Cheerio<any>): str
 }
 
 /**
- * Парсер объявлений (/pls/stu_cus_et/stu.announce и stu_ann.announces).
+ * Парсер объявлений (/pls/stu_cus_et/stu.announce и stu_ann.announces) — точно как в ETIS Reborn announce.js.
  */
 export function parseAnnounces(html: string): IMessage[] {
   const $ = cheerio.load(html);
@@ -86,22 +86,46 @@ export function parseAnnounces(html: string): IMessage[] {
     const rawAllText = box.text().replace(/\u00A0/g, ' ').trim();
     if (!rawAllText || rawAllText.length < 5) return;
 
-    const dateMatch = rawAllText.match(/(\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2})(?::\d{2})?/);
-    const formattedDate = dateMatch ? formatRuDate(dateMatch[1]) : '';
-
-    const boldEls = box.find('b, strong, h3, h4');
-    let subject = '';
-    let author = '';
-
-    boldEls.each((_, bEl) => {
-      const t = clean($(bEl).text());
-      if (!t || t.toLowerCase().includes('прикрепл')) return;
-      if (!subject) subject = t;
-      else if (!author && t.length < 48) author = t;
+    const clone = box.clone();
+    // Удаляем блоки с прикреплёнными файлами
+    clone.find('li').each((_, liEl) => {
+      const li = $(liEl);
+      const low = clean(li.text()).toLowerCase();
+      if (low.startsWith('прикрепл') && low.includes('файл')) {
+        li.remove();
+      }
     });
 
-    const paragraphs = extractParagraphs($, box).filter(
-      (p) => !p.toLowerCase().startsWith('прикреплённые файлы') && !p.toLowerCase().startsWith('прикрепленные файлы'),
+    // 1. Извлекаем дату (font[color="#808080"] или регекс)
+    let rawDateStr = '';
+    const dateNode = clone.find('font[color="#808080"], font[color="gray"]').first();
+    if (dateNode.length) {
+      rawDateStr = clean(dateNode.text());
+      dateNode.remove();
+    }
+    const dateMatch = (rawDateStr || rawAllText).match(/(\d{2}\.\d{2}\.\d{4}\s+\d{2}:\d{2})(?::\d{2})?/);
+    const formattedDate = dateMatch ? formatRuDate(dateMatch[1]) : rawDateStr;
+
+    // 2. Извлекаем жирный заголовок (в ЕТИС это font[style*="bold"] или b/strong/h3/h4)
+    let subject = '';
+    let author = '';
+    const firstLi = clone.children('li').first();
+    const titleScope = firstLi.length ? firstLi : clone;
+    const titleNode = titleScope
+      .find('font[style*="bold"], font[style*="700"], b, strong, h3, h4')
+      .first();
+    if (titleNode.length) {
+      const t = clean(titleNode.text());
+      if (t && !t.toLowerCase().includes('прикрепл')) {
+        subject = t;
+        titleNode.remove();
+      }
+    }
+
+    const paragraphs = extractParagraphs($, clone).filter(
+      (p) =>
+        !p.toLowerCase().startsWith('прикреплённые файлы') &&
+        !p.toLowerCase().startsWith('прикрепленные файлы'),
     );
 
     if (paragraphs.length > 0 && dateMatch) {
@@ -112,20 +136,32 @@ export function parseAnnounces(html: string): IMessage[] {
       if (!paragraphs[0]) paragraphs.shift();
     }
 
+    // Если заголовок не был выделен тегом, но первый абзац короткий и похож на заголовок
+    if (!subject && paragraphs.length > 1 && paragraphs[0].length <= 140) {
+      subject = paragraphs.shift() ?? '';
+    }
+
+    // Извлекаем ФИО автора из последней строки (как в Reborn announce.js)
     if (!author && paragraphs.length > 0) {
       const lastP = paragraphs[paragraphs.length - 1];
-      const authorMatch = lastP.match(/([А-ЯЁ][а-яё-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.)/);
-      if (authorMatch) {
-        author = authorMatch[1];
+      const exactFio = lastP.match(/^([А-ЯЁ][а-яё-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.)$/);
+      if (exactFio) {
+        author = exactFio[1].replace(/\s+/g, ' ').trim();
+        paragraphs.pop();
+      } else {
+        const authorMatch = lastP.match(/([А-ЯЁ][а-яё-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.)\s*$/);
+        if (authorMatch) {
+          author = authorMatch[1].replace(/\s+/g, ' ').trim();
+        }
       }
     }
 
     announces.push({
       id: `ann-${idx}`,
-      author: author || 'Объявление ПГНИУ',
+      author: author || 'Администрация / Деканат',
       role: 'Деканат / Администрация',
       date: formattedDate,
-      subject: subject || 'Объявление',
+      subject: subject || '',
       paragraphs: paragraphs.length > 0 ? paragraphs : [rawAllText],
       text: paragraphs.join('\n\n') || rawAllText,
       attachments: attachments.length > 0 ? attachments : undefined,

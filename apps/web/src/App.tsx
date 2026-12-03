@@ -75,6 +75,7 @@ import {
 } from './components/TimetableModals';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
 import { ReauthModal } from './components/ReauthModal';
+import { MarksSkeletonList, TimetableSkeletonList } from './components/Skeletons';
 
 const DEFAULT_STUDENT: StudentInfo = {
   name: 'Студент ПГНИУ',
@@ -121,6 +122,11 @@ export function App() {
 
   const [activePage, setActivePage] = useState<PageId>('timetable');
   const [selectedWeek, setSelectedWeek] = useState<number | undefined>(undefined);
+  const [actualCurrentWeek, setActualCurrentWeek] = useState<number | undefined>(() => {
+    const raw = localStorage.getItem('etis_actual_week');
+    const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+    return Number.isFinite(parsed) ? parsed : undefined;
+  });
   const [selectedTerm, setSelectedTerm] = useState<number | undefined>(undefined);
   const [messagesPageNum, setMessagesPageNum] = useState(1);
   const [localData, setLocalData] = useState<RebornLocalData>(loadLocalData);
@@ -132,6 +138,7 @@ export function App() {
   const [profileOpen, setProfileOpen] = useState(false);
   const [diaryOpen, setDiaryOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [searchFromDrawer, setSearchFromDrawer] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [guestSearchOpen, setGuestSearchOpen] = useState(false);
   const [timetableModal, setTimetableModal] = useState<TimetableModalType | null>(null);
@@ -414,8 +421,24 @@ export function App() {
     if (timetableQuery.data?.student) {
       setStudent(timetableQuery.data.student);
     }
-    if (timetableQuery.data?.timetable && selectedWeek === undefined) {
-      setSelectedWeek(timetableQuery.data.timetable.week);
+    const tt = timetableQuery.data?.timetable;
+    if (tt) {
+      if (selectedWeek === undefined) {
+        setSelectedWeek(tt.week);
+        setActualCurrentWeek(tt.week);
+        try {
+          localStorage.setItem('etis_actual_week', String(tt.week));
+        } catch {
+          // ignore
+        }
+      } else if (tt.days.some((d) => d.isToday)) {
+        setActualCurrentWeek(tt.week);
+        try {
+          localStorage.setItem('etis_actual_week', String(tt.week));
+        } catch {
+          // ignore
+        }
+      }
     }
   }, [timetableQuery.data, selectedWeek]);
 
@@ -832,7 +855,10 @@ export function App() {
       <Sidebar
         activePage={activePage}
         onSelectPage={setActivePage}
-        onOpenSearch={() => setSearchOpen(true)}
+        onOpenSearch={(fromDrawer) => {
+          setSearchFromDrawer(Boolean(fromDrawer));
+          setSearchOpen(true);
+        }}
         onOpenNotifications={() => setNotificationsOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
@@ -876,9 +902,7 @@ export function App() {
 
         {activePage === 'timetable' && (
           <>
-            {!timetable && timetableQuery.isLoading && (
-              <div className="reborn-card">Загружаем расписание из ЕТИС…</div>
-            )}
+            {!timetable && timetableQuery.isLoading && <TimetableSkeletonList />}
             {!timetable && timetableQuery.error && (
               <div className="reborn-card">
                 Не удалось загрузить расписание: {(timetableQuery.error as Error).message}
@@ -888,6 +912,7 @@ export function App() {
               <TimetableView
                 timetable={timetable}
                 selectedWeek={selectedWeek ?? timetable.week}
+                actualCurrentWeek={actualCurrentWeek}
                 onSelectWeek={setSelectedWeek}
                 isWeekFetching={timetableQuery.isFetching}
                 settings={localData.settings}
@@ -911,9 +936,7 @@ export function App() {
 
         {activePage === 'marks' && (
           <>
-            {!marksQuery.data && marksQuery.isLoading && (
-              <div className="reborn-card">Загружаем оценки из ЕТИС…</div>
-            )}
+            {!marksQuery.data && marksQuery.isLoading && <MarksSkeletonList />}
             {!marksQuery.data && marksQuery.error && (
               <div className="reborn-card">
                 Не удалось загрузить оценки: {(marksQuery.error as Error).message}
@@ -1015,7 +1038,22 @@ export function App() {
       )}
 
       {searchOpen && (
-        <GlobalSearchModal items={searchItems} onClose={() => setSearchOpen(false)} />
+        <GlobalSearchModal
+          items={searchItems}
+          onBack={
+            searchFromDrawer
+              ? () => {
+                  setSearchOpen(false);
+                  setSearchFromDrawer(false);
+                  setMobileDrawerOpen(true);
+                }
+              : undefined
+          }
+          onClose={() => {
+            setSearchOpen(false);
+            setSearchFromDrawer(false);
+          }}
+        />
       )}
 
       {notificationsOpen && (

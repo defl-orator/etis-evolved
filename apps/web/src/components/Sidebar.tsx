@@ -79,7 +79,7 @@ export type PageId =
 interface SidebarProps {
   activePage: PageId;
   onSelectPage: (page: PageId) => void;
-  onOpenSearch: () => void;
+  onOpenSearch: (fromMobileDrawer?: boolean) => void;
   onOpenNotifications: () => void;
   onOpenSettings: () => void;
   onOpenProfile: () => void;
@@ -227,7 +227,7 @@ export function Sidebar({
           <span>ЕТИС</span>
         </div>
         <div className="sidebar-header-pill">
-          <button onClick={onOpenSearch} title="Глобальный поиск (⌘K)">
+          <button onClick={() => onOpenSearch(false)} title="Глобальный поиск (⌘K)">
             <MagnifyingGlass size={19} weight="regular" />
           </button>
           <span className="pill-sep" />
@@ -473,15 +473,21 @@ export function Sidebar({
         <div className="drawer-handle" />
 
         <div className="sidebar-header mobile-sheet-header">
-          <div className="sidebar-brand">
-            <BearLogo />
+          <div className="sidebar-brand mobile-sheet-brand">
+            <img
+              src="/bear-logo.png"
+              alt="ЕТИС EVOLVED"
+              className="bear-logo-img"
+              width={30}
+              height={30}
+            />
             <span>ЕТИС</span>
           </div>
-          <div className="sidebar-header-pill">
+          <div className="sidebar-header-pill mobile-sheet-pill">
             <button
               onClick={() => {
                 onToggleMobileDrawer(false);
-                onOpenSearch();
+                onOpenSearch(true);
               }}
             >
               <MagnifyingGlass size={18} />
@@ -571,7 +577,7 @@ export function Sidebar({
           </button>
         </div>
 
-        {/* Группа 4: ЕТИС EVOLVED, Нашли ошибку?, Войти/Выйти */}
+        {/* Группа 4: ЕТИС EVOLVED, Нашли ошибку? (выход находится внутри папки «Аккаунт», как в Reborn!) */}
         <div className="mobile-sheet-group">
           <button
             type="button"
@@ -597,44 +603,73 @@ export function Sidebar({
             <span>Нашли ошибку?</span>
             <CaretRight size={16} color="var(--color-text-muted)" />
           </button>
-          <button
-            type="button"
-            className="mobile-sheet-row"
-            onClick={() => {
-              onToggleMobileDrawer(false);
-              if (demoMode) onOpenLogin();
-              else onLogout();
-            }}
-          >
-            {demoMode ? <SignIn size={22} /> : <SignOut size={22} />}
-            <span>{demoMode ? 'Войти в ЕТИС' : 'Выйти из аккаунта'}</span>
-            <CaretRight size={16} color="var(--color-text-muted)" />
-          </button>
         </div>
       </>
     );
   };
 
+  const renderOtherDockIcon = (page: PageId) => {
+    const w = !mobileDrawerOpen ? 'fill' : 'regular';
+    const sz = 23;
+    switch (page) {
+      case 'teach-plan': return <GraduationCap size={sz} weight={w} />;
+      case 'announces': return <Megaphone size={sz} weight={w} />;
+      case 'messages': return <EnvelopeSimple size={sz} weight={w} />;
+      case 'teachers': return <Users size={sz} weight={w} />;
+      case 'feedback': return <ChatsCircle size={sz} weight={w} />;
+      case 'attendance': return <CalendarX size={sz} weight={w} />;
+      case 'visits-journal': return <ListBullets size={sz} weight={w} />;
+      case 'pe-slots': return <SneakerMove size={sz} weight={w} />;
+      case 'library': return <Book size={sz} weight={w} />;
+      case 'resources': return <Globe size={sz} weight={w} />;
+      case 'advice': return <Lightbulb size={sz} weight={w} />;
+      case 'edu-standard': return <Bank size={sz} weight={w} />;
+      case 'about': return <Info size={sz} weight={w} />;
+      case 'orders': return <ClipboardText size={sz} weight={w} />;
+      case 'certificates': return <FileText size={sz} weight={w} />;
+      case 'contracts': return <Receipt size={sz} weight={w} />;
+      case 'blank-forms': return <File size={sz} weight={w} />;
+      case 'portfolio': return <FolderUser size={sz} weight={w} />;
+      case 'term-test': return <ChatCenteredText size={sz} weight={w} />;
+      case 'surveys': return <ChartBarHorizontal size={sz} weight={w} />;
+      case 'change-password': return <Key size={sz} weight={w} />;
+      case 'change-email': return <At size={sz} weight={w} />;
+      case 'personal-records': return <IdentificationCard size={sz} weight={w} />;
+      default: return <Books size={sz} weight={w} />;
+    }
+  };
+
+  const isOtherPage = activePage !== 'timetable' && activePage !== 'marks';
+
   return (
     <>
       <aside className="reborn-sidebar">{renderDesktopSidebar()}</aside>
 
-      {/* Нижний плавающий док */}
+      {/* Нижний плавающий док (с динамической 4-й кнопкой активного раздела как в Reborn!) */}
       <nav className="mobile-dock" aria-label="Мобильная навигация">
         <button
-          className={`dock-btn ${activePage === 'timetable' ? 'active' : ''}`}
+          className={`dock-btn ${activePage === 'timetable' && !mobileDrawerOpen ? 'active' : ''}`}
           onClick={() => go('timetable')}
           title="Расписание"
         >
-          <CalendarDots size={24} weight={activePage === 'timetable' ? 'fill' : 'regular'} />
+          <CalendarDots size={24} weight={activePage === 'timetable' && !mobileDrawerOpen ? 'fill' : 'regular'} />
         </button>
         <button
-          className={`dock-btn ${activePage === 'marks' ? 'active' : ''}`}
+          className={`dock-btn ${activePage === 'marks' && !mobileDrawerOpen ? 'active' : ''}`}
           onClick={() => go('marks')}
           title="Оценки"
         >
-          <ChartBar size={24} weight={activePage === 'marks' ? 'fill' : 'regular'} />
+          <ChartBar size={24} weight={activePage === 'marks' && !mobileDrawerOpen ? 'fill' : 'regular'} />
         </button>
+        {isOtherPage && (
+          <button
+            className={`dock-btn ${!mobileDrawerOpen ? 'active' : ''}`}
+            onClick={() => onToggleMobileDrawer(false)}
+            title="Текущий раздел"
+          >
+            {renderOtherDockIcon(activePage)}
+          </button>
+        )}
         <button
           className={`dock-btn ${mobileDrawerOpen ? 'active' : ''}`}
           onClick={() => onToggleMobileDrawer(!mobileDrawerOpen)}

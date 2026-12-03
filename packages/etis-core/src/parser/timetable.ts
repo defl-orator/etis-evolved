@@ -119,12 +119,31 @@ export function parseTimeTable(html: string): ITimeTable {
   const selected = Number.parseInt($('.week.current').first().text().trim(), 10) || first;
 
   const sessionWeeks: number[] = [];
+  const holidayWeeks: number[] = [];
   weekEls.each((_, el) => {
     const w = $(el);
-    if (w.hasClass('session')) {
-      const n = Number.parseInt(w.text().trim(), 10);
-      if (Number.isFinite(n)) sessionWeeks.push(n);
-    }
+    const n = Number.parseInt(w.text().trim(), 10);
+    if (!Number.isFinite(n)) return;
+    const cls = (w.attr('class') ?? '').toLowerCase();
+    const title = (w.attr('title') ?? w.find('a').attr('title') ?? '').toLowerCase();
+    const style = (w.attr('style') ?? w.find('a').attr('style') ?? '').toLowerCase();
+
+    const isHoliday =
+      cls.includes('holiday') ||
+      title.includes('каникул') ||
+      style.includes('green') ||
+      style.includes('#008000');
+    const isSession =
+      !isHoliday &&
+      (cls.includes('session') ||
+        cls.includes('exam') ||
+        cls.includes('attest') ||
+        /сесс|аттестац|экзам/.test(title) ||
+        style.includes('red') ||
+        style.includes('#ff0000'));
+
+    if (isHoliday) holidayWeeks.push(n);
+    else if (isSession) sessionWeeks.push(n);
   });
 
   const datesRaw = clean($('.week-select').children().last().text());
@@ -234,7 +253,7 @@ export function parseTimeTable(html: string): ITimeTable {
   return {
     week: selected,
     dateRange,
-    weekInfo: { first, last, selected, sessionWeeks },
+    weekInfo: { first, last, selected, sessionWeeks, holidayWeeks },
     days,
   };
 }

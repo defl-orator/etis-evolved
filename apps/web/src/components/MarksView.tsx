@@ -24,6 +24,7 @@ import {
 import type { RebornSettings } from '../features/store';
 import { resolveTheme } from '../features/theme';
 import { renderAnalyticsToPngBlob } from '../features/scheduleImage';
+import { MarksSkeletonList } from './Skeletons';
 
 interface MarksViewProps {
   marks: ISessionMarks;
@@ -474,7 +475,7 @@ export function MarksView({
       {/* Вкладка 1: Оценки за сессии */}
       {subTab === 'sessions' && (
         <>
-          {historyLoading && <div className="reborn-card muted">Загружаем оценки за сессии…</div>}
+          {historyLoading && <MarksSkeletonList />}
           {!historyLoading && filteredHistory.length === 0 && (
             <div className="reborn-card muted">
               Оценок за прошлые сессии в ЕТИС пока нет.
@@ -709,7 +710,7 @@ export function MarksView({
             </div>
           ) : (
             <>
-              {ratingQuery.isLoading && <div className="reborn-card muted">Загружаем итоговый рейтинг…</div>}
+              {ratingQuery.isLoading && <MarksSkeletonList />}
               {ratingQuery.error && (
                 <div className="reborn-card muted">
                   Ошибка загрузки рейтинга: {(ratingQuery.error as Error).message}
@@ -736,7 +737,7 @@ export function MarksView({
             </div>
           ) : (
             <>
-              {diplomaQuery.isLoading && <div className="reborn-card muted">Загружаем оценки в диплом…</div>}
+              {diplomaQuery.isLoading && <MarksSkeletonList />}
               {diplomaQuery.error && (
                 <div className="reborn-card muted">
                   Ошибка загрузки оценок в диплом: {(diplomaQuery.error as Error).message}

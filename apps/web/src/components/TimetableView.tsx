@@ -41,6 +41,7 @@ export type TimetableModalType =
 interface TimetableViewProps {
   timetable: ITimeTable;
   selectedWeek: number;
+  actualCurrentWeek?: number;
   onSelectWeek: (week: number) => void;
   isWeekFetching: boolean;
   settings: RebornSettings;
@@ -169,6 +170,7 @@ function resolveEvalUrl(raw: string): string {
 export function TimetableView({
   timetable,
   selectedWeek,
+  actualCurrentWeek,
   onSelectWeek,
   isWeekFetching,
   settings,
@@ -406,8 +408,12 @@ export function TimetableView({
       <div className="week-bar-unified">
         <div className="week-capsule-inner" ref={weekCapsuleRef}>
           {weeks.map((w, idx) => {
-            const isCurrentRealWeek = w === timetable.weekInfo.selected;
+            const isCurrentRealWeek =
+              actualCurrentWeek !== undefined
+                ? w === actualCurrentWeek
+                : w === timetable.weekInfo.selected;
             const isSession = timetable.weekInfo.sessionWeeks?.includes(w);
+            const isHoliday = timetable.weekInfo.holidayWeeks?.includes(w);
             const showSep =
               idx > 0 && w !== selectedWeek && weeks[idx - 1] !== selectedWeek;
             return (
@@ -416,7 +422,9 @@ export function TimetableView({
                 <button
                   className={`week-btn ${w === selectedWeek ? 'active' : ''} ${
                     isCurrentRealWeek && w !== selectedWeek ? 'is-current-week' : ''
-                  } ${isSession && w !== selectedWeek ? 'is-session-week' : ''}`}
+                  } ${isSession && w !== selectedWeek ? 'is-session-week' : ''} ${
+                    isHoliday && w !== selectedWeek ? 'is-holiday-week' : ''
+                  }`}
                   onClick={() => onSelectWeek(w)}
                 >
                   {w === selectedWeek ? `${w} Неделя` : w}

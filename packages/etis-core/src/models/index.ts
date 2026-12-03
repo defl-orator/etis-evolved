@@ -35,6 +35,7 @@ export interface ITimeTable {
     last: number;
     selected: number;
     sessionWeeks?: number[];
+    holidayWeeks?: number[];
   };
   days: ITimeTableDay[];
 }

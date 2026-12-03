@@ -41,6 +41,7 @@ import {
   PeSlotsSection,
   QuestionnairesSection,
 } from './RecordsSections';
+import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
 
 interface SectionsViewProps {
   page: Exclude<PageId, 'timetable' | 'marks'>;
@@ -402,7 +403,7 @@ export function SectionsView({
           </div>
         )}
 
-        {teachPlanQuery.isLoading && <div className="reborn-card muted">Загружаем учебный план…</div>}
+        {teachPlanQuery.isLoading && <MarksSkeletonList />}
         {teachPlanQuery.error && (
           <div className="reborn-card muted">Ошибка: {(teachPlanQuery.error as Error).message}</div>
         )}
@@ -532,11 +533,7 @@ export function SectionsView({
           </div>
         )}
 
-        {messagesLoading && (
-          <div className="reborn-card muted">
-            Загружаем {page === 'announces' ? 'объявления' : 'сообщения'}…
-          </div>
-        )}
+        {messagesLoading && <AnnounceSkeletonList count={3} />}
 
         {!messagesLoading && filteredFeed.length === 0 && (
           <div className="reborn-card muted">
@@ -970,7 +967,7 @@ export function SectionsView({
         )}
       </div>
 
-      {genericQuery.isLoading && <div className="reborn-card muted">Загружаем раздел из ЕТИС…</div>}
+      {genericQuery.isLoading && <AnnounceSkeletonList count={2} />}
       {genericQuery.error && (
         <div className="reborn-card muted">
           Ошибка загрузки раздела: {(genericQuery.error as Error).message}

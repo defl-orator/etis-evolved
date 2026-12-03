@@ -416,13 +416,18 @@ textarea {
 }
 
 .week-btn.is-current-week {
-  color: #3b5bdb;
+  color: var(--color-accent-primary);
   font-weight: 800;
 }
 
-[theme='dark'] .week-btn.is-current-week,
-[theme='night'] .week-btn.is-current-week {
-  color: #6ea8fe;
+.week-btn.is-session-week {
+  color: var(--color-red);
+  font-weight: 700;
+}
+
+.week-btn.is-holiday-week {
+  color: var(--color-green);
+  font-weight: 700;
 }
 
 /* БЕЗ цветной тени */
@@ -849,12 +854,14 @@ textarea {
 }
 
 .pill-search-box {
-  flex: 1;
+  flex: 0 0 auto;
+  width: 100%;
   display: flex;
   align-items: center;
   gap: 10px;
   padding: 0 16px;
-  height: 44px;
+  min-height: 46px;
+  height: 46px;
   border-radius: 999px;
   background: var(--color-card);
   border: none;
@@ -1651,7 +1658,18 @@ textarea {
 }
 
 .mobile-sheet-header {
-  padding: 2px 6px 8px 18px;
+  padding: 2px 0 8px 13px;
+}
+
+.mobile-sheet-brand {
+  gap: 10px;
+  font-size: 1.32rem;
+}
+
+.mobile-sheet-pill {
+  border: none !important;
+  box-shadow: none !important;
+  background: var(--color-card);
 }
 
 .mobile-subview-header {
@@ -2308,7 +2326,7 @@ textarea {
   text-decoration: underline;
 }
 
-/* ==================== REAL GLASSMORPHISM (КАК В ЕТИС REBORN!) ==================== */
+/* ==================== REAL GLASSMORPHISM (КАК В ЕТИС REBORN — ТОЛЬКО НА АКТИВНЫХ КАПСУЛАХ!) ==================== */
 [data-glass='on'] .week-btn.active,
 [data-glass='on'] .segment-btn.active,
 [data-glass='on'] .semester-seg-btn.active,
@@ -2325,32 +2343,9 @@ textarea {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.24);
 }
 
-[data-glass='on'] .week-bar-unified,
-[data-glass='on'] .segmented-capsule,
-[data-glass='on'] .semester-unified-bar,
-[data-glass='on'] .sidebar-header-pill,
 [data-glass='on'] .appearance-pill-normal {
-  backdrop-filter: blur(16px) saturate(160%);
-  -webkit-backdrop-filter: blur(16px) saturate(160%);
-  box-shadow: var(--shadow-capsule), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
-}
-
-[theme='light'][data-glass='on'] .week-bar-unified,
-[theme='light'][data-glass='on'] .segmented-capsule,
-[theme='light'][data-glass='on'] .semester-unified-bar,
-[theme='light'][data-glass='on'] .sidebar-header-pill {
-  background: rgba(255, 255, 255, 0.72);
-}
-
-[theme='dark'][data-glass='on'] .week-bar-unified,
-[theme='dark'][data-glass='on'] .segmented-capsule,
-[theme='dark'][data-glass='on'] .semester-unified-bar,
-[theme='dark'][data-glass='on'] .sidebar-header-pill,
-[theme='night'][data-glass='on'] .week-bar-unified,
-[theme='night'][data-glass='on'] .segmented-capsule,
-[theme='night'][data-glass='on'] .semester-unified-bar,
-[theme='night'][data-glass='on'] .sidebar-header-pill {
-  background: rgba(24, 26, 30, 0.72);
+  backdrop-filter: blur(12px) saturate(150%);
+  -webkit-backdrop-filter: blur(12px) saturate(150%);
 }
 
 @keyframes sheetSlideUp {
@@ -2368,8 +2363,8 @@ textarea {
 @media (max-width: 860px) {
   .reborn-layout {
     grid-template-columns: 1fr;
-    padding: 12px 12px 104px;
-    gap: 12px;
+    padding: 14px 22px 108px;
+    gap: 14px;
   }
 
   .reborn-sidebar {
@@ -3459,20 +3454,32 @@ textarea {
   background: #0d0e11;
 }
 
-.gsearch-top-bar {
+.gsearch-header-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 16px 18px 0;
+  padding: 16px 20px 0;
+  flex-shrink: 0;
+}
+
+.gsearch-header-title {
+  margin: 0;
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: var(--color-text-primary);
+}
+
+.gsearch-tabs-bar {
+  padding: 12px 18px 0;
   flex-shrink: 0;
 }
 
 .gsearch-main-tabs {
-  flex: 1;
+  width: 100%;
   padding: 4px;
   background: var(--color-card);
-  border: 1px solid var(--color-divider);
+  border: none;
   box-shadow: none;
 }
 
@@ -3661,16 +3668,70 @@ textarea {
   color: var(--color-text-secondary);
 }
 
+@media (max-width: 860px) {
+  .gsearch-modal-shell,
+  .guest-modal-shell {
+    width: 100%;
+    max-width: 100%;
+    max-height: 92dvh;
+    border-radius: 26px 26px 0 0;
+    border: none;
+    border-top: 1px solid var(--color-divider);
+    margin: 0;
+    padding-top: 10px;
+    padding-bottom: max(18px, env(safe-area-inset-bottom));
+    animation: sheetSlideUp 0.24s cubic-bezier(0.2, 0.85, 0.25, 1);
+  }
+
+  .gsearch-header-row {
+    padding: 0 16px 2px;
+  }
+
+  .gsearch-tabs-bar {
+    padding: 10px 16px 0;
+  }
+
+  .gsearch-content {
+    padding: 12px 16px 12px;
+  }
+}
+
 @media (max-width: 640px) {
   .gsearch-open-hint {
     display: none;
   }
+}
 
-  .gsearch-top-bar {
-    padding: 14px 14px 0;
+/* ==================== YOUTUBE-STYLE SHIMMER SKELETONS ==================== */
+@keyframes rebornShimmer {
+  0% {
+    background-position: 200% 0;
   }
+  100% {
+    background-position: -200% 0;
+  }
+}
 
-  .gsearch-content {
-    padding: 14px 14px 18px;
-  }
+.skeleton-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+}
+
+.skeleton-bar-pill {
+  padding: 6px;
+  border-radius: 999px;
+}
+
+.skeleton-bar {
+  border-radius: 10px;
+  background: linear-gradient(
+    90deg,
+    var(--color-highlight) 25%,
+    var(--color-highlight-hover) 50%,
+    var(--color-highlight) 75%
+  );
+  background-size: 200% 100%;
+  animation: rebornShimmer 1.45s ease-in-out infinite;
 }

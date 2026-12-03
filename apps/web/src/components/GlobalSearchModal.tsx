@@ -159,6 +159,7 @@ interface GlobalSearchModalProps {
   items: GlobalSearchItem[];
   initialTab?: ModalMainTab;
   guestOnly?: boolean;
+  onBack?: () => void;
   onClose: () => void;
 }
 
@@ -166,6 +167,7 @@ export function GlobalSearchModal({
   items,
   initialTab = 'etis',
   guestOnly = false,
+  onBack,
   onClose,
 }: GlobalSearchModalProps) {
   const [mainTab, setMainTab] = useState<ModalMainTab>(guestOnly ? 'schedule' : initialTab);
@@ -330,9 +332,36 @@ export function GlobalSearchModal({
         onClick={(e) => e.stopPropagation()}
         onKeyDown={handleEtisKeyDown}
       >
-        {/* Верхняя панель: 2 вкладки (если не guestOnly) */}
-        {!guestOnly ? (
-          <div className="gsearch-top-bar">
+        <div className="drawer-handle modal-sheet-handle" />
+
+        {/* Верхний ряд: стрелка возврата + заголовок + кнопка закрытия */}
+        <div className="gsearch-header-row">
+          <div className="modal-pane-title-wrap">
+            <button
+              type="button"
+              className="modal-subview-back modal-mobile-only"
+              onClick={onBack ?? onClose}
+              title="Назад"
+            >
+              <ArrowLeft size={21} />
+            </button>
+            <h3 className="gsearch-header-title">
+              {guestOnly ? 'Расписание ПГНИУ' : 'Глобальный поиск'}
+            </h3>
+          </div>
+          <button
+            type="button"
+            className="modal-sheet-close-btn modal-mobile-close"
+            onClick={onClose}
+            title="Закрыть (Esc)"
+          >
+            <X size={21} />
+          </button>
+        </div>
+
+        {/* Переключатель 2 вкладок — отдельной строкой под заголовком */}
+        {!guestOnly && (
+          <div className="gsearch-tabs-bar">
             <div className="segmented-capsule gsearch-main-tabs">
               <button
                 type="button"
@@ -349,18 +378,6 @@ export function GlobalSearchModal({
                 Расписание ПГНИУ
               </button>
             </div>
-            <button type="button" className="guest-icon-circle-btn" onClick={onClose} title="Закрыть (Esc)">
-              <X size={17} />
-            </button>
-          </div>
-        ) : (
-          <div className="gsearch-top-bar">
-            <div style={{ fontWeight: 800, fontSize: '1.04rem', paddingLeft: 4 }}>
-              Расписание ПГНИУ без входа
-            </div>
-            <button type="button" className="guest-icon-circle-btn" onClick={onClose} title="Закрыть (Esc)">
-              <X size={17} />
-            </button>
           </div>
         )}
 
