@@ -1,8 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import QRCode from 'qrcode';
 import {
+  AndroidLogo,
+  AppleLogo,
   ArrowLeft,
   CalendarBlank,
   CheckCircle,
+  DeviceMobile,
+  DownloadSimple,
   Eye,
   EyeSlash,
   Info,
@@ -12,11 +17,39 @@ import {
 } from '@phosphor-icons/react';
 import { recoverPassword } from '../api/client';
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
 interface LoginPageProps {
   onLogin: (username: string, password: string) => Promise<void>;
   onEnterDemo: () => void;
   onOpenGuestSearch: () => void;
   sessionNotice?: string | null;
+}
+
+function detectIsStandalone(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(display-mode: standalone)').matches ||
+    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
+  );
+}
+
+function detectIsMobile(): boolean {
+  if (typeof window === 'undefined') return false;
+  return (
+    window.matchMedia('(max-width: 860px)').matches ||
+    /android|iphone|ipad|ipod|mobile/i.test(navigator.userAgent)
+  );
+}
+
+function detectDefaultPlatform(): 'ios' | 'android' {
+  if (typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent)) {
+    return 'ios';
+  }
+  return 'android';
 }
 
 export function LoginPage({
@@ -38,6 +71,53 @@ export function LoginPage({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(sessionNotice ?? null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+
+  // PWA Install Modal state (показывается только если пользователь НЕ в PWA)
+  const [isStandalone] = useState(detectIsStandalone);
+  const [isMobile, setIsMobile] = useState(detectIsMobile);
+  const [installOpen, setInstallOpen] = useState(false);
+  const [installTab, setInstallTab] = useState<'ios' | 'android'>(detectDefaultPlatform);
+  const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [deferredPrompt, setDeferredPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 860px)');
+    const onChange = () => setIsMobile(detectIsMobile());
+    mq.addEventListener('change', onChange);
+
+    const onBeforeInstall = (e: Event) => {
+      e.preventDefault();
+      setDeferredPrompt(e as BeforeInstallPromptEvent);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+
+    return () => {
+      mq.removeEventListener('change', onChange);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!installOpen || isMobile) return;
+    const url = window.location.origin + window.location.pathname;
+    QRCode.toDataURL(url, {
+      width: 220,
+      margin: 2,
+      color: { dark: '#111111', light: '#FFFFFF' },
+    })
+      .then(setQrDataUrl)
+      .catch(() => {});
+  }, [installOpen, isMobile]);
+
+  const handleNativeInstall = async () => {
+    if (!deferredPrompt) return;
+    await deferredPrompt.prompt();
+    const res = await deferredPrompt.userChoice;
+    if (res.outcome === 'accepted') {
+      setDeferredPrompt(null);
+      setInstallOpen(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -77,6 +157,9 @@ export function LoginPage({
       setLoading(false);
     }
   };
+
+  const appUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
 
   return (
     <div className="login-page-wrap">
@@ -278,6 +361,145 @@ export function LoginPage({
           </form>
         )}
       </div>
+
+      {/* Кнопка установки PWA для тех, кто зашёл через браузер */}
+      {!isStandalone && (
+        <div className="login-install-bar">
+          <button
+            type="button"
+            className="login-install-btn"
+            onClick={() => setInstallOpen(true)}
+          >
+            {isMobile ? <DownloadSimple size={18} weight="bold" /> : <DeviceMobile size={18} weight="bold" />}
+            <span>{isMobile ? 'Установить' : 'Установить на телефон'}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Модалка / шторка с инструкцией установки PWA (и QR-кодом на ПК) */}
+      {installOpen && (
+        <div className="modal-backdrop" onClick={() => setInstallOpen(false)}>
+          <div
+            className="modal-panel pwa-install-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="drawer-handle modal-sheet-handle" />
+            <div className="modal-header" style={{ marginBottom: 4 }}>
+              <div>
+                <h3 className="modal-pane-title">
+                  {isMobile ? 'Установить ЕТИС EVOLVED' : 'Установить на телефон'}
+                </h3>
+                <div className="muted" style={{ fontSize: '0.84rem', marginTop: 2 }}>
+                  Работает как нативное приложение — на весь экран и с оффлайн-кэшем
+                </div>
+              </div>
+              <button
+                type="button"
+                className="modal-sheet-close-btn modal-mobile-close"
+                onClick={() => setInstallOpen(false)}
+                title="Закрыть"
+              >
+                <X size={21} />
+              </button>
+            </div>
+
+            {!isMobile && qrDataUrl && (
+              <div className="pwa-qr-section">
+                <div className="pwa-qr-frame">
+                  <img src={qrDataUrl} alt="QR-код ЕТИС EVOLVED" width={176} height={176} />
+                </div>
+                <div className="pwa-qr-caption">
+                  Наведите камеру телефона на QR-код, чтобы открыть сайт и установить приложение
+                </div>
+                <div className="pwa-qr-url">{appUrl}</div>
+              </div>
+            )}
+
+            {deferredPrompt && (
+              <button
+                type="button"
+                className="btn btn-gradient"
+                style={{ width: '100%', padding: '12px 16px', fontSize: '0.94rem' }}
+                onClick={handleNativeInstall}
+              >
+                <DownloadSimple size={18} weight="bold" />
+                <span>Установить приложение в 1 клик</span>
+              </button>
+            )}
+
+            <div className="segmented-capsule" style={{ padding: 4 }}>
+              <button
+                type="button"
+                className={`segment-btn ${installTab === 'ios' ? 'active' : ''}`}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                onClick={() => setInstallTab('ios')}
+              >
+                <AppleLogo size={16} weight="fill" /> iOS (Safari)
+              </button>
+              <button
+                type="button"
+                className={`segment-btn ${installTab === 'android' ? 'active' : ''}`}
+                style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: 6 }}
+                onClick={() => setInstallTab('android')}
+              >
+                <AndroidLogo size={16} weight="fill" /> Android (Chrome)
+              </button>
+            </div>
+
+            <div className="modal-group-card">
+              {installTab === 'ios' ? (
+                <>
+                  <div className="modal-row pwa-step-row">
+                    <span className="pwa-step-num">1</span>
+                    <div>
+                      <div className="modal-row-title">Откройте сайт в Safari</div>
+                      <div className="modal-row-sub">Установка веб-приложения на iPhone/iPad работает из стандартного Safari</div>
+                    </div>
+                  </div>
+                  <div className="modal-row pwa-step-row">
+                    <span className="pwa-step-num">2</span>
+                    <div>
+                      <div className="modal-row-title">Нажмите кнопку «Поделиться»</div>
+                      <div className="modal-row-sub">Иконка квадрата со стрелкой вверх на нижней панели браузера</div>
+                    </div>
+                  </div>
+                  <div className="modal-row pwa-step-row">
+                    <span className="pwa-step-num">3</span>
+                    <div>
+                      <div className="modal-row-title">Выберите «На экран «Домой»»</div>
+                      <div className="modal-row-sub">Пролистайте меню вниз и нажмите «Добавить» в правом верхнем углу</div>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="modal-row pwa-step-row">
+                    <span className="pwa-step-num">1</span>
+                    <div>
+                      <div className="modal-row-title">Откройте сайт в Chrome, Edge или Яндекс Браузере</div>
+                      <div className="modal-row-sub">Дождитесь загрузки страницы входа</div>
+                    </div>
+                  </div>
+                  <div className="modal-row pwa-step-row">
+                    <span className="pwa-step-num">2</span>
+                    <div>
+                      <div className="modal-row-title">Откройте меню браузера (⋮)</div>
+                      <div className="modal-row-sub">Кнопка с тремя точками в правом верхнем или нижнем углу экрана</div>
+                    </div>
+                  </div>
+                  <div className="modal-row pwa-step-row">
+                    <span className="pwa-step-num">3</span>
+                    <div>
+                      <div className="modal-row-title">Нажмите «Установить приложение»</div>
+                      <div className="modal-row-sub">Или «Добавить на главный экран» — иконка ЕТИС EVOLVED появится на рабочем столе</div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

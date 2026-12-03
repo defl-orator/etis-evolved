@@ -392,10 +392,10 @@ export function SectionsView({
 
     return (
       <div className="reborn-main">
-        <div className="semester-toolbar-row">
+        <div className={`semester-unified-bar ${tpSearchOpen ? 'is-searching' : ''}`}>
           {tpSearchOpen ? (
-            <div className="pill-search-box inline-toolbar-search">
-              <MagnifyingGlass size={17} color="var(--color-text-secondary)" />
+            <div className="semester-inline-search">
+              <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
               <input
                 ref={searchInputRef}
                 autoFocus
@@ -412,38 +412,36 @@ export function SectionsView({
                 }}
                 title="Закрыть поиск (Esc)"
               >
-                <X size={16} />
+                <X size={15} />
               </button>
             </div>
           ) : (
             <>
-              <div className="semester-capsule-card">
-                <div className="semester-inner-track" style={{ overflowX: 'auto' }}>
-                  {TEACH_PLAN_MODES.map((m, idx) => {
-                    const showSep =
-                      idx > 0 && m.id !== tpMode && TEACH_PLAN_MODES[idx - 1].id !== tpMode;
-                    return (
-                      <div key={m.id} style={{ display: 'contents' }}>
-                        {showSep && <span className="tab-sep" />}
-                        <button
-                          className={`semester-seg-btn ${tpMode === m.id ? 'active' : ''}`}
-                          style={{ whiteSpace: 'nowrap' }}
-                          onClick={() => setTpMode(m.id)}
-                        >
-                          {m.label}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+              <div className="semester-inner-track" style={{ overflowX: 'auto' }}>
+                {TEACH_PLAN_MODES.map((m, idx) => {
+                  const showSep =
+                    idx > 0 && m.id !== tpMode && TEACH_PLAN_MODES[idx - 1].id !== tpMode;
+                  return (
+                    <div key={m.id} style={{ display: 'contents' }}>
+                      {showSep && <span className="tab-sep" />}
+                      <button
+                        className={`semester-seg-btn ${tpMode === m.id ? 'active' : ''}`}
+                        style={{ whiteSpace: 'nowrap' }}
+                        onClick={() => setTpMode(m.id)}
+                      >
+                        {m.label}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-              <div className="semester-actions-pill single">
+              <div className="semester-actions-inner-pill single">
                 <button
                   type="button"
                   onClick={() => setTpSearchOpen(true)}
                   title="Поиск по учебному плану (Ctrl+F)"
                 >
-                  <MagnifyingGlass size={17} />
+                  <MagnifyingGlass size={16} />
                 </button>
               </div>
             </>

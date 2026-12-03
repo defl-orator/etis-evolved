@@ -796,44 +796,47 @@ textarea {
   box-shadow: none;
 }
 
-/* Раздельные капсулы: [семестры] + [🔍 | 🏆] (как в ЕТИС REBORN!) */
-.semester-toolbar-row {
+/* Единая внешняя капсула во всю ширину, внутри неё капсула семестров + капсула [🔍 | 🏆] */
+.semester-unified-bar {
   display: flex;
   align-items: center;
-  gap: 10px;
-  min-height: 44px;
-}
-
-.semester-capsule-card {
-  flex: 1;
-  min-width: 0;
+  gap: 6px;
   padding: 4px;
+  min-height: 42px;
   background: var(--color-card);
   border-radius: 999px;
   box-shadow: var(--shadow-main);
 }
 
-.semester-actions-pill {
+.semester-inner-track {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  background: var(--color-highlight);
+  border-radius: 999px;
+  padding: 2px;
+}
+
+.semester-actions-inner-pill {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  height: 42px;
-  padding: 4px 5px;
-  background: var(--color-card);
+  background: var(--color-highlight);
   border-radius: 999px;
-  box-shadow: var(--shadow-main);
+  padding: 2px 4px;
 }
 
-.semester-actions-pill.single {
-  padding: 4px;
+.semester-actions-inner-pill.single {
+  padding: 2px;
 }
 
-.semester-actions-pill button {
+.semester-actions-inner-pill button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 34px;
-  height: 34px;
+  width: 32px;
+  height: 30px;
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
@@ -842,27 +845,46 @@ textarea {
   transition: color var(--transition), background var(--transition);
 }
 
-.semester-actions-pill button:hover {
+.semester-actions-inner-pill button:hover {
   color: var(--color-text-primary);
-  background: var(--color-highlight);
+  background: var(--color-highlight-hover);
 }
 
-.semester-actions-pill .pill-sep {
+.semester-actions-inner-pill .pill-sep {
   width: 1px;
-  height: 15px;
+  height: 14px;
   background: var(--color-divider);
   margin: 0 2px;
   transition: opacity 0.15s ease;
 }
 
-.semester-actions-pill:has(button:hover) .pill-sep {
+.semester-actions-inner-pill:has(button:hover) .pill-sep {
   opacity: 0;
 }
 
-.inline-toolbar-search {
-  min-height: 42px !important;
-  height: 42px !important;
+.semester-inline-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 6px 0 14px;
+  height: 34px;
   animation: modalFadeIn 0.16s ease;
+}
+
+.semester-inline-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  outline: none;
+}
+
+.semester-inline-search input::placeholder {
+  color: var(--color-text-secondary);
 }
 
 .toolbar-search-close-btn {
@@ -883,25 +905,6 @@ textarea {
 .toolbar-search-close-btn:hover {
   background: var(--color-highlight-hover);
   color: var(--color-text-primary);
-}
-
-.semester-unified-bar {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px;
-  background: var(--color-card);
-  border-radius: 999px;
-  box-shadow: var(--shadow-main);
-}
-
-.semester-inner-track {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  background: var(--color-highlight);
-  border-radius: 999px;
-  padding: 2px;
 }
 
 .semester-seg-btn {
@@ -3461,23 +3464,24 @@ textarea {
   padding: 14px 14px;
   font-size: 0.86rem;
   vertical-align: middle;
-  border-bottom: 1px solid var(--color-divider);
+  border-bottom: none;
 }
 
-/* Отступы по бокам (18px) у разделителей между темами, как в Reborn */
+/* Равномерный 1px разделитель между темами с отступами 18px слева и справа (одинаковая плотность на всех ячейках!) */
+.reborn-marks-table tbody tr:not(:last-child) td {
+  background: linear-gradient(var(--color-divider), var(--color-divider)) no-repeat left bottom / 100% 1px;
+}
+
 .reborn-marks-table tbody tr:not(:last-child) td:first-child {
-  border-bottom: none;
   background: linear-gradient(var(--color-divider), var(--color-divider)) no-repeat right bottom / calc(100% - 18px) 1px;
 }
 
 .reborn-marks-table tbody tr:not(:last-child) td:last-child {
-  border-bottom: none;
   background: linear-gradient(var(--color-divider), var(--color-divider)) no-repeat left bottom / calc(100% - 18px) 1px;
 }
 
 .reborn-marks-table tbody tr:last-child td {
-  border-bottom: none;
-  background-image: none;
+  background: none;
 }
 
 .reborn-marks-table td.marks-theme-td {
@@ -3843,4 +3847,108 @@ textarea {
   );
   background-size: 200% 100%;
   animation: rebornShimmer 1.45s ease-in-out infinite;
+}
+
+/* ==================== PWA INSTALL BUTTON & MODAL ON LOGIN PAGE ==================== */
+.login-page-wrap {
+  flex-direction: column;
+  gap: 18px;
+}
+
+.login-install-bar {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+}
+
+.login-install-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  padding: 0 22px;
+  border-radius: 999px;
+  border: none;
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 700;
+  box-shadow: var(--shadow-main);
+  cursor: pointer;
+  transition: transform 0.15s ease, background var(--transition), color var(--transition);
+}
+
+.login-install-btn:hover {
+  background: var(--color-highlight);
+  color: var(--color-accent-primary);
+  transform: translateY(-1px);
+}
+
+.pwa-install-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 500px;
+}
+
+.pwa-qr-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 18px 16px;
+  border-radius: 22px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-main);
+  text-align: center;
+}
+
+.pwa-qr-frame {
+  padding: 10px;
+  border-radius: 18px;
+  background: #ffffff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
+  display: inline-flex;
+}
+
+.pwa-qr-frame img {
+  display: block;
+  border-radius: 8px;
+}
+
+.pwa-qr-caption {
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+  max-width: 320px;
+  line-height: 1.4;
+}
+
+.pwa-qr-url {
+  font-size: 0.76rem;
+  color: var(--color-text-secondary);
+  word-break: break-all;
+}
+
+.pwa-step-row {
+  justify-content: flex-start;
+  align-items: flex-start;
+  gap: 14px;
+}
+
+.pwa-step-num {
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  background: var(--color-accent-active);
+  color: var(--color-accent-primary);
+  font-size: 0.82rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 1px;
 }

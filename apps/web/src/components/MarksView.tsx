@@ -441,11 +441,11 @@ export function MarksView({
         })}
       </div>
 
-      {/* 2-я строка: две раздельные капсулы [семестры] + [🔍 | 🏆], а при открытии поиска (или Ctrl+F) поиск заменяет собой весь тулбар! */}
-      <div className="semester-toolbar-row">
+      {/* 2-я строка: Единая внешняя капсула, внутри неё капсула семестров + капсула [🔍 | 🏆]; при поиске (или Ctrl+F) поиск заменяет весь тулбар */}
+      <div className={`semester-unified-bar ${searchOpen ? 'is-searching' : ''}`}>
         {searchOpen ? (
-          <div className="pill-search-box inline-toolbar-search">
-            <MagnifyingGlass size={17} color="var(--color-text-secondary)" />
+          <div className="semester-inline-search">
+            <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
             <input
               ref={searchInputRef}
               autoFocus
@@ -462,38 +462,36 @@ export function MarksView({
               }}
               title="Закрыть поиск (Esc)"
             >
-              <X size={16} />
+              <X size={15} />
             </button>
           </div>
         ) : (
           <>
-            <div className="semester-capsule-card">
-              <div className="semester-inner-track">
-                {semestersList.map((semNum, idx) => {
-                  const showSep =
-                    idx > 0 && semNum !== selectedSem && semestersList[idx - 1] !== selectedSem;
-                  return (
-                    <div key={semNum} style={{ display: 'contents' }}>
-                      {showSep && <span className="tab-sep" />}
-                      <button
-                        className={`semester-seg-btn ${selectedSem === semNum ? 'active' : ''}`}
-                        onClick={() => handleSelectSem(semNum)}
-                      >
-                        {selectedSem === semNum ? `${semNum} семестр` : semNum}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
+            <div className="semester-inner-track">
+              {semestersList.map((semNum, idx) => {
+                const showSep =
+                  idx > 0 && semNum !== selectedSem && semestersList[idx - 1] !== selectedSem;
+                return (
+                  <div key={semNum} style={{ display: 'contents' }}>
+                    {showSep && <span className="tab-sep" />}
+                    <button
+                      className={`semester-seg-btn ${selectedSem === semNum ? 'active' : ''}`}
+                      onClick={() => handleSelectSem(semNum)}
+                    >
+                      {selectedSem === semNum ? `${semNum} семестр` : semNum}
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
-            <div className="semester-actions-pill">
+            <div className="semester-actions-inner-pill">
               <button
                 type="button"
                 onClick={() => setSearchOpen(true)}
                 title="Поиск по предметам и темам (Ctrl+F)"
               >
-                <MagnifyingGlass size={17} weight="regular" />
+                <MagnifyingGlass size={16} weight="regular" />
               </button>
               <span className="pill-sep" />
               <button
@@ -501,7 +499,7 @@ export function MarksView({
                 onClick={() => setAnalyticsOpen(true)}
                 title="Топ / Аналитика GPA"
               >
-                <Trophy size={17} weight="regular" />
+                <Trophy size={16} weight="regular" />
               </button>
             </div>
           </>
