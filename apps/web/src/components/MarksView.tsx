@@ -9,12 +9,12 @@ import {
 } from '@phosphor-icons/react';
 import {
   calculateEstimatedGpa,
-  getPointsToNextGrades,
   type GenericPageBlock,
   type ICheckpoint,
   type IPointUpdate,
   type ISemesterHistory,
   type ISessionMarks,
+  type ISubjectMarks,
 } from '@etis-pwa/core';
 import {
   fetchLiveMarksDiploma,
@@ -54,26 +54,68 @@ function getGradeBadgeClass(grade: string): string {
   return 'g2';
 }
 
-function getScorePillColor(points: number, maxPoints: number): string {
-  const ratio = maxPoints > 0 ? points / maxPoints : 0;
-  if (ratio >= 0.8) return '#27B853';
-  if (ratio >= 0.65) return '#7BC938';
-  if (ratio >= 0.45) return '#F5A623';
-  return '#F0655E';
+function getScoreCapsuleStyle(points: number, maxPoints: number): { bg: string; color: string } {
+  const p = maxPoints > 0 ? (points / maxPoints) * 100 : 0;
+  if (p < 41) return { bg: 'var(--color-red)', color: '#ffffff' };
+  if (p < 61) return { bg: '#FFCC00', color: '#111111' };
+  if (p < 81) return { bg: '#8BC34A', color: '#ffffff' };
+  return { bg: 'var(--color-green)', color: '#ffffff' };
 }
 
-function getCheckpointBadgeStyle(cp: ICheckpoint): { bg: string; color: string } {
+function getCheckpointBadgeMeta(cp: ICheckpoint): { bg: string; color: string; mark: string } {
   if (cp.isAbsent) {
-    return { bg: 'var(--color-red-soft)', color: 'var(--color-red)' };
+    return { bg: 'rgba(255, 59, 48, 0.15)', color: 'var(--color-red)', mark: 'Н' };
   }
   if (cp.isUnknown) {
-    return { bg: 'var(--color-highlight)', color: 'var(--color-text-secondary)' };
+    return { bg: 'rgba(142, 142, 147, 0.15)', color: 'var(--color-text-secondary)', mark: '' };
   }
-  const ratio = cp.maxScore > 0 ? cp.points / cp.maxScore : 0;
-  if (ratio >= 0.75) return { bg: 'rgba(52, 199, 89, 0.16)', color: '#27B853' };
-  if (ratio >= 0.55) return { bg: 'rgba(130, 201, 30, 0.16)', color: '#65A30D' };
-  if (ratio >= 0.4) return { bg: 'rgba(255, 149, 0, 0.16)', color: '#D97706' };
-  return { bg: 'var(--color-red-soft)', color: 'var(--color-red)' };
+  if (cp.maxScore > 0) {
+    const p = (cp.points / cp.maxScore) * 100;
+    if (p < 41) return { bg: 'rgba(255, 59, 48, 0.15)', color: 'var(--color-red)', mark: '2' };
+    if (p < 61) return { bg: 'rgba(255, 149, 0, 0.15)', color: 'var(--color-warning)', mark: '3' };
+    if (p < 81) return { bg: 'rgba(139, 195, 74, 0.15)', color: '#8BC34A', mark: '4' };
+    return { bg: 'rgba(52, 199, 89, 0.15)', color: 'var(--color-green)', mark: '5' };
+  }
+  return { bg: 'rgba(142, 142, 147, 0.15)', color: 'var(--color-text-secondary)', mark: '' };
+}
+
+function getWorkTypeBadgeStyle(raw: string): { bg: string; color: string; label: string } {
+  const t = raw.trim().toLowerCase();
+  if (t.startsWith('лек')) return { bg: 'rgba(0, 122, 255, 0.12)', color: 'var(--color-blue)', label: 'ЛЕК' };
+  if (t.startsWith('практ') || t.startsWith('сем')) return { bg: 'rgba(52, 199, 89, 0.12)', color: 'var(--color-green)', label: 'ПРАКТ' };
+  if (t.startsWith('лаб')) return { bg: 'rgba(255, 149, 0, 0.12)', color: 'var(--color-warning)', label: 'ЛАБ' };
+  if (t.startsWith('сам')) return { bg: 'rgba(175, 82, 222, 0.16)', color: '#AF52DE', label: 'САМ' };
+  return { bg: 'var(--color-highlight)', color: 'var(--color-text-secondary)', label: (raw || 'КТ').toUpperCase() };
+}
+
+function formatControlType(raw?: string): string {
+  if (!raw) return '—';
+  const shortened = raw.trim().replace(/контрольное мероприятие/gi, 'КМ');
+  return shortened.charAt(0).toUpperCase() + shortened.slice(1);
+}
+
+function getSubjectTooltip(subject: ISubjectMarks, currentPoints: number): {
+  mark: string;
+  markColor: string;
+  text: string;
+} {
+  const pts = Math.round(currentPoints * 10) / 10;
+  if (subject.isCredit) {
+    if (pts < 41) {
+      return { mark: 'НЕЗАЧЕТ', markColor: 'var(--color-red)', text: `До зачёта: ${Math.round((41 - pts) * 10) / 10} б.` };
+    }
+    return { mark: 'ЗАЧЕТ', markColor: 'var(--color-green)', text: 'Зачёт получен!' };
+  }
+  if (pts < 41) {
+    return { mark: '2', markColor: 'var(--color-red)', text: `До тройки: ${Math.round((41 - pts) * 10) / 10} б.` };
+  }
+  if (pts < 61) {
+    return { mark: '3', markColor: 'var(--color-warning)', text: `До четвёрки: ${Math.round((61 - pts) * 10) / 10} б.` };
+  }
+  if (pts < 81) {
+    return { mark: '4', markColor: '#8BC34A', text: `До пятёрки: ${Math.round((81 - pts) * 10) / 10} б.` };
+  }
+  return { mark: '5', markColor: 'var(--color-green)', text: 'Отлично!' };
 }
 
 function computeDiplomaStats(blocks: GenericPageBlock[]) {
@@ -223,14 +265,22 @@ export function MarksView({
     [history, q],
   );
 
+  // Очищаем возможные строки "Всего:" / "Итого:" из старого оффлайн-кэша и фильтруем по поиску
   const filteredCurrent = useMemo(
     () =>
-      marks.subjects.filter(
-        (s) =>
-          !q ||
-          s.name.toLowerCase().includes(q) ||
-          s.checkpoints.some((cp) => cp.theme.toLowerCase().includes(q)),
-      ),
+      marks.subjects
+        .map((s) => ({
+          ...s,
+          checkpoints: s.checkpoints.filter(
+            (cp) => !/^(всего|итого)(?:[\s:–—-]|$)/i.test(cp.theme.trim()),
+          ),
+        }))
+        .filter(
+          (s) =>
+            !q ||
+            s.name.toLowerCase().includes(q) ||
+            s.checkpoints.some((cp) => cp.theme.toLowerCase().includes(q)),
+        ),
     [marks.subjects, q],
   );
 
@@ -273,7 +323,6 @@ export function MarksView({
     [diplomaQuery.data],
   );
 
-  // Какие дополнительные колонки КТ показывать (учитывает compactMarks и marksColumns!)
   const extraCols = useMemo(() => {
     if (!settings.compactMarks) {
       return {
@@ -456,39 +505,50 @@ export function MarksView({
         </>
       )}
 
-      {/* Вкладка 2: Оценки в семестре (учитывает absoluteScores, compactMarks, marksColumns + прогноз + история КТ!) */}
+      {/* Вкладка 2: Оценки в семестре (1-в-1 как в ЕТИС REBORN!) */}
       {subTab === 'semester' && (
         <>
           {filteredCurrent.length === 0 && (
             <div className="reborn-card muted">Нет контрольных точек за выбранный семестр.</div>
           )}
           {filteredCurrent.map((subject) => {
-            const displayMax = settings.absoluteScores ? 100 : subject.maxPoints;
-            const pillColor = getScorePillColor(subject.totalPoints, displayMax);
-            const targets = getPointsToNextGrades(subject);
-            const nextTarget = targets.find((t) => !t.achieved);
-            const forecastLabel = nextTarget
-              ? `До «${nextTarget.label}»: +${nextTarget.pointsNeeded} б.`
-              : subject.isCredit
-                ? 'Зачёт получен'
-                : 'Отлично достигнуто';
+            // Динамический подсчёт текущего и максимального балла ТОЛЬКО по выставленным КТ (как в Reborn!)
+            const gradedCheckpoints = subject.checkpoints.filter((cp) => !cp.isUnknown);
+            const hasAnyGrades = gradedCheckpoints.length > 0;
+            const calculatedCurrent = Math.round(
+              gradedCheckpoints.reduce((acc, cp) => acc + (cp.isAbsent ? 0 : cp.points), 0) * 10,
+            ) / 10;
+            const calculatedMax = Math.round(
+              gradedCheckpoints.reduce((acc, cp) => acc + (cp.maxScore > 0 ? cp.maxScore : 0), 0) * 10,
+            ) / 10;
+
+            const finalPoints = hasAnyGrades ? calculatedCurrent : subject.totalPoints;
+            const finalMax = settings.absoluteScores ? 100 : calculatedMax;
+            const showEmptyPill = !hasAnyGrades || finalMax <= 0;
+            const pillStyle = showEmptyPill
+              ? { bg: 'var(--color-highlight)', color: 'var(--color-text-secondary)' }
+              : getScoreCapsuleStyle(finalPoints, finalMax);
+            const tooltipMeta = !showEmptyPill ? getSubjectTooltip(subject, finalPoints) : null;
 
             return (
               <section key={subject.id} className="subject-block">
                 <div className="subject-outer-header">
-                  <div style={{ minWidth: 0 }}>
-                    <div className="subject-outer-title">{subject.name}</div>
-                    <div className="subject-forecast-sub">
-                      {subject.currentGrade} · {forecastLabel}
-                    </div>
-                  </div>
-                  <span
-                    className="score-total-pill"
-                    style={{ background: pillColor }}
-                    title={forecastLabel}
+                  <span className="subject-outer-title">{subject.name}</span>
+
+                  <div
+                    className="score-total-pill reborn-tooltip-host"
+                    style={{ background: pillStyle.bg, color: pillStyle.color }}
+                    tabIndex={0}
                   >
-                    {subject.totalPoints} / {displayMax}
-                  </span>
+                    <span>{showEmptyPill ? 'Нет оценок' : `${finalPoints} / ${finalMax}`}</span>
+                    {tooltipMeta && (
+                      <div className="reborn-score-tooltip" role="tooltip">
+                        <strong style={{ color: tooltipMeta.markColor }}>{tooltipMeta.mark}</strong>
+                        <span className="reborn-tooltip-dot">•</span>
+                        <span>{tooltipMeta.text}</span>
+                      </div>
+                    )}
+                  </div>
                 </div>
 
                 {!hasExtraColumns ? (
@@ -498,75 +558,155 @@ export function MarksView({
                       <span>ОЦЕНКА</span>
                     </div>
                     {subject.checkpoints.map((cp, idx) => {
-                      const badgeStyle = getCheckpointBadgeStyle(cp);
+                      const badge = getCheckpointBadgeMeta(cp);
                       const clickable = Boolean(cp.updatesUrl && !demoMode);
+                      const hasScoreTooltip = !cp.isUnknown && !cp.isAbsent && cp.maxScore > 0;
                       return (
                         <div key={idx} className="grades-row">
                           <span className="topic-link">{cp.theme}</span>
-                          <button
-                            type="button"
-                            className={`cp-score-pill ${cp.isUnknown ? 'unknown' : ''} ${clickable ? 'clickable' : ''}`}
-                            style={{ background: badgeStyle.bg, color: badgeStyle.color, border: 'none' }}
-                            disabled={!clickable}
-                            onClick={() => openPointUpdates(subject.name, cp)}
-                            title={
-                              clickable
-                                ? `${cp.points} из ${cp.maxScore} · Нажмите, чтобы посмотреть историю изменений`
-                                : `${cp.isAbsent ? 'Неявка' : cp.isUnknown ? 'Нет оценки' : `${cp.points} из ${cp.maxScore}`} (проходной: ${cp.passScore})`
-                            }
-                          >
-                            {cp.isAbsent ? 'Н' : cp.isUnknown ? 'Неизвестно' : cp.points}
-                            {clickable && <ClockCounterClockwise size={12} style={{ marginLeft: 4 }} />}
-                          </button>
+                          <div className="reborn-tooltip-host">
+                            <button
+                              type="button"
+                              className={`cp-score-pill ${cp.isUnknown ? 'unknown' : ''} ${clickable ? 'clickable' : ''}`}
+                              style={{ background: badge.bg, color: badge.color, border: 'none' }}
+                              disabled={!clickable}
+                              onClick={() => openPointUpdates(subject.name, cp)}
+                            >
+                              {cp.isAbsent ? 'н' : cp.isUnknown ? 'Неизвестно' : cp.points}
+                              {clickable && <ClockCounterClockwise size={12} style={{ marginLeft: 4 }} />}
+                            </button>
+                            {hasScoreTooltip && (
+                              <div className="reborn-score-tooltip" role="tooltip">
+                                {badge.mark && <strong style={{ color: badge.color }}>{badge.mark}</strong>}
+                                {badge.mark && <span className="reborn-tooltip-dot">•</span>}
+                                <span>{cp.points} из {cp.maxScore}</span>
+                              </div>
+                            )}
+                          </div>
                         </div>
                       );
                     })}
                   </div>
                 ) : (
-                  <div className="reborn-card grades-table-card" style={{ overflowX: 'auto' }}>
-                    <table className="evolved-table">
+                  <div className="reborn-card grades-table-card marks-wide-wrap">
+                    <table className="evolved-table reborn-marks-table">
                       <thead>
                         <tr>
-                          <th>ТЕМА</th>
-                          {extraCols.workType && <th className="col-center">ВИД РАБОТЫ</th>}
-                          {extraCols.controlType && <th className="col-center">КОНТРОЛЬ</th>}
-                          {extraCols.passScore && <th className="col-center">ПРОХОДНОЙ</th>}
-                          {extraCols.ratingScore && <th className="col-center">БАЛЛ / МАКС</th>}
-                          {extraCols.date && <th className="col-center">ДАТА</th>}
-                          {extraCols.teacher && <th>ПРЕПОДАВАТЕЛЬ</th>}
-                          <th className="col-right">ОЦЕНКА</th>
+                          <th rowSpan={extraCols.ratingScore ? 2 : 1}>ТЕМА</th>
+                          {extraCols.workType && (
+                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
+                              ВИД<br />РАБОТЫ
+                            </th>
+                          )}
+                          {extraCols.controlType && (
+                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
+                              ВИД КОНТРОЛЯ
+                            </th>
+                          )}
+                          <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
+                            ОЦЕНКА
+                          </th>
+                          {extraCols.passScore && (
+                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
+                              ПРОХОДНОЙ<br />БАЛЛ
+                            </th>
+                          )}
+                          {extraCols.ratingScore && (
+                            <th colSpan={2} className="col-center marks-group-th">
+                              БАЛЛ В РЕЙТИНГ
+                            </th>
+                          )}
+                          {extraCols.date && (
+                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-center">
+                              ДАТА
+                            </th>
+                          )}
+                          {extraCols.teacher && (
+                            <th rowSpan={extraCols.ratingScore ? 2 : 1} className="col-right">
+                              ПРЕПОДАВАТЕЛЬ
+                            </th>
+                          )}
                         </tr>
+                        {extraCols.ratingScore && (
+                          <tr className="marks-subhead-row">
+                            <th className="col-center">ТЕКУЩИЙ</th>
+                            <th className="col-center">МАКСИМАЛЬНЫЙ</th>
+                          </tr>
+                        )}
                       </thead>
                       <tbody>
                         {subject.checkpoints.map((cp, idx) => {
-                          const badgeStyle = getCheckpointBadgeStyle(cp);
+                          const badge = getCheckpointBadgeMeta(cp);
+                          const workBadge = getWorkTypeBadgeStyle(cp.type);
                           const clickable = Boolean(cp.updatesUrl && !demoMode);
+                          const hasScoreTooltip = !cp.isUnknown && !cp.isAbsent && cp.maxScore > 0;
+
                           return (
                             <tr key={idx}>
-                              <td className="col-primary">
+                              <td className="col-primary marks-theme-td">
                                 <span className="topic-link">{cp.theme}</span>
                               </td>
-                              {extraCols.workType && <td className="col-center">{cp.type || '—'}</td>}
-                              {extraCols.controlType && <td className="col-center">{cp.controlType || '—'}</td>}
-                              {extraCols.passScore && <td className="col-center">{cp.passScore || '—'}</td>}
-                              {extraCols.ratingScore && (
+                              {extraCols.workType && (
                                 <td className="col-center">
-                                  {cp.currentScore ?? cp.points} / {cp.maxScore}
+                                  <span
+                                    className="marks-work-pill"
+                                    style={{ background: workBadge.bg, color: workBadge.color }}
+                                  >
+                                    {workBadge.label}
+                                  </span>
                                 </td>
                               )}
-                              {extraCols.date && <td className="col-center">{cp.date || '—'}</td>}
-                              {extraCols.teacher && <td>{cp.teacher || '—'}</td>}
-                              <td className="col-right">
-                                <button
-                                  type="button"
-                                  className={`cp-score-pill ${cp.isUnknown ? 'unknown' : ''} ${clickable ? 'clickable' : ''}`}
-                                  style={{ background: badgeStyle.bg, color: badgeStyle.color, border: 'none' }}
-                                  disabled={!clickable}
-                                  onClick={() => openPointUpdates(subject.name, cp)}
-                                >
-                                  {cp.isAbsent ? 'Н' : cp.isUnknown ? 'Неизвестно' : cp.points}
-                                </button>
+                              {extraCols.controlType && (
+                                <td className="col-center marks-nowrap muted">
+                                  {formatControlType(cp.controlType)}
+                                </td>
+                              )}
+                              <td className="col-center">
+                                <div className="reborn-tooltip-host" style={{ display: 'inline-flex' }}>
+                                  <button
+                                    type="button"
+                                    className={`cp-score-pill ${cp.isUnknown ? 'unknown' : ''} ${clickable ? 'clickable' : ''}`}
+                                    style={{ background: badge.bg, color: badge.color, border: 'none' }}
+                                    disabled={!clickable}
+                                    onClick={() => openPointUpdates(subject.name, cp)}
+                                  >
+                                    {cp.isAbsent ? 'н' : cp.isUnknown ? 'Неизвестно' : cp.points}
+                                    {clickable && <ClockCounterClockwise size={12} style={{ marginLeft: 4 }} />}
+                                  </button>
+                                  {hasScoreTooltip && (
+                                    <div className="reborn-score-tooltip" role="tooltip">
+                                      {badge.mark && <strong style={{ color: badge.color }}>{badge.mark}</strong>}
+                                      {badge.mark && <span className="reborn-tooltip-dot">•</span>}
+                                      <span>{cp.points} из {cp.maxScore}</span>
+                                    </div>
+                                  )}
+                                </div>
                               </td>
+                              {extraCols.passScore && (
+                                <td className="col-center marks-num-cell">
+                                  {cp.passScore > 0 ? cp.passScore : ''}
+                                </td>
+                              )}
+                              {extraCols.ratingScore && (
+                                <>
+                                  <td className="col-center marks-num-cell">
+                                    {!cp.isUnknown && !cp.isAbsent ? (cp.currentScore ?? cp.points) : ''}
+                                  </td>
+                                  <td className="col-center marks-num-cell">
+                                    {cp.maxScore > 0 ? cp.maxScore : ''}
+                                  </td>
+                                </>
+                              )}
+                              {extraCols.date && (
+                                <td className="col-center marks-nowrap marks-num-cell">
+                                  {cp.date && cp.date !== '—' ? cp.date : ''}
+                                </td>
+                              )}
+                              {extraCols.teacher && (
+                                <td className="col-right marks-nowrap">
+                                  {cp.teacher && cp.teacher !== '—' ? cp.teacher : ''}
+                                </td>
+                              )}
                             </tr>
                           );
                         })}
@@ -603,7 +743,7 @@ export function MarksView({
         </>
       )}
 
-      {/* Вкладка 4: Оценки в диплом (с расчётом среднего балла и красного диплома как в Reborn!) */}
+      {/* Вкладка 4: Оценки в диплом */}
       {subTab === 'diploma' && (
         <>
           {demoMode ? (
@@ -644,7 +784,7 @@ export function MarksView({
         </>
       )}
 
-      {/* Модалка истории изменений балла КТ (из ETIS-mobile pointUpdates) */}
+      {/* Модалка истории изменений балла КТ */}
       {updatesModal && (
         <div className="modal-backdrop" onClick={() => setUpdatesModal(null)}>
           <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

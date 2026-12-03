@@ -2988,3 +2988,399 @@ textarea {
     max-width: none;
   }
 }
+
+/* ==================== REBORN SCORE TOOLTIPS & MARKS TABLE ==================== */
+.reborn-tooltip-host {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.score-total-pill.reborn-tooltip-host {
+  cursor: default;
+  outline: none;
+}
+
+.reborn-score-tooltip {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  right: 0;
+  z-index: 60;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  border: 1px solid var(--color-divider);
+  box-shadow: var(--shadow-dialog);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(4px) scale(0.96);
+  transition: opacity 0.16s ease, transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1), visibility 0.16s ease;
+}
+
+.reborn-tooltip-host:hover > .reborn-score-tooltip,
+.reborn-tooltip-host:focus-within > .reborn-score-tooltip {
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0) scale(1);
+}
+
+.reborn-tooltip-dot {
+  color: var(--color-text-muted);
+  font-weight: 700;
+}
+
+/* Внутри широкой таблицы с overflow-x: auto размещаем тултип оценки сбоку от капсулы, чтобы он не обрезался */
+.reborn-marks-table .reborn-score-tooltip {
+  bottom: auto;
+  right: auto;
+  top: 50%;
+  left: calc(100% + 8px);
+  transform: translate(-4px, -50%) scale(0.96);
+}
+
+.reborn-marks-table .reborn-tooltip-host:hover > .reborn-score-tooltip,
+.reborn-marks-table .reborn-tooltip-host:focus-within > .reborn-score-tooltip {
+  transform: translate(0, -50%) scale(1);
+}
+
+/* В компактном 2-колоночном режиме размещаем тултип слева от капсулы */
+.grades-row .reborn-score-tooltip {
+  bottom: auto;
+  right: calc(100% + 8px);
+  top: 50%;
+  transform: translate(4px, -50%) scale(0.96);
+}
+
+.grades-row .reborn-tooltip-host:hover > .reborn-score-tooltip,
+.grades-row .reborn-tooltip-host:focus-within > .reborn-score-tooltip {
+  transform: translate(0, -50%) scale(1);
+}
+
+.marks-wide-wrap {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.reborn-marks-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+}
+
+.reborn-marks-table thead th {
+  padding: 11px 14px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+  line-height: 1.3;
+  color: var(--color-text-secondary);
+  background: var(--color-card-header);
+  vertical-align: middle;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.reborn-marks-table thead th.marks-group-th {
+  padding-top: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.reborn-marks-table thead tr.marks-subhead-row th {
+  padding-top: 7px;
+  padding-bottom: 9px;
+  font-size: 0.66rem;
+}
+
+.reborn-marks-table tbody td {
+  padding: 14px 14px;
+  font-size: 0.86rem;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.reborn-marks-table tbody tr:last-child td {
+  border-bottom: none;
+}
+
+.reborn-marks-table td.marks-theme-td {
+  min-width: 210px;
+  max-width: 280px;
+  padding-left: 18px;
+}
+
+.reborn-marks-table thead th:first-child {
+  padding-left: 18px;
+}
+
+.reborn-marks-table thead th:last-child,
+.reborn-marks-table tbody td:last-child {
+  padding-right: 18px;
+}
+
+.marks-work-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.marks-nowrap {
+  white-space: nowrap;
+}
+
+.marks-num-cell {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-primary);
+}
+
+/* ==================== 2-TAB GLOBAL SEARCH MODAL (REBORN STYLE) ==================== */
+.gsearch-modal-shell {
+  width: min(690px, 94vw);
+  max-height: 86vh;
+  background: var(--color-body);
+  border-radius: 28px;
+  border: 1px solid var(--color-divider);
+  box-shadow: var(--shadow-dialog);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: modalScaleIn 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+[theme='dark'] .gsearch-modal-shell,
+[theme='night'] .gsearch-modal-shell {
+  background: #0d0e11;
+}
+
+.gsearch-top-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 0;
+  flex-shrink: 0;
+}
+
+.gsearch-main-tabs {
+  flex: 1;
+  padding: 4px;
+  background: var(--color-card);
+  border: 1px solid var(--color-divider);
+  box-shadow: none;
+}
+
+.gsearch-main-tabs .segment-btn {
+  padding: 8px 12px;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.gsearch-content {
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gsearch-input-pill {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  height: 48px;
+  padding: 0 16px;
+  border-radius: 999px;
+  background: var(--color-card);
+  border: 1px solid var(--color-divider);
+  transition: border-color var(--transition), box-shadow var(--transition);
+}
+
+.gsearch-input-pill:focus-within {
+  border-color: var(--color-accent-primary);
+}
+
+.gsearch-input-pill input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.96rem;
+  outline: none;
+}
+
+.gsearch-input-pill input::placeholder {
+  color: var(--color-text-secondary);
+}
+
+.gsearch-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 6px 0;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.055em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.gsearch-clear-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  color: var(--color-accent-primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.gsearch-clear-link:hover {
+  text-decoration: underline;
+}
+
+.gsearch-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.gsearch-card-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 12px 15px;
+  border-radius: 18px;
+  border: 1.5px solid transparent;
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.gsearch-card-item:hover {
+  background: var(--color-highlight);
+}
+
+.gsearch-card-item.active {
+  border-color: var(--color-accent-primary);
+  background: var(--color-highlight);
+}
+
+.gsearch-card-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: var(--color-highlight);
+  color: var(--color-accent-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.gsearch-card-item.active .gsearch-card-icon {
+  background: var(--color-accent-active);
+}
+
+.gsearch-card-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.gsearch-card-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.28;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gsearch-card-sub {
+  font-size: 0.79rem;
+  color: var(--color-text-secondary);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gsearch-card-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.gsearch-open-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-accent-primary);
+  white-space: nowrap;
+}
+
+.gsearch-kind-pill {
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.gsearch-card-item.active .gsearch-kind-pill {
+  background: rgba(142, 142, 147, 0.16);
+}
+
+.gsearch-empty {
+  padding: 26px 14px;
+  text-align: center;
+  font-size: 0.88rem;
+  color: var(--color-text-secondary);
+}
+
+@media (max-width: 640px) {
+  .gsearch-open-hint {
+    display: none;
+  }
+
+  .gsearch-top-bar {
+    padding: 14px 14px 0;
+  }
+
+  .gsearch-content {
+    padding: 14px 14px 18px;
+  }
+}

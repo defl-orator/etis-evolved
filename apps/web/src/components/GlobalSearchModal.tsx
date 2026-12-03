@@ -1,0 +1,791 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  ArrowElbowDownLeft,
+  ArrowLeft,
+  Book,
+  BookOpenText,
+  Buildings,
+  CalendarBlank,
+  CalendarDots,
+  CaretRight,
+  ChalkboardTeacher,
+  ChartBar,
+  ChatsCircle,
+  Clock,
+  ClockCounterClockwise,
+  FileText,
+  FolderSimple,
+  Gear,
+  GraduationCap,
+  Headset,
+  IdentificationCard,
+  ListChecks,
+  MagnifyingGlass,
+  MapPin,
+  Megaphone,
+  Notebook,
+  UsersThree,
+  X,
+} from '@phosphor-icons/react';
+import type {
+  IGuestAudience,
+  IGuestFaculty,
+  IGuestGroup,
+  IGuestTeacher,
+  ITimeTable,
+} from '@etis-pwa/core';
+import {
+  fetchGuestAudienceTimetable,
+  fetchGuestFaculties,
+  fetchGuestGroupTimetable,
+  fetchGuestTeacherTimetable,
+  searchGuestAudiences,
+  searchGuestGroups,
+  searchGuestTeachers,
+} from '../api/client';
+
+export interface GlobalSearchItem {
+  id: string;
+  kind: string;
+  title: string;
+  subtitle: string;
+  iconKey?: string;
+  onSelect: () => void;
+}
+
+type ModalMainTab = 'etis' | 'schedule';
+type GuestTab = 'group' | 'teacher' | 'audience';
+
+interface SavedGuestTarget {
+  kind: GuestTab;
+  id: string;
+  title: string;
+  subtitle?: string;
+  facultyId?: string;
+  course?: number;
+  period?: number;
+  year?: number;
+  cathedraId?: string;
+}
+
+const RECENT_ETIS_KEY = 'etis_evolved_recent_search_ids_v1';
+const RECENT_GUEST_KEY = 'etis_evolved_recent_guest_v1';
+
+function readRecentIds(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_ETIS_KEY);
+    return raw ? (JSON.parse(raw) as string[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentId(id: string): string[] {
+  const next = [id, ...readRecentIds().filter((x) => x !== id)].slice(0, 6);
+  try {
+    localStorage.setItem(RECENT_ETIS_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+function readRecentGuest(): SavedGuestTarget[] {
+  try {
+    const raw = localStorage.getItem(RECENT_GUEST_KEY);
+    return raw ? (JSON.parse(raw) as SavedGuestTarget[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentGuest(target: SavedGuestTarget): SavedGuestTarget[] {
+  const prev = readRecentGuest().filter((t) => !(t.kind === target.kind && t.id === target.id));
+  const next = [target, ...prev].slice(0, 6);
+  try {
+    localStorage.setItem(RECENT_GUEST_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+function renderItemIcon(iconKey?: string, kind?: string) {
+  const size = 19;
+  switch (iconKey) {
+    case 'timetable':
+      return <CalendarDots size={size} />;
+    case 'marks':
+      return <ChartBar size={size} />;
+    case 'teach-plan':
+      return <GraduationCap size={size} />;
+    case 'announces':
+      return <Megaphone size={size} />;
+    case 'messages':
+      return <ChatsCircle size={size} />;
+    case 'library':
+      return <Book size={size} />;
+    case 'attendance':
+    case 'visits-journal':
+    case 'pe-slots':
+      return <ListChecks size={size} />;
+    case 'certificates':
+    case 'orders':
+    case 'contracts':
+      return <FileText size={size} />;
+    case 'portfolio':
+      return <FolderSimple size={size} />;
+    case 'personal-records':
+    case 'change-password':
+    case 'change-email':
+      return <IdentificationCard size={size} />;
+    case 'settings':
+      return <Gear size={size} />;
+    case 'bells':
+      return <Clock size={size} />;
+    case 'consultations':
+      return <Headset size={size} />;
+    case 'diary':
+      return <BookOpenText size={size} />;
+    default:
+      if (kind === 'Пара') return <CalendarBlank size={size} />;
+      if (kind === 'Оценка') return <ChartBar size={size} />;
+      if (kind === 'Дневник') return <Notebook size={size} />;
+      return <MagnifyingGlass size={size} />;
+  }
+}
+
+interface GlobalSearchModalProps {
+  items: GlobalSearchItem[];
+  initialTab?: ModalMainTab;
+  guestOnly?: boolean;
+  onClose: () => void;
+}
+
+export function GlobalSearchModal({
+  items,
+  initialTab = 'etis',
+  guestOnly = false,
+  onClose,
+}: GlobalSearchModalProps) {
+  const [mainTab, setMainTab] = useState<ModalMainTab>(guestOnly ? 'schedule' : initialTab);
+
+  // --- Вкладка 1: Поиск по ЕТИС ---
+  const [q, setQ] = useState('');
+  const [recentIds, setRecentIds] = useState<string[]>(readRecentIds);
+  const [activeIdx, setActiveIdx] = useState(0);
+
+  const norm = q.trim().toLowerCase();
+
+  const displayedEtisItems = useMemo(() => {
+    if (norm) {
+      return items
+        .filter(
+          (i) =>
+            i.title.toLowerCase().includes(norm) ||
+            i.subtitle.toLowerCase().includes(norm) ||
+            i.kind.toLowerCase().includes(norm),
+        )
+        .slice(0, 12);
+    }
+    const byId = new Map(items.map((i) => [i.id, i]));
+    const recents = recentIds.map((id) => byId.get(id)).filter((x): x is GlobalSearchItem => Boolean(x));
+    if (recents.length > 0) return recents;
+    return items.slice(0, 6);
+  }, [items, norm, recentIds]);
+
+  useEffect(() => {
+    setActiveIdx(0);
+  }, [norm, mainTab]);
+
+  const selectEtisItem = (item: GlobalSearchItem) => {
+    setRecentIds(saveRecentId(item.id));
+    item.onSelect();
+    onClose();
+  };
+
+  const handleEtisKeyDown = (e: React.KeyboardEvent) => {
+    if (mainTab !== 'etis' || displayedEtisItems.length === 0) return;
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      setActiveIdx((i) => (i + 1) % displayedEtisItems.length);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      setActiveIdx((i) => (i - 1 + displayedEtisItems.length) % displayedEtisItems.length);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const target = displayedEtisItems[activeIdx];
+      if (target) selectEtisItem(target);
+    }
+  };
+
+  // --- Вкладка 2: Расписание ПГНИУ (Группы / Преподаватели / Аудитории) ---
+  const [guestTab, setGuestTab] = useState<GuestTab>('group');
+  const [faculties, setFaculties] = useState<IGuestFaculty[]>([]);
+  const [facultyId, setFacultyId] = useState('');
+  const [building, setBuilding] = useState('');
+  const [guestQuery, setGuestQuery] = useState('');
+  const [searchingGuest, setSearchingGuest] = useState(false);
+
+  const [groups, setGroups] = useState<IGuestGroup[]>([]);
+  const [teachers, setTeachers] = useState<IGuestTeacher[]>([]);
+  const [audiences, setAudiences] = useState<IGuestAudience[]>([]);
+  const [recentGuest, setRecentGuest] = useState<SavedGuestTarget[]>(readRecentGuest);
+
+  const [activeTarget, setActiveTarget] = useState<SavedGuestTarget | null>(null);
+  const [week, setWeek] = useState(1);
+  const [timetable, setTimetable] = useState<ITimeTable | null>(null);
+  const [loadingTt, setLoadingTt] = useState(false);
+  const [ttError, setTtError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (mainTab !== 'schedule') return;
+    fetchGuestFaculties()
+      .then((list) => setFaculties(list))
+      .catch(() => {});
+  }, [mainTab]);
+
+  useEffect(() => {
+    if (mainTab !== 'schedule') return;
+    const gq = guestQuery.trim();
+    if (guestTab === 'group' && !gq && !facultyId) {
+      setGroups([]);
+      return;
+    }
+    if (guestTab === 'teacher' && gq.length < 2) {
+      setTeachers([]);
+      return;
+    }
+    if (guestTab === 'audience' && !gq && !building) {
+      setAudiences([]);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = window.setTimeout(async () => {
+      setSearchingGuest(true);
+      try {
+        if (guestTab === 'group') {
+          const res = await searchGuestGroups(gq, facultyId || undefined);
+          if (!cancelled) setGroups(res);
+        } else if (guestTab === 'teacher') {
+          const res = await searchGuestTeachers(gq);
+          if (!cancelled) setTeachers(res);
+        } else {
+          const res = await searchGuestAudiences(gq, building || undefined);
+          if (!cancelled) setAudiences(res);
+        }
+      } catch {
+        // silent
+      } finally {
+        if (!cancelled) setSearchingGuest(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mainTab, guestTab, guestQuery, facultyId, building]);
+
+  const loadTargetTimetable = async (target: SavedGuestTarget, targetWeek: number) => {
+    setActiveTarget(target);
+    setWeek(targetWeek);
+    setRecentGuest(saveRecentGuest(target));
+    setLoadingTt(true);
+    setTtError(null);
+    try {
+      let data: ITimeTable;
+      if (target.kind === 'group') {
+        data = await fetchGuestGroupTimetable({
+          groupId: target.id,
+          facultyId: target.facultyId,
+          course: target.course,
+          period: target.period,
+          year: target.year,
+          week: targetWeek,
+        });
+      } else if (target.kind === 'teacher') {
+        data = await fetchGuestTeacherTimetable({
+          teacherId: target.id,
+          cathedraId: target.cathedraId,
+          week: targetWeek,
+        });
+      } else {
+        data = await fetchGuestAudienceTimetable(Number(target.id), targetWeek);
+      }
+      setTimetable(data);
+    } catch (err) {
+      setTtError(err instanceof Error ? err.message : 'Не удалось загрузить расписание');
+      setTimetable(null);
+    } finally {
+      setLoadingTt(false);
+    }
+  };
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className="gsearch-modal-shell"
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={handleEtisKeyDown}
+      >
+        {/* Верхняя панель: 2 вкладки (если не guestOnly) */}
+        {!guestOnly ? (
+          <div className="gsearch-top-bar">
+            <div className="segmented-capsule gsearch-main-tabs">
+              <button
+                type="button"
+                className={`segment-btn ${mainTab === 'etis' ? 'active' : ''}`}
+                onClick={() => setMainTab('etis')}
+              >
+                Поиск по ЕТИС
+              </button>
+              <button
+                type="button"
+                className={`segment-btn ${mainTab === 'schedule' ? 'active' : ''}`}
+                onClick={() => setMainTab('schedule')}
+              >
+                Расписание ПГНИУ
+              </button>
+            </div>
+            <button type="button" className="guest-icon-circle-btn" onClick={onClose} title="Закрыть (Esc)">
+              <X size={17} />
+            </button>
+          </div>
+        ) : (
+          <div className="gsearch-top-bar">
+            <div style={{ fontWeight: 800, fontSize: '1.04rem', paddingLeft: 4 }}>
+              Расписание ПГНИУ без входа
+            </div>
+            <button type="button" className="guest-icon-circle-btn" onClick={onClose} title="Закрыть (Esc)">
+              <X size={17} />
+            </button>
+          </div>
+        )}
+
+        {/* ==================== ВКЛАДКА 1: ГЛОБАЛЬНЫЙ ПОИСК (ТОЧНО КАК REBORN!) ==================== */}
+        {mainTab === 'etis' && (
+          <div className="gsearch-content">
+            <div className="gsearch-input-pill">
+              <MagnifyingGlass size={19} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
+              <input
+                autoFocus
+                placeholder="Предмет, оценка, раздел, задание..."
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+              />
+              {q && (
+                <button type="button" className="guest-clear-btn" onClick={() => setQ('')}>
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="gsearch-section-head">
+              <span>{norm ? 'РЕЗУЛЬТАТЫ' : recentIds.length > 0 ? 'НЕДАВНЕЕ' : 'БЫСТРЫЙ ПЕРЕХОД'}</span>
+              {!norm && recentIds.length > 0 && (
+                <button
+                  type="button"
+                  className="gsearch-clear-link"
+                  onClick={() => {
+                    localStorage.removeItem(RECENT_ETIS_KEY);
+                    setRecentIds([]);
+                  }}
+                >
+                  Очистить
+                </button>
+              )}
+            </div>
+
+            <div className="gsearch-cards-list">
+              {displayedEtisItems.length === 0 ? (
+                <div className="gsearch-empty">Ничего не найдено по запросу «{q}»</div>
+              ) : (
+                displayedEtisItems.map((item, idx) => {
+                  const isActive = idx === activeIdx;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`gsearch-card-item ${isActive ? 'active' : ''}`}
+                      onMouseEnter={() => setActiveIdx(idx)}
+                      onClick={() => selectEtisItem(item)}
+                    >
+                      <span className="gsearch-card-icon">
+                        {renderItemIcon(item.iconKey, item.kind)}
+                      </span>
+                      <div className="gsearch-card-text">
+                        <div className="gsearch-card-title">{item.title}</div>
+                        <div className="gsearch-card-sub">{item.subtitle}</div>
+                      </div>
+                      <div className="gsearch-card-right">
+                        {isActive && (
+                          <span className="gsearch-open-hint">
+                            Открыть <ArrowElbowDownLeft size={14} weight="bold" />
+                          </span>
+                        )}
+                        <span className="gsearch-kind-pill">{item.kind.toUpperCase()}</span>
+                      </div>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ==================== ВКЛАДКА 2: ПОИСК РАСПИСАНИЯ ПГНИУ ==================== */}
+        {mainTab === 'schedule' && (
+          <div className="gsearch-content">
+            {!activeTarget ? (
+              <>
+                <div className="segmented-capsule guest-tabs-capsule">
+                  <button
+                    type="button"
+                    className={`segment-btn ${guestTab === 'group' ? 'active' : ''}`}
+                    onClick={() => {
+                      setGuestTab('group');
+                      setGuestQuery('');
+                    }}
+                  >
+                    <UsersThree size={16} /> <span>Группы</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`segment-btn ${guestTab === 'teacher' ? 'active' : ''}`}
+                    onClick={() => {
+                      setGuestTab('teacher');
+                      setGuestQuery('');
+                    }}
+                  >
+                    <ChalkboardTeacher size={16} /> <span>Преподаватели</span>
+                  </button>
+                  <button
+                    type="button"
+                    className={`segment-btn ${guestTab === 'audience' ? 'active' : ''}`}
+                    onClick={() => {
+                      setGuestTab('audience');
+                      setGuestQuery('');
+                    }}
+                  >
+                    <Buildings size={16} /> <span>Аудитории</span>
+                  </button>
+                </div>
+
+                <div className="modal-group-card guest-filter-card">
+                  {guestTab === 'group' && faculties.length > 0 && (
+                    <div className="guest-field-row">
+                      <span className="guest-field-label">Факультет</span>
+                      <select
+                        className="guest-clean-select"
+                        value={facultyId}
+                        onChange={(e) => setFacultyId(e.target.value)}
+                      >
+                        <option value="">Все факультеты</option>
+                        {faculties.map((f) => (
+                          <option key={f.id} value={f.id}>
+                            {f.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {guestTab === 'audience' && (
+                    <div className="guest-field-row">
+                      <span className="guest-field-label">Корпус</span>
+                      <select
+                        className="guest-clean-select"
+                        value={building}
+                        onChange={(e) => setBuilding(e.target.value)}
+                      >
+                        <option value="">Все корпуса</option>
+                        {['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map((b) => (
+                          <option key={b} value={b}>
+                            Корпус {b}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <div className="guest-search-row">
+                    <MagnifyingGlass size={18} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
+                    <input
+                      autoFocus
+                      className="guest-search-input"
+                      placeholder={
+                        guestTab === 'group'
+                          ? 'Название группы, например ПМИ-2-2024…'
+                          : guestTab === 'teacher'
+                            ? 'Фамилия преподавателя…'
+                            : 'Номер аудитории, например 514…'
+                      }
+                      value={guestQuery}
+                      onChange={(e) => setGuestQuery(e.target.value)}
+                    />
+                    {guestQuery && (
+                      <button
+                        type="button"
+                        className="guest-clear-btn"
+                        onClick={() => setGuestQuery('')}
+                      >
+                        <X size={14} />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {searchingGuest && (
+                  <div className="muted" style={{ textAlign: 'center', padding: '6px 0', fontSize: '0.86rem' }}>
+                    Ищем в расписании ПГНИУ…
+                  </div>
+                )}
+
+                <div className="gsearch-cards-list">
+                  {guestTab === 'group' &&
+                    groups.slice(0, 20).map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        className="gsearch-card-item"
+                        onClick={() =>
+                          loadTargetTimetable(
+                            {
+                              kind: 'group',
+                              id: g.id,
+                              title: g.name,
+                              subtitle: g.facultyName,
+                              facultyId: g.facultyId,
+                              course: g.course,
+                              period: g.period,
+                              year: g.year,
+                            },
+                            1,
+                          )
+                        }
+                      >
+                        <span className="gsearch-card-icon"><UsersThree size={19} /></span>
+                        <div className="gsearch-card-text">
+                          <div className="gsearch-card-title">{g.name}</div>
+                          {g.facultyName && <div className="gsearch-card-sub">{g.facultyName}</div>}
+                        </div>
+                        <div className="gsearch-card-right">
+                          <span className="gsearch-kind-pill">{g.course ?? 1} КУРС</span>
+                          <CaretRight size={15} color="var(--color-text-secondary)" />
+                        </div>
+                      </button>
+                    ))}
+
+                  {guestTab === 'teacher' &&
+                    teachers.slice(0, 20).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className="gsearch-card-item"
+                        onClick={() =>
+                          loadTargetTimetable(
+                            {
+                              kind: 'teacher',
+                              id: t.id,
+                              title: t.name,
+                              subtitle: t.cathedraName,
+                              cathedraId: t.cathedraId,
+                            },
+                            1,
+                          )
+                        }
+                      >
+                        <span className="gsearch-card-icon"><ChalkboardTeacher size={19} /></span>
+                        <div className="gsearch-card-text">
+                          <div className="gsearch-card-title">{t.name}</div>
+                          {t.cathedraName && <div className="gsearch-card-sub">{t.cathedraName}</div>}
+                        </div>
+                        <CaretRight size={15} color="var(--color-text-secondary)" />
+                      </button>
+                    ))}
+
+                  {guestTab === 'audience' &&
+                    audiences.slice(0, 20).map((a) => (
+                      <button
+                        key={a.id}
+                        type="button"
+                        className="gsearch-card-item"
+                        onClick={() =>
+                          loadTargetTimetable(
+                            {
+                              kind: 'audience',
+                              id: String(a.id),
+                              title: `Аудитория ${a.name}`,
+                              subtitle: a.building ? `Корпус ${a.building}` : undefined,
+                            },
+                            1,
+                          )
+                        }
+                      >
+                        <span className="gsearch-card-icon"><MapPin size={19} /></span>
+                        <div className="gsearch-card-text">
+                          <div className="gsearch-card-title">{a.name}</div>
+                          {a.building && <div className="gsearch-card-sub">Корпус {a.building}</div>}
+                        </div>
+                        <CaretRight size={15} color="var(--color-text-secondary)" />
+                      </button>
+                    ))}
+                </div>
+
+                {!searchingGuest &&
+                  guestQuery.trim().length >= 2 &&
+                  ((guestTab === 'group' && groups.length === 0) ||
+                    (guestTab === 'teacher' && teachers.length === 0) ||
+                    (guestTab === 'audience' && audiences.length === 0)) && (
+                    <div className="gsearch-empty">
+                      Ничего не найдено — попробуйте изменить запрос или выбрать факультет/корпус
+                    </div>
+                  )}
+
+                {recentGuest.length > 0 && (
+                  <>
+                    <div className="gsearch-section-head">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <ClockCounterClockwise size={13} /> НЕДАВНИЕ РАСПИСАНИЯ
+                      </span>
+                      <button
+                        type="button"
+                        className="gsearch-clear-link"
+                        onClick={() => {
+                          localStorage.removeItem(RECENT_GUEST_KEY);
+                          setRecentGuest([]);
+                        }}
+                      >
+                        Очистить
+                      </button>
+                    </div>
+                    <div className="gsearch-cards-list">
+                      {recentGuest.map((item) => (
+                        <button
+                          key={`${item.kind}-${item.id}`}
+                          type="button"
+                          className="gsearch-card-item"
+                          onClick={() => loadTargetTimetable(item, 1)}
+                        >
+                          <span className="gsearch-card-icon">
+                            {item.kind === 'group' ? (
+                              <UsersThree size={19} />
+                            ) : item.kind === 'teacher' ? (
+                              <ChalkboardTeacher size={19} />
+                            ) : (
+                              <Buildings size={19} />
+                            )}
+                          </span>
+                          <div className="gsearch-card-text">
+                            <div className="gsearch-card-title">{item.title}</div>
+                            <div className="gsearch-card-sub">
+                              {item.subtitle ||
+                                (item.kind === 'group'
+                                  ? 'Группа'
+                                  : item.kind === 'teacher'
+                                    ? 'Преподаватель'
+                                    : 'Аудитория')}
+                            </div>
+                          </div>
+                          <CaretRight size={15} color="var(--color-text-secondary)" />
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <button
+                    type="button"
+                    className="guest-icon-circle-btn"
+                    onClick={() => {
+                      setActiveTarget(null);
+                      setTimetable(null);
+                      setTtError(null);
+                    }}
+                    title="Назад к поиску"
+                  >
+                    <ArrowLeft size={17} />
+                  </button>
+                  <div style={{ minWidth: 0 }}>
+                    <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{activeTarget.title}</div>
+                    {activeTarget.subtitle && (
+                      <div className="muted" style={{ fontSize: '0.8rem' }}>{activeTarget.subtitle}</div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="week-bar-unified">
+                  <div className="week-capsule-inner">
+                    {Array.from({ length: 18 }, (_, i) => i + 1).map((w) => (
+                      <button
+                        key={w}
+                        type="button"
+                        className={`week-btn ${w === week ? 'active' : ''}`}
+                        onClick={() => loadTargetTimetable(activeTarget, w)}
+                      >
+                        {w === week ? `${w} нед.` : w}
+                      </button>
+                    ))}
+                  </div>
+                  {timetable?.dateRange && <div className="week-date-chip">{timetable.dateRange}</div>}
+                </div>
+
+                {loadingTt && <div className="gsearch-empty">Загружаем расписание…</div>}
+                {ttError && <div className="gsearch-empty" style={{ color: 'var(--color-red)' }}>{ttError}</div>}
+
+                {timetable && (
+                  <div className="gsearch-cards-list">
+                    {timetable.days.map((day) => {
+                      let seq = 0;
+                      return (
+                        <article key={day.weekday} className="reborn-card day-card">
+                          <header className="day-header">
+                            <span className="day-title-group">{day.weekday}</span>
+                            {day.dateLabel && <span className="day-date">{day.dateLabel}</span>}
+                          </header>
+                          <div className="day-body">
+                            {day.pairs.length === 0 ? (
+                              <div className="muted" style={{ padding: '12px 18px' }}>Занятий нет</div>
+                            ) : (
+                              day.pairs.map((p, idx) => {
+                                const num = ++seq;
+                                return (
+                                  <div key={p.id} className="pair-block">
+                                    <div className="pair-row">
+                                      <div className="pair-left">
+                                        <div className={`pair-type-tag ${p.type}`}>{p.shortType}</div>
+                                        <div className="pair-pos">{num} пара</div>
+                                        <div className="pair-time">{p.timeStart}</div>
+                                      </div>
+                                      <div>
+                                        <div className="pair-subject">{p.subject}</div>
+                                        <div className="pair-meta-line">
+                                          {p.audience && <span className="pair-meta-item">{p.audience}</span>}
+                                          {p.teacher && <span className="pair-meta-item">{p.teacher}</span>}
+                                        </div>
+                                      </div>
+                                    </div>
+                                    {idx < day.pairs.length - 1 && <div className="pair-indented-divider" />}
+                                  </div>
+                                );
+                              })
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}

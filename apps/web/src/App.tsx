@@ -52,14 +52,13 @@ import {
 import { emitPush, subscribePush, type PushToast } from './features/push';
 import { getLastCloudSyncTs, pullCloudSync, pushCloudSync } from './features/cloudSync';
 import { LoginPage } from './components/LoginPage';
-import { GuestTimetableModal } from './components/GuestTimetableModal';
+import { GlobalSearchModal, type GlobalSearchItem } from './components/GlobalSearchModal';
 import { Sidebar, type PageId } from './components/Sidebar';
 import { TimetableView, type TimetableModalType } from './components/TimetableView';
 import { MarksView } from './components/MarksView';
 import { SectionsView } from './components/SectionsView';
 import {
   CustomPairModal,
-  GlobalSearchModal,
   NotificationsModal,
   PairModal,
   SettingsModal,
@@ -684,10 +683,12 @@ export function App() {
   }, [historyQuery.data]);
 
   const searchItems = useMemo(() => {
-    const list: { kind: string; title: string; subtitle: string; onSelect: () => void }[] = [];
+    const list: GlobalSearchItem[] = [];
 
     for (const sec of SEARCHABLE_SECTIONS) {
       list.push({
+        id: `sec:${sec.id}`,
+        iconKey: sec.id,
         kind: 'Раздел',
         title: sec.title,
         subtitle: sec.subtitle,
@@ -697,18 +698,32 @@ export function App() {
 
     list.push(
       {
+        id: 'tool:settings',
+        iconKey: 'settings',
         kind: 'Инструмент',
-        title: 'Гостевой поиск расписания (группы / преподаватели / аудитории)',
-        subtitle: 'Просмотр расписания любого потока без авторизации',
-        onSelect: () => setGuestSearchOpen(true),
+        title: 'Настройки ЕТИС EVOLVED',
+        subtitle: 'Тема, акцентные цвета, окна, скрытие дней, оценки',
+        onSelect: () => setSettingsOpen(true),
       },
       {
+        id: 'tool:diary',
+        iconKey: 'diary',
+        kind: 'Инструмент',
+        title: 'Дневник и дедлайны',
+        subtitle: 'Домашние задания, заметки и напоминания по парам',
+        onSelect: () => setDiaryOpen(true),
+      },
+      {
+        id: 'tool:bells',
+        iconKey: 'bells',
         kind: 'Инструмент',
         title: 'Расписание звонков ПГНИУ',
         subtitle: 'Университет, Лицей, Лыжная база',
         onSelect: () => setTimetableModal('bells'),
       },
       {
+        id: 'tool:consultations',
+        iconKey: 'consultations',
         kind: 'Инструмент',
         title: 'Консультации кафедр',
         subtitle: 'Импорт DOCX и личный список',
@@ -719,6 +734,7 @@ export function App() {
     for (const day of timetable?.days ?? []) {
       for (const pair of day.pairs) {
         list.push({
+          id: `pair:${day.weekday}:${pair.id}`,
           kind: 'Пара',
           title: pair.subject,
           subtitle: `${day.weekday}, ${pair.timeStart} · ${pair.teacher}`,
@@ -727,9 +743,21 @@ export function App() {
       }
     }
 
+    for (const subj of marksQuery.data?.subjects ?? []) {
+      list.push({
+        id: `subj:${subj.id}`,
+        iconKey: 'marks',
+        kind: 'Предмет',
+        title: subj.name,
+        subtitle: `Оценки в семестре · ${subj.totalPoints} / ${subj.maxPoints > 0 ? subj.maxPoints : 100}`,
+        onSelect: () => setActivePage('marks'),
+      });
+    }
+
     for (const sem of historyQuery.data ?? []) {
       for (const g of sem.grades) {
         list.push({
+          id: `grade:${sem.id}:${g.id}`,
           kind: 'Оценка',
           title: g.subject,
           subtitle: `${sem.title} · ${g.grade}`,
@@ -740,6 +768,7 @@ export function App() {
 
     for (const note of localData.notes) {
       list.push({
+        id: `note:${note.id}`,
         kind: 'Дневник',
         title: note.text,
         subtitle: `${note.subject} · ${note.dueDate}`,
@@ -748,7 +777,7 @@ export function App() {
     }
 
     return list;
-  }, [timetable, historyQuery.data, localData.notes]);
+  }, [timetable, marksQuery.data, historyQuery.data, localData.notes]);
 
   if (authStatus === 'checking') {
     return (
@@ -774,7 +803,11 @@ export function App() {
           sessionNotice={sessionNotice}
         />
         {guestSearchOpen && (
-          <GuestTimetableModal onClose={() => setGuestSearchOpen(false)} />
+          <GlobalSearchModal
+            items={[]}
+            guestOnly
+            onClose={() => setGuestSearchOpen(false)}
+          />
         )}
       </>
     );
@@ -804,7 +837,6 @@ export function App() {
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenProfile={() => setProfileOpen(true)}
         onOpenDiary={() => setDiaryOpen(true)}
-        onOpenGuestSearch={() => setGuestSearchOpen(true)}
         onOpenFeedback={() => setTimetableModal('feedback')}
         onOpenLogin={() => {
           setDemoMode(false);
@@ -1042,10 +1074,6 @@ export function App() {
 
       {timetableModal === 'feedback' && (
         <FeedbackModal onClose={() => setTimetableModal(null)} />
-      )}
-
-      {guestSearchOpen && (
-        <GuestTimetableModal onClose={() => setGuestSearchOpen(false)} />
       )}
 
       {activeSubjectPair && (

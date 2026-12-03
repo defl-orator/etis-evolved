@@ -66,26 +66,28 @@ export function parseSessionMarks(html: string): ISessionMarks {
       if (tds.length < 4) return;
 
       const theme = clean(tds.eq(0).text());
-      if (!theme || theme.toLowerCase().includes('итого')) return;
+      if (!theme || /^(всего|итого)(?:[\s:–—-]|$)/i.test(theme)) return;
 
       const typeWork = clean(tds.eq(1).text());
       const controlType = clean(tds.eq(2).text()) || undefined;
       const rawPoints = clean(tds.eq(3).text());
       const passScore = parseNumber(tds.eq(4).text());
-      const currentScore = parseNumber(tds.eq(5).text());
-      const maxScore = parseNumber(tds.eq(6).text()) || currentScore || 100;
+      const currentScoreRaw = clean(tds.eq(5).text());
+      const currentScore = currentScoreRaw ? parseNumber(currentScoreRaw) : 0;
+      const maxScore = parseNumber(tds.eq(6).text()) || currentScore || 0;
       const date = clean(tds.eq(7).text()) || undefined;
       const teacher = clean(tds.eq(8).text()) || undefined;
       const rawDataUrl = tds.eq(3).attr('data-url')?.trim();
       const updatesUrl = rawDataUrl ? rawDataUrl.replace(/^\/+/, '') : undefined;
 
       const isAbsent = rawPoints.toLowerCase() === 'н';
-      const isUnknown = rawPoints === '' || rawPoints === '-';
+      const isUnknown = rawPoints === '' || rawPoints === '-' || rawPoints === '—';
       const points = isUnknown || isAbsent ? 0 : parseNumber(rawPoints);
       const isFailed = Boolean(tr.attr('style'));
 
-      if (currentScore > 0) currentMaxSum += currentScore;
-      else if (!isUnknown && maxScore > 0) currentMaxSum += maxScore;
+      if (!isUnknown && maxScore > 0) {
+        currentMaxSum += maxScore;
+      }
 
       checkpoints.push({
         theme,
@@ -93,7 +95,7 @@ export function parseSessionMarks(html: string): ISessionMarks {
         controlType,
         points,
         passScore,
-        currentScore: currentScore > 0 ? currentScore : undefined,
+        currentScore: !isUnknown && currentScoreRaw ? currentScore : undefined,
         maxScore,
         date,
         teacher,
@@ -106,18 +108,14 @@ export function parseSessionMarks(html: string): ISessionMarks {
     });
 
     const lastRow = trs.last();
-    const totalFromLastRow = parseNumber(lastRow.find('td').eq(1).text());
+    const lastRowFirstText = clean(lastRow.find('td').eq(0).text());
+    const hasSummaryRow = /^(всего|итого)(?:[\s:–—-]|$)/i.test(lastRowFirstText);
+    const totalFromLastRow = hasSummaryRow ? parseNumber(lastRow.find('td').eq(1).text()) : 0;
     const sumPoints = checkpoints.reduce((acc, c) => acc + c.points, 0);
     const totalPoints = totalFromLastRow > 0 ? totalFromLastRow : Math.round(sumPoints * 10) / 10;
 
-    const totalMaxFromLast =
-      parseNumber(lastRow.find('td').eq(3).text()) || parseNumber(lastRow.find('td').eq(2).text());
-    const maxPoints =
-      totalMaxFromLast > 0
-        ? totalMaxFromLast
-        : currentMaxSum > 0
-          ? Math.round(currentMaxSum)
-          : 100;
+    // Динамический максимум — сумма maxScore только по выставленным КТ (как в ЕТИС REBORN!)
+    const maxPoints = Math.round(currentMaxSum * 10) / 10;
 
     const prevH3 = clean(table.prevAll('h3').first().text());
     const name = prevH3 || headings[tableIdx] || `Дисциплина ${tableIdx + 1}`;

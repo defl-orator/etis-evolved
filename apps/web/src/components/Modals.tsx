@@ -21,7 +21,6 @@ import {
   IdentificationCard,
   Info,
   Keyboard,
-  MagnifyingGlass,
   MoonStars,
   NotePencil,
   Palette,
@@ -1415,58 +1414,6 @@ export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
           <button type="submit" className="btn btn-gradient">Добавить</button>
         </div>
       </form>
-    </div>
-  );
-}
-
-/* ==================== GLOBAL SEARCH MODAL ==================== */
-interface GlobalSearchModalProps {
-  items: { kind: string; title: string; subtitle: string; onSelect: () => void }[];
-  onClose: () => void;
-}
-
-export function GlobalSearchModal({ items, onClose }: GlobalSearchModalProps) {
-  const [q, setQ] = useState('');
-  const norm = q.trim().toLowerCase();
-  const filtered = norm
-    ? items.filter((i) => i.title.toLowerCase().includes(norm) || i.subtitle.toLowerCase().includes(norm))
-    : items.slice(0, 6);
-
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        <div className="pill-search-box" style={{ height: 44 }}>
-          <MagnifyingGlass size={17} color="var(--color-text-secondary)" />
-          <input autoFocus placeholder="Поиск по парам, оценкам, заметкам, разделам…" value={q} onChange={(e) => setQ(e.target.value)} />
-          <button style={{ border: 'none', background: 'transparent', color: 'var(--color-text-secondary)', cursor: 'pointer' }} onClick={onClose}>
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="modal-group-card" style={{ padding: 6, maxHeight: 340, overflowY: 'auto' }}>
-          {filtered.length === 0 ? (
-            <div className="muted" style={{ padding: 14, textAlign: 'center' }}>Ничего не найдено</div>
-          ) : (
-            filtered.map((item, idx) => (
-              <button
-                key={idx}
-                className="popover-item"
-                style={{ justifyContent: 'space-between', padding: '10px 12px' }}
-                onClick={() => {
-                  item.onSelect();
-                  onClose();
-                }}
-              >
-                <div>
-                  <div style={{ fontWeight: 600 }}>{item.title}</div>
-                  <div className="muted">{item.subtitle}</div>
-                </div>
-                <span className="grade-badge g4" style={{ fontSize: '0.72rem', height: 24 }}>{item.kind}</span>
-              </button>
-            ))
-          )}
-        </div>
-      </div>
     </div>
   );
 }
