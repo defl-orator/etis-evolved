@@ -42,6 +42,7 @@ export interface ITimeTable {
 
 export interface ICheckpoint {
   theme: string;
+  themeLink?: string;
   type: string;
   controlType?: string;
   points: number;
@@ -336,4 +337,69 @@ export interface IGuestAudience {
   id: number;
   name: string;
   building?: string;
+}
+
+
+/* ==================== УМК И ТЕМА ДИСЦИПЛИНЫ (stu.tpr / stu.theme — Reborn 1-в-1) ==================== */
+export interface ISubjectThemeItem {
+  title: string;
+  href?: string;
+  hours?: string;
+  controlBadge?: string;
+  isModuleHeader?: boolean;
+}
+
+export interface ISubjectIndicatorItem {
+  score: string;
+  tone: 'red' | 'orange' | 'blue' | 'green' | 'gold' | 'neutral';
+  desc: string;
+}
+
+export interface ISubjectWorkloadItem {
+  type: string;
+  hours: string;
+  kind: 'lecture' | 'practice' | 'lab' | 'self' | 'control' | 'other';
+}
+
+export interface ISubjectControlBlock {
+  workType?: string;
+  eventTitle?: string;
+  hours?: string;
+  maxScore?: string;
+  ratingScore?: string;
+  passScore?: string;
+  controlledElements: string[];
+  criteria: ISubjectIndicatorItem[];
+  files: { name: string; href: string }[];
+  paragraphs: string[];
+}
+
+export interface ISubjectSection {
+  title: string;
+  icon:
+    | 'workload'
+    | 'annotation'
+    | 'control'
+    | 'questions'
+    | 'indicators'
+    | 'outcome'
+    | 'literature'
+    | 'other';
+  workload?: ISubjectWorkloadItem[];
+  control?: ISubjectControlBlock;
+  indicators?: ISubjectIndicatorItem[];
+  metaLines?: { label: string; value: string }[];
+  paragraphs: string[];
+  links: { text: string; href: string; isDownload?: boolean }[];
+  tables?: { headers: string[]; rows: { text: string; href?: string; isDownload?: boolean }[][] }[];
+}
+
+export interface ISubjectDetailPage {
+  kind: 'umk' | 'theme';
+  eyebrow: string;
+  title: string;
+  estimateHref?: string;
+  themesTitle?: string;
+  themes: ISubjectThemeItem[];
+  sections: ISubjectSection[];
 }

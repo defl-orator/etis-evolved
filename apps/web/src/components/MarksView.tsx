@@ -33,6 +33,7 @@ interface MarksViewProps {
   semesterLoading?: boolean;
   selectedTerm?: number;
   onSelectTerm?: (term: number) => void;
+  onOpenTheme?: (href: string, title: string) => void;
   settings: RebornSettings;
   demoMode?: boolean;
 }
@@ -215,6 +216,7 @@ export function MarksView({
   semesterLoading,
   selectedTerm,
   onSelectTerm,
+  onOpenTheme,
   settings,
   demoMode,
 }: MarksViewProps) {
@@ -608,7 +610,19 @@ export function MarksView({
                       const hasScoreTooltip = !cp.isUnknown && !cp.isAbsent && cp.maxScore > 0;
                       return (
                         <div key={idx} className="grades-row">
-                          <span className="topic-link">{cp.theme}</span>
+                          {cp.themeLink || demoMode ? (
+                            <button
+                              type="button"
+                              className="topic-link topic-link-btn"
+                              onClick={() =>
+                                onOpenTheme?.(cp.themeLink || `demo:theme:${idx}`, cp.theme)
+                              }
+                            >
+                              {cp.theme}
+                            </button>
+                          ) : (
+                            <span className="topic-link">{cp.theme}</span>
+                          )}
                           <div className="reborn-tooltip-host">
                             <button
                               type="button"
@@ -671,7 +685,19 @@ export function MarksView({
                           return (
                             <tr key={idx}>
                               <td className="col-primary marks-theme-td">
-                                <span className="topic-link">{cp.theme}</span>
+                                {cp.themeLink || demoMode ? (
+                                  <button
+                                    type="button"
+                                    className="topic-link topic-link-btn"
+                                    onClick={() =>
+                                      onOpenTheme?.(cp.themeLink || `demo:theme:${idx}`, cp.theme)
+                                    }
+                                  >
+                                    {cp.theme}
+                                  </button>
+                                ) : (
+                                  <span className="topic-link">{cp.theme}</span>
+                                )}
                               </td>
                               {extraCols.workType && (
                                 <td className="col-center">

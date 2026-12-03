@@ -9,6 +9,7 @@ import {
   parsePublicTimetableHtml,
   parseQuestionnaireForm,
   parseQuestionnaireList,
+  parseSubjectOrThemePage,
   type IGuestAudience,
   type IGuestFaculty,
   type IGuestGroup,
@@ -130,7 +131,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       }
       return c.json({
         ok: true,
-        data: parseGenericEtisPage(html, 'Описание дисциплины'),
+        data: parseSubjectOrThemePage(html, 'Описание дисциплины'),
       });
     } catch (err) {
       return c.json(

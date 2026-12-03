@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { WifiSlash } from '@phosphor-icons/react';
+import { CalendarCheck, WifiSlash } from '@phosphor-icons/react';
 import type {
   DiaryNote,
   IMessage,
@@ -148,6 +148,8 @@ export function App() {
   const [shareScope, setShareScope] = useState<string | undefined>(undefined);
   const [activePair, setActivePair] = useState<{ pair: IPair; dayIso?: string } | null>(null);
   const [activeSubjectPair, setActiveSubjectPair] = useState<IPair | null>(null);
+  const [activeThemeRef, setActiveThemeRef] = useState<{ href: string; title: string } | null>(null);
+  const [modalFromDrawer, setModalFromDrawer] = useState(false);
 
   const prevMarksSignatureRef = useRef<Map<number, string>>(new Map());
   const skipNextAutoPushRef = useRef(true);
@@ -320,6 +322,7 @@ export function App() {
         setMobileDrawerOpen(false);
         setActivePair(null);
         setActiveSubjectPair(null);
+        setActiveThemeRef(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -958,16 +961,29 @@ export function App() {
         activePage={activePage}
         onSelectPage={(page) => {
           setActiveSubjectPair(null);
+          setActiveThemeRef(null);
           setActivePage(page);
         }}
         onOpenSearch={(fromDrawer) => {
           setSearchFromDrawer(Boolean(fromDrawer));
           setSearchOpen(true);
         }}
-        onOpenNotifications={() => setNotificationsOpen(true)}
-        onOpenSettings={() => setSettingsOpen(true)}
-        onOpenProfile={() => setProfileOpen(true)}
-        onOpenDiary={() => setDiaryOpen(true)}
+        onOpenNotifications={(fromDrawer) => {
+          setModalFromDrawer(Boolean(fromDrawer));
+          setNotificationsOpen(true);
+        }}
+        onOpenSettings={(fromDrawer) => {
+          setModalFromDrawer(Boolean(fromDrawer));
+          setSettingsOpen(true);
+        }}
+        onOpenProfile={(fromDrawer) => {
+          setModalFromDrawer(Boolean(fromDrawer));
+          setProfileOpen(true);
+        }}
+        onOpenDiary={(fromDrawer) => {
+          setModalFromDrawer(Boolean(fromDrawer));
+          setDiaryOpen(true);
+        }}
         onOpenLogin={() => {
           setDemoMode(false);
           setAuthStatus('unauthenticated');
@@ -1047,7 +1063,17 @@ export function App() {
           </>
         )}
 
-        {activePage === 'marks' && (
+        {activePage === 'marks' && activeThemeRef && (
+          <SubjectPageView
+            initialHref={activeThemeRef.href}
+            initialTitle={activeThemeRef.title}
+            timetable={timetable}
+            demoMode={demoMode}
+            onBack={() => setActiveThemeRef(null)}
+          />
+        )}
+
+        {activePage === 'marks' && !activeThemeRef && (
           <>
             {!marksQuery.data && marksQuery.isLoading && <MarksSkeletonList />}
             {!marksQuery.data && marksQuery.error && (
@@ -1063,6 +1089,7 @@ export function App() {
                 semesterLoading={marksQuery.isFetching && marksQuery.isPlaceholderData}
                 selectedTerm={selectedTerm ?? marksQuery.data.currentSession}
                 onSelectTerm={setSelectedTerm}
+                onOpenTheme={(href, title) => setActiveThemeRef({ href, title })}
                 settings={localData.settings}
                 demoMode={demoMode}
               />
@@ -1084,6 +1111,8 @@ export function App() {
             onPersonalRecordSwitched={(nextStudent) => {
               if (nextStudent) setStudent(nextStudent);
             }}
+            consultations={localData.consultations}
+            onImportConsultations={(items) => addConsultationsMany(items)}
             demoMode={demoMode}
           />
         )}
@@ -1116,7 +1145,19 @@ export function App() {
             setSettingsOpen(false);
             setTimetableModal('feedback');
           }}
-          onClose={() => setSettingsOpen(false)}
+          onBackToDrawer={
+            modalFromDrawer
+              ? () => {
+                  setSettingsOpen(false);
+                  setModalFromDrawer(false);
+                  setMobileDrawerOpen(true);
+                }
+              : undefined
+          }
+          onClose={() => {
+            setSettingsOpen(false);
+            setModalFromDrawer(false);
+          }}
         />
       )}
 
@@ -1137,7 +1178,19 @@ export function App() {
             setLocalData((prev) => ({ ...prev, usedEncryption: true }))
           }
           onRestoreData={(restored) => setLocalData(restored)}
-          onClose={() => setProfileOpen(false)}
+          onBackToDrawer={
+            modalFromDrawer
+              ? () => {
+                  setProfileOpen(false);
+                  setModalFromDrawer(false);
+                  setMobileDrawerOpen(true);
+                }
+              : undefined
+          }
+          onClose={() => {
+            setProfileOpen(false);
+            setModalFromDrawer(false);
+          }}
         />
       )}
 
@@ -1153,7 +1206,19 @@ export function App() {
           onUpdateNote={updateNote}
           onToggleNote={toggleNote}
           onDeleteNote={deleteNote}
-          onClose={() => setDiaryOpen(false)}
+          onBackToDrawer={
+            modalFromDrawer
+              ? () => {
+                  setDiaryOpen(false);
+                  setModalFromDrawer(false);
+                  setMobileDrawerOpen(true);
+                }
+              : undefined
+          }
+          onClose={() => {
+            setDiaryOpen(false);
+            setModalFromDrawer(false);
+          }}
         />
       )}
 
@@ -1181,7 +1246,19 @@ export function App() {
           notes={localData.notes}
           unreadMessages={unreadCount}
           settings={localData.settings}
-          onClose={() => setNotificationsOpen(false)}
+          onBackToDrawer={
+            modalFromDrawer
+              ? () => {
+                  setNotificationsOpen(false);
+                  setModalFromDrawer(false);
+                  setMobileDrawerOpen(true);
+                }
+              : undefined
+          }
+          onClose={() => {
+            setNotificationsOpen(false);
+            setModalFromDrawer(false);
+          }}
         />
       )}
 
@@ -1247,9 +1324,17 @@ export function App() {
       {toasts.length > 0 && (
         <div className="reborn-toast-stack" aria-live="polite">
           {toasts.map((t) => (
-            <div key={t.id} className={`reborn-toast ${t.kind}`}>
-              <div className="reborn-toast-title">{t.title}</div>
-              {t.subtitle && <div className="reborn-toast-sub">{t.subtitle}</div>}
+            <div key={t.id} className={`reborn-toast ${t.kind} ${t.icon ? 'has-icon' : ''}`}>
+              {t.icon === 'calendar' && (
+                <span className="reborn-toast-icon-box">
+                  <CalendarCheck size={22} />
+                </span>
+              )}
+              <div className="reborn-toast-body">
+                {t.eyebrow && <div className="reborn-toast-eyebrow">{t.eyebrow}</div>}
+                <div className="reborn-toast-title">{t.title}</div>
+                {t.subtitle && <div className="reborn-toast-sub">{t.subtitle}</div>}
+              </div>
             </div>
           ))}
         </div>

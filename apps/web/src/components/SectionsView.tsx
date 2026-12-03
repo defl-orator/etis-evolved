@@ -2,12 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowSquareOut,
+  Check,
   CheckCircle,
   ChatsCircle,
+  CopySimple,
   MagnifyingGlass,
   Megaphone,
   Paperclip,
   PaperPlaneTilt,
+  SpinnerGap,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
@@ -36,6 +39,8 @@ import {
 } from '../features/demoData';
 import { readOfflineCache, writeOfflineCache } from '../features/offlineCache';
 import { emitPush } from '../features/push';
+import { parseConsultationsDocx } from '../features/docx';
+import type { ConsultationItem } from '../features/store';
 import {
   CertificatesSection,
   PeSlotsSection,
@@ -52,7 +57,58 @@ interface SectionsViewProps {
   onSelectMessagesPage: (p: number) => void;
   onRefreshMessages: () => void;
   onPersonalRecordSwitched?: (student: StudentInfo | null) => void;
+  consultations?: ConsultationItem[];
+  onImportConsultations?: (items: Omit<ConsultationItem, 'id'>[], tabTitle: string, sourceUrl: string) => void;
   demoMode?: boolean;
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function renderHighlightedText(text: string, query: string): React.ReactNode {
+  const q = query.trim();
+  if (!q || !text) return text;
+  const re = new RegExp(`(${escapeRegExp(q)})`, 'gi');
+  const parts = text.split(re);
+  if (parts.length <= 1) return text;
+  return parts.map((part, idx) =>
+    idx % 2 === 1 ? (
+      <mark key={idx} className="search-hl-mark">
+        {part}
+      </mark>
+    ) : (
+      <span key={idx}>{part}</span>
+    ),
+  );
+}
+
+function deriveConsultationTabTitle(fileName: string, subject?: string, body?: string): string {
+  const combined = `${fileName} ${subject ?? ''} ${body ?? ''}`.toLowerCase();
+  const yearPairMatch = combined.match(/20(\d{2})\s*[-/]\s*20(\d{2})/);
+  const singleYearMatch = combined.match(/20(\d{2})/);
+
+  const isTrimester = combined.includes('триместр');
+  const periodWord = isTrimester ? 'триместр' : 'семестр';
+
+  let season = '';
+  if (combined.includes('летн') || combined.includes('лето')) season = 'Летний';
+  else if (combined.includes('осен')) season = 'Осенний';
+  else if (combined.includes('весен') || combined.includes('весн')) season = 'Весенний';
+  else if (combined.includes('зимн') || combined.includes('зим')) season = 'Зимний';
+
+  if (season) {
+    let academicYear = '';
+    if (yearPairMatch) {
+      academicYear = `20${yearPairMatch[1]}/20${yearPairMatch[2]}`;
+    } else if (singleYearMatch) {
+      const y = Number.parseInt(`20${singleYearMatch[1]}`, 10);
+      academicYear = season === 'Осенний' ? `${y}/${y + 1}` : `${y - 1}/${y}`;
+    }
+    return `${season} ${periodWord}${academicYear ? ` ${academicYear}` : ''}`;
+  }
+
+  return fileName.replace(/\.docx$/i, '').replace(/[_]+/g, ' ').trim() || 'Консультации';
 }
 
 const TEACH_PLAN_MODES = [
@@ -231,6 +287,8 @@ export function SectionsView({
   onSelectMessagesPage,
   onRefreshMessages,
   onPersonalRecordSwitched,
+  consultations = [],
+  onImportConsultations,
   demoMode,
 }: SectionsViewProps) {
   const queryClient = useQueryClient();
@@ -244,6 +302,7 @@ export function SectionsView({
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replySending, setReplySending] = useState<Record<string, boolean>>({});
   const [localDemoReplies, setLocalDemoReplies] = useState<Record<string, string[]>>({});
+  const [importingConsUrl, setImportingConsUrl] = useState<Record<string, 'loading' | 'error'>>({});
 
   // Смена пароля / email
   const [oldPass, setOldPass] = useState('');
@@ -370,7 +429,9 @@ export function SectionsView({
           !q ||
           m.author.toLowerCase().includes(q) ||
           m.subject.toLowerCase().includes(q) ||
-          m.text.toLowerCase().includes(q),
+          (m.theme ?? '').toLowerCase().includes(q) ||
+          m.text.toLowerCase().includes(q) ||
+          (m.attachments ?? []).some((a) => a.name.toLowerCase().includes(q)),
       ),
     [feedMessages, q],
   );
@@ -535,6 +596,79 @@ export function SectionsView({
       }
     };
 
+    const handleQuickImportConsultations = async (
+      att: { name: string; url: string },
+      msg: IMessage,
+    ) => {
+      if (!onImportConsultations) return;
+      const tabTitle = deriveConsultationTabTitle(att.name, msg.subject, msg.text);
+
+      if (demoMode) {
+        onImportConsultations(
+          [
+            {
+              teacher: 'Борисова Надежда Владимировна',
+              department: 'д.полит.н., профессор кафедры',
+              schedule: 'По договоренности',
+              room: 'ауд. 302/8',
+              email: 'borisova_nv@psu.ru',
+              tabName: tabTitle,
+              sourceUrl: att.url,
+            },
+          ],
+          tabTitle,
+          att.url,
+        );
+        emitPush(tabTitle, 'Добавлено в расписание', 'success', {
+          eyebrow: 'КОНСУЛЬТАЦИИ ЗАГРУЖЕНЫ',
+          icon: 'calendar',
+        });
+        return;
+      }
+
+      setImportingConsUrl((prev) => ({ ...prev, [att.url]: 'loading' }));
+      try {
+        const res = await fetch(getEtisFileUrl(att.url), { credentials: 'include' });
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const blob = await res.blob();
+        const file = new File([blob], att.name || 'consultations.docx', {
+          type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        });
+        const parsed = await parseConsultationsDocx(file);
+        if (parsed.length === 0) {
+          throw new Error('В файле не удалось распознать строки консультаций');
+        }
+        onImportConsultations(
+          parsed.map((item) => ({ ...item, tabName: tabTitle, sourceUrl: att.url })),
+          tabTitle,
+          att.url,
+        );
+        setImportingConsUrl((prev) => {
+          const next = { ...prev };
+          delete next[att.url];
+          return next;
+        });
+        emitPush(tabTitle, 'Добавлено в расписание', 'success', {
+          eyebrow: 'КОНСУЛЬТАЦИИ ЗАГРУЖЕНЫ',
+          icon: 'calendar',
+        });
+      } catch (err) {
+        setImportingConsUrl((prev) => ({ ...prev, [att.url]: 'error' }));
+        emitPush(
+          'Не удалось загрузить консультации',
+          err instanceof Error ? err.message : 'Проверьте формат файла .docx',
+          'error',
+        );
+        window.setTimeout(() => {
+          setImportingConsUrl((prev) => {
+            const next = { ...prev };
+            delete next[att.url];
+            return next;
+          });
+        }, 2800);
+      }
+    };
+
     const totalPages = page === 'messages' ? (messagesPage?.lastPage ?? 1) : 1;
 
     return (
@@ -547,13 +681,10 @@ export function SectionsView({
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          {query && (
-            <button
-              style={{ border: 'none', background: 'transparent', color: 'var(--color-text-secondary)', cursor: 'pointer' }}
-              onClick={() => setQuery('')}
-            >
-              <X size={16} />
-            </button>
+          {q && (
+            <span className="search-count-badge" title="Найдено записей">
+              {filteredFeed.length}
+            </span>
           )}
         </div>
 
@@ -599,47 +730,100 @@ export function SectionsView({
             })),
           ];
 
+          const hasSubject = Boolean(m.subject && m.subject !== 'Объявление');
+
           return (
             <article key={m.id} className="reborn-card announce-card">
-              <div className="announce-header-row">
+              <div className={`announce-header-row ${!hasSubject ? 'has-bottom-border' : ''}`}>
                 <div className="announce-author">
-                  {page === 'announces' ? <Megaphone size={18} /> : <ChatsCircle size={18} />}
-                  <span>{m.author}</span>
+                  {page === 'announces' ? <Megaphone size={19} /> : <ChatsCircle size={19} />}
+                  <span>{renderHighlightedText(m.author, query)}</span>
                 </div>
-                {m.date && <span className="announce-date">{m.date}</span>}
+                {m.date && (
+                  <div className="announce-date-wrap">
+                    <span className="announce-date">{m.date}</span>
+                    {m.unread && <span className="msg-unread-dot" />}
+                  </div>
+                )}
               </div>
 
-              {m.subject && m.subject !== 'Объявление' && (
+              {hasSubject && (
                 <div className="announce-subject">
-                  {m.subject}
-                  {m.theme ? ` · ${m.theme}` : ''}
+                  {renderHighlightedText(
+                    `${m.subject}${m.theme ? ` · ${m.theme}` : ''}`,
+                    query,
+                  )}
                 </div>
               )}
-
-              <div className="announce-divider" />
 
               <div className="announce-body">
                 {(m.paragraphs?.length ? m.paragraphs : [m.text]).map((p, pi) => (
                   <p key={pi} className="announce-paragraph">
-                    {p}
+                    {renderHighlightedText(p, query)}
                   </p>
                 ))}
               </div>
 
               {m.attachments && m.attachments.length > 0 && (
                 <div className="announce-attachments">
-                  {m.attachments.map((att, ai) => (
-                    <a
-                      key={ai}
-                      href={getEtisFileUrl(att.url)}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="attachment-pill"
-                    >
-                      <Paperclip size={15} />
-                      <span>{att.name}</span>
-                    </a>
-                  ))}
+                  {m.attachments.map((att, ai) => {
+                    const lowerName = att.name.toLowerCase();
+                    const isConsDocx =
+                      page === 'announces' &&
+                      lowerName.includes('.docx') &&
+                      lowerName.includes('консультац');
+                    const alreadyAdded =
+                      isConsDocx && consultations.some((c) => c.sourceUrl === att.url);
+                    const importState = importingConsUrl[att.url];
+
+                    if (isConsDocx && onImportConsultations) {
+                      return (
+                        <div key={ai} className="attachment-pill cons-integrated-file">
+                          <a
+                            href={getEtisFileUrl(att.url)}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="cons-file-anchor"
+                          >
+                            <Paperclip size={16} style={{ flexShrink: 0 }} />
+                            <span>{renderHighlightedText(att.name, query)}</span>
+                          </a>
+                          <button
+                            type="button"
+                            className={`import-cons-icon-btn ${alreadyAdded ? 'added' : ''} ${importState === 'error' ? 'error' : ''}`}
+                            disabled={alreadyAdded || importState === 'loading'}
+                            onClick={() => void handleQuickImportConsultations(att, m)}
+                            title={
+                              alreadyAdded
+                                ? 'Консультации уже в расписании'
+                                : 'Добавить консультации в расписание'
+                            }
+                          >
+                            {importState === 'loading' ? (
+                              <SpinnerGap size={14} className="spin-icon" weight="bold" />
+                            ) : alreadyAdded ? (
+                              <Check size={14} weight="bold" />
+                            ) : (
+                              <CopySimple size={14} weight="bold" />
+                            )}
+                          </button>
+                        </div>
+                      );
+                    }
+
+                    return (
+                      <a
+                        key={ai}
+                        href={getEtisFileUrl(att.url)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="attachment-pill"
+                      >
+                        <Paperclip size={15} />
+                        <span>{renderHighlightedText(att.name, query)}</span>
+                      </a>
+                    );
+                  })}
                 </div>
               )}
 

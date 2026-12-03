@@ -16,6 +16,7 @@ import type {
   IQuestionnaireLink,
   ISemesterHistory,
   ISessionMarks,
+  ISubjectDetailPage,
   ITeachPlanSemester,
   ITimeTable,
   StudentInfo,
@@ -271,8 +272,8 @@ export function fetchGenericEtisPage(pageId: string, href?: string): Promise<Gen
   return apiFetch<GenericEtisPage>(`/api/page/${encodeURIComponent(pageId)}${qs}`);
 }
 
-export function fetchSubjectDetails(href: string): Promise<GenericEtisPage> {
-  return apiFetch<GenericEtisPage>(`/api/subject?href=${encodeURIComponent(href)}`);
+export function fetchSubjectDetails(href: string): Promise<ISubjectDetailPage> {
+  return apiFetch<ISubjectDetailPage>(`/api/subject?href=${encodeURIComponent(href)}`);
 }
 
 /* ==================== СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */

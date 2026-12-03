@@ -79,6 +79,7 @@ interface SettingsModalProps {
   onUpdateSettings: (patch: Partial<RebornSettings>) => void;
   onRestoreData?: (restored: RebornLocalData) => void;
   onOpenFeedback?: () => void;
+  onBackToDrawer?: () => void;
   onClose: () => void;
 }
 
@@ -128,6 +129,7 @@ export function SettingsModal({
   localData,
   onUpdateSettings,
   onOpenFeedback,
+  onBackToDrawer,
   onClose,
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>('general');
@@ -235,7 +237,7 @@ export function SettingsModal({
               <button
                 type="button"
                 className="modal-subview-back modal-mobile-only"
-                onClick={onClose}
+                onClick={onBackToDrawer ?? onClose}
                 title="Назад"
               >
                 <ArrowLeft size={21} />
@@ -1676,6 +1678,7 @@ interface NotificationsModalProps {
   notes: DiaryNote[];
   unreadMessages: number;
   settings: RebornSettings;
+  onBackToDrawer?: () => void;
   onClose: () => void;
 }
 
@@ -1683,6 +1686,7 @@ export function NotificationsModal({
   notes,
   unreadMessages,
   settings,
+  onBackToDrawer,
   onClose,
 }: NotificationsModalProps) {
   const activeNotes = settings.notifyReminders ? notes.filter((n) => !n.done) : [];
@@ -1690,9 +1694,24 @@ export function NotificationsModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="drawer-handle modal-sheet-handle" />
         <div className="modal-header" style={{ marginBottom: 0 }}>
-          <h3 className="modal-pane-title">Уведомления</h3>
-          <button className="btn" onClick={onClose}><X size={16} /></button>
+          <div className="modal-pane-title-wrap">
+            {onBackToDrawer && (
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={onBackToDrawer}
+                title="Назад"
+              >
+                <ArrowLeft size={21} />
+              </button>
+            )}
+            <h3 className="modal-pane-title">Уведомления</h3>
+          </div>
+          <button type="button" className="modal-sheet-close-btn modal-mobile-close" onClick={onClose} title="Закрыть">
+            <X size={21} />
+          </button>
         </div>
 
         <div className="modal-group-card">

@@ -71,6 +71,7 @@ export interface ConsultationItem {
   tabName?: string;
   email?: string;
   note?: string;
+  sourceUrl?: string;
 }
 
 export interface ExternalCalendarSource {

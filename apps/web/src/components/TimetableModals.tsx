@@ -1448,21 +1448,85 @@ export function DetailedScheduleModal({ timetable, onClose }: DetailedScheduleMo
   );
 }
 
-/* ==================== 6. РАСПИСАНИЕ ЗВОНКОВ ПГНИУ (из ETIS-mobile) ==================== */
+/* ==================== 6. РАСПИСАНИЕ ЗВОНКОВ ПГНИУ (со светофором без фона на строке) ==================== */
 interface BellScheduleModalProps {
   onClose: () => void;
 }
 
+function formatBellRemaining(mins: number): string {
+  const m = Math.max(1, Math.round(mins));
+  const h = Math.floor(m / 60);
+  const rem = m % 60;
+  if (h === 0) return `${rem} мин`;
+  if (rem === 0) return `${h} ч`;
+  return `${h} ч ${rem} мин`;
+}
+
 export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
   const [groupId, setGroupId] = useState<'university' | 'lyceum' | 'skibase'>('university');
+  const [nowTick, setNowTick] = useState(() => Date.now());
   const activeGroup = BELL_SCHEDULES.find((g) => g.id === groupId) ?? BELL_SCHEDULES[0];
 
-  const now = new Date();
+  useEffect(() => {
+    const id = window.setInterval(() => setNowTick(Date.now()), 15_000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const now = new Date(nowTick);
   const nowMins = now.getHours() * 60 + now.getMinutes();
   const toM = (s: string) => {
     const [h, m] = s.split(':').map(Number);
     return h * 60 + m;
   };
+
+  const trafficInfo = useMemo(() => {
+    const slots = activeGroup.slots;
+    for (let i = 0; i < slots.length; i += 1) {
+      const slot = slots[i];
+      const start = toM(slot.start);
+      const end = toM(slot.end);
+      if (nowMins >= start && nowMins < end) {
+        return {
+          kind: 'live' as const,
+          activeNum: slot.number,
+          breakAfterNum: null as number | null,
+          nextNum: slots[i + 1]?.number ?? null,
+          title: `Идёт ${slot.number} пара`,
+          subtitle: `закончится в ${slot.end} (через ${formatBellRemaining(end - nowMins)})`,
+        };
+      }
+      if (nowMins < start) {
+        const prevSlot = i > 0 ? slots[i - 1] : null;
+        if (prevSlot) {
+          const isLunch = (prevSlot.breakAfter ?? '').toLowerCase().includes('обед');
+          return {
+            kind: 'break' as const,
+            activeNum: null as number | null,
+            breakAfterNum: prevSlot.number,
+            nextNum: slot.number,
+            title: isLunch ? 'Большая перемена (обед)' : 'Перемена',
+            subtitle: `${slot.number} пара начнётся в ${slot.start} (через ${formatBellRemaining(start - nowMins)})`,
+          };
+        }
+        return {
+          kind: 'before' as const,
+          activeNum: null as number | null,
+          breakAfterNum: null as number | null,
+          nextNum: slot.number,
+          title: `До начала ${slot.number} пары`,
+          subtitle: `начнётся в ${slot.start} (через ${formatBellRemaining(start - nowMins)})`,
+        };
+      }
+    }
+    return {
+      kind: 'after' as const,
+      activeNum: null as number | null,
+      breakAfterNum: null as number | null,
+      nextNum: null as number | null,
+      title: 'Пары на сегодня закончились',
+      subtitle: slots[0] ? `1 пара завтра начнётся в ${slots[0].start}` : '',
+    };
+  }, [activeGroup, nowMins]);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -1498,26 +1562,60 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
           })}
         </div>
 
+        {/* Индикатор светофора (как в расписании) */}
+        <div className={`bell-traffic-banner ${trafficInfo.kind}`}>
+          <span className={`bell-traffic-dot ${trafficInfo.kind}`} />
+          <div className="bell-traffic-text">
+            <strong>{trafficInfo.title}</strong>
+            {trafficInfo.subtitle && <span>{trafficInfo.subtitle}</span>}
+          </div>
+        </div>
+
         <div className="modal-group-card">
           {activeGroup.slots.map((slot) => {
-            const isNow = nowMins >= toM(slot.start) && nowMins < toM(slot.end);
+            const start = toM(slot.start);
+            const end = toM(slot.end);
+            const isNow = trafficInfo.activeNum === slot.number;
+            const isNext = trafficInfo.nextNum === slot.number;
+            const isBreakNow = trafficInfo.breakAfterNum === slot.number;
+            const isPast = nowMins >= end && !isBreakNow;
             return (
               <div
                 key={slot.number}
                 className="modal-row"
-                style={isNow ? { background: 'var(--color-accent-active)' } : undefined}
+                style={isPast ? { opacity: 0.56 } : undefined}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%' }}>
                   <span className={`grade-badge ${isNow ? 'g5' : 'g4'}`} style={{ minWidth: 32 }}>
                     {slot.number}
                   </span>
-                  <div>
-                    <div className="modal-row-title">
-                      {slot.start} — {slot.end}
-                      {isNow && <span style={{ marginLeft: 8, fontSize: '0.78rem', color: 'var(--color-green)' }}>• сейчас</span>}
+                  <div style={{ flex: 1, minWidth: 0 }}>
+                    <div className="bell-slot-top">
+                      <span className="modal-row-title">
+                        {slot.start} — {slot.end}
+                      </span>
+                      {isNow && (
+                        <span className="live-pair-badge">
+                          <span className="live-red-dot" />
+                          Идёт · ещё {formatBellRemaining(end - nowMins)}
+                        </span>
+                      )}
+                      {isNext && !isNow && (
+                        <span className="live-timer-pill">
+                          через {formatBellRemaining(start - nowMins)}
+                        </span>
+                      )}
                     </div>
                     {slot.breakAfter && (
-                      <div className="modal-row-sub">Перемена после пары: {slot.breakAfter}</div>
+                      <div className="bell-break-row">
+                        <span className="modal-row-sub">Перемена после пары: {slot.breakAfter}</span>
+                        {isBreakNow && (
+                          <span className="live-pair-badge">
+                            <span className="live-red-dot" />
+                            сейчас
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>

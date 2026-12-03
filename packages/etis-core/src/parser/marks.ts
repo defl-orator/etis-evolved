@@ -67,6 +67,10 @@ export function parseSessionMarks(html: string): ISessionMarks {
 
       const theme = clean(tds.eq(0).text());
       if (!theme || /^(всего|итого)(?:[\s:–—-]|$)/i.test(theme)) return;
+      const rawThemeLink = tds.eq(0).find('a').attr('href')?.trim();
+      const themeLink = rawThemeLink && !rawThemeLink.startsWith('#') && !rawThemeLink.startsWith('javascript:')
+        ? rawThemeLink.replace(/^\/+/, '')
+        : undefined;
 
       const typeWork = clean(tds.eq(1).text());
       const controlType = clean(tds.eq(2).text()) || undefined;
@@ -93,6 +97,7 @@ export function parseSessionMarks(html: string): ISessionMarks {
 
       checkpoints.push({
         theme,
+        themeLink,
         type: typeWork || 'КТ',
         controlType,
         points,

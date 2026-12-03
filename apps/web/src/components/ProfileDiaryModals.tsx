@@ -112,6 +112,7 @@ interface ProfileModalProps {
   onRegenerateKey: () => void;
   onMarkEncrypted: () => void;
   onRestoreData: (restored: RebornLocalData) => void;
+  onBackToDrawer?: () => void;
   onClose: () => void;
 }
 
@@ -147,6 +148,7 @@ export function ProfileModal({
   onRegenerateKey,
   onMarkEncrypted,
   onRestoreData,
+  onBackToDrawer,
   onClose,
 }: ProfileModalProps) {
   const [section, setSection] = useState<'profile' | 'data'>('profile');
@@ -446,7 +448,7 @@ export function ProfileModal({
               <button
                 type="button"
                 className="modal-subview-back modal-mobile-only"
-                onClick={onClose}
+                onClick={onBackToDrawer ?? onClose}
                 title="Назад"
               >
                 <ArrowLeft size={21} />
@@ -972,6 +974,7 @@ interface DiaryModalProps {
   onUpdateNote: (id: string, patch: Partial<Omit<DiaryNote, 'id' | 'createdAt'>>) => void;
   onToggleNote: (id: string) => void;
   onDeleteNote: (id: string) => void;
+  onBackToDrawer?: () => void;
   onClose: () => void;
 }
 
@@ -999,6 +1002,7 @@ export function DiaryModal({
   onUpdateNote,
   onToggleNote,
   onDeleteNote,
+  onBackToDrawer,
   onClose,
 }: DiaryModalProps) {
   const todayDayIdx = (new Date().getDay() + 6) % 7; // 0 = Пн ... 6 = Вс
@@ -1133,7 +1137,7 @@ export function DiaryModal({
               <button
                 type="button"
                 className="modal-subview-back modal-mobile-only"
-                onClick={onClose}
+                onClick={onBackToDrawer ?? onClose}
                 title="Назад"
               >
                 <ArrowLeft size={21} />

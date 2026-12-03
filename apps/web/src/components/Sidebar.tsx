@@ -42,6 +42,7 @@ import {
   User,
   UserCircle,
   Users,
+  X,
 } from '@phosphor-icons/react';
 import type { StudentInfo } from '@etis-pwa/core';
 
@@ -78,10 +79,10 @@ interface SidebarProps {
   activePage: PageId;
   onSelectPage: (page: PageId) => void;
   onOpenSearch: (fromMobileDrawer?: boolean) => void;
-  onOpenNotifications: () => void;
-  onOpenSettings: () => void;
-  onOpenProfile: () => void;
-  onOpenDiary: () => void;
+  onOpenNotifications: (fromMobileDrawer?: boolean) => void;
+  onOpenSettings: (fromMobileDrawer?: boolean) => void;
+  onOpenProfile: (fromMobileDrawer?: boolean) => void;
+  onOpenDiary: (fromMobileDrawer?: boolean) => void;
   onOpenLogin: () => void;
   onLogout: () => void;
   demoMode: boolean;
@@ -227,7 +228,7 @@ export function Sidebar({
             <MagnifyingGlass size={19} weight="regular" />
           </button>
           <span className="pill-sep" />
-          <button onClick={onOpenNotifications} title="Уведомления">
+          <button onClick={() => onOpenNotifications(false)} title="Уведомления">
             <Bell size={19} weight="regular" />
             {unreadCount > 0 && <span className="notif-dot" />}
           </button>
@@ -357,19 +358,19 @@ export function Sidebar({
 
       <div className="sidebar-divider" />
 
-      <button className="sidebar-nav-item" onClick={onOpenSettings}>
+      <button className="sidebar-nav-item" onClick={() => onOpenSettings(false)}>
         <span className="sidebar-nav-icon">
           <Gear size={22} weight="regular" />
         </span>
         <span>Настройки</span>
       </button>
-      <button className="sidebar-nav-item" onClick={onOpenProfile}>
+      <button className="sidebar-nav-item" onClick={() => onOpenProfile(false)}>
         <span className="sidebar-nav-icon">
           <UserCircle size={22} weight="regular" />
         </span>
         <span>Профиль</span>
       </button>
-      <button className="sidebar-nav-item" onClick={onOpenDiary}>
+      <button className="sidebar-nav-item" onClick={() => onOpenDiary(false)}>
         <span className="sidebar-nav-icon">
           <BookOpenText size={22} weight="regular" />
         </span>
@@ -390,15 +391,25 @@ export function Sidebar({
           <div className="drawer-handle" />
 
           <div className="mobile-subview-header">
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="mobile-subview-back-btn"
+                onClick={() => setMobileFolderId(null)}
+                title="Назад"
+              >
+                <ArrowLeft size={22} />
+              </button>
+              <span className="mobile-subview-title">{activeMobileFolder.label}</span>
+            </div>
             <button
               type="button"
-              className="mobile-subview-back-btn"
-              onClick={() => setMobileFolderId(null)}
-              title="Назад"
+              className="modal-sheet-close-btn"
+              onClick={() => onToggleMobileDrawer(false)}
+              title="Закрыть"
             >
-              <ArrowLeft size={22} />
+              <X size={21} />
             </button>
-            <span className="mobile-subview-title">{activeMobileFolder.label}</span>
           </div>
 
           {activeMobileFolder.showStudentCard && student && (
@@ -486,7 +497,7 @@ export function Sidebar({
             <button
               onClick={() => {
                 onToggleMobileDrawer(false);
-                onOpenNotifications();
+                onOpenNotifications(true);
               }}
             >
               <Bell size={18} />
@@ -540,7 +551,7 @@ export function Sidebar({
             className="mobile-sheet-row"
             onClick={() => {
               onToggleMobileDrawer(false);
-              onOpenSettings();
+              onOpenSettings(true);
             }}
           >
             <Gear size={22} />
@@ -552,7 +563,7 @@ export function Sidebar({
             className="mobile-sheet-row"
             onClick={() => {
               onToggleMobileDrawer(false);
-              onOpenProfile();
+              onOpenProfile(true);
             }}
           >
             <UserCircle size={22} />
@@ -564,7 +575,7 @@ export function Sidebar({
             className="mobile-sheet-row"
             onClick={() => {
               onToggleMobileDrawer(false);
-              onOpenDiary();
+              onOpenDiary(true);
             }}
           >
             <BookOpenText size={22} />
@@ -577,7 +588,7 @@ export function Sidebar({
   };
 
   const renderOtherDockIcon = (page: PageId) => {
-    const w = !mobileDrawerOpen ? 'fill' : 'regular';
+    const w = 'fill';
     const sz = 23;
     switch (page) {
       case 'teach-plan': return <GraduationCap size={sz} weight={w} />;
@@ -613,25 +624,25 @@ export function Sidebar({
     <>
       <aside className="reborn-sidebar">{renderDesktopSidebar()}</aside>
 
-      {/* Нижний плавающий док (с динамической 4-й кнопкой активного раздела как в Reborn!) */}
+      {/* Нижний плавающий док: при нажатии на шторку активная капсула не скачет! */}
       <nav className="mobile-dock" aria-label="Мобильная навигация">
         <button
-          className={`dock-btn ${activePage === 'timetable' && !mobileDrawerOpen ? 'active' : ''}`}
+          className={`dock-btn ${activePage === 'timetable' ? 'active' : ''}`}
           onClick={() => go('timetable')}
           title="Расписание"
         >
-          <CalendarDots size={24} weight={activePage === 'timetable' && !mobileDrawerOpen ? 'fill' : 'regular'} />
+          <CalendarDots size={24} weight={activePage === 'timetable' ? 'fill' : 'regular'} />
         </button>
         <button
-          className={`dock-btn ${activePage === 'marks' && !mobileDrawerOpen ? 'active' : ''}`}
+          className={`dock-btn ${activePage === 'marks' ? 'active' : ''}`}
           onClick={() => go('marks')}
           title="Оценки"
         >
-          <ChartBar size={24} weight={activePage === 'marks' && !mobileDrawerOpen ? 'fill' : 'regular'} />
+          <ChartBar size={24} weight={activePage === 'marks' ? 'fill' : 'regular'} />
         </button>
         {isOtherPage && (
           <button
-            className={`dock-btn ${!mobileDrawerOpen ? 'active' : ''}`}
+            className="dock-btn active"
             onClick={() => onToggleMobileDrawer(false)}
             title="Текущий раздел"
           >
@@ -639,11 +650,11 @@ export function Sidebar({
           </button>
         )}
         <button
-          className={`dock-btn ${mobileDrawerOpen ? 'active' : ''}`}
+          className="dock-btn dock-menu-btn"
           onClick={() => onToggleMobileDrawer(!mobileDrawerOpen)}
           title="Меню"
         >
-          <SquaresFour size={24} weight={mobileDrawerOpen ? 'fill' : 'regular'} />
+          <SquaresFour size={24} weight="regular" />
         </button>
       </nav>
 
