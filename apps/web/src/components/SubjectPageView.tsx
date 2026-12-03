@@ -34,6 +34,7 @@ interface SubjectPageViewProps {
   initialTitle?: string;
   timetable?: ITimeTable;
   demoMode?: boolean;
+  onOpenEval?: (url: string, title: string, subtitle?: string) => void;
   onBack: () => void;
 }
 
@@ -223,6 +224,7 @@ export function SubjectPageView({
   initialTitle,
   timetable,
   demoMode,
+  onOpenEval,
   onBack,
 }: SubjectPageViewProps) {
   const rootHref = pair?.subjectLink ?? initialHref;
@@ -334,33 +336,46 @@ export function SubjectPageView({
     setHrefStack((prev) => [...prev, { href, title }]);
   };
 
-  const estimateUrl = data?.estimateHref
-    ? toFullEtisUrl(data.estimateHref)
-    : pair?.evalLink
-      ? toFullEtisUrl(pair.evalLink)
-      : undefined;
+  const estimateHrefRaw = data?.estimateHref ?? pair?.evalLink;
+  const estimateUrl = estimateHrefRaw ? toFullEtisUrl(estimateHrefRaw) : undefined;
 
   const isUmk = (data?.kind ?? (currentHref?.toLowerCase().includes('stu.theme') ? 'theme' : 'umk')) === 'umk';
 
   return (
-    <div className="tpr-page">
+    <div key={currentHref || fallbackTitle} className="tpr-page reborn-stagger">
       <div className="tpr-top-bar">
         <button type="button" className="tpr-back-btn primary" onClick={handleBack}>
           <ArrowLeft size={18} weight="bold" />
           <span>Назад</span>
         </button>
 
-        {estimateUrl && (
-          <a
-            href={estimateUrl}
-            target="_blank"
-            rel="noreferrer"
-            className="tpr-action-pill"
-          >
-            <ChatText size={17} color="var(--color-accent-primary)" />
-            <span>Оставить отзыв</span>
-          </a>
-        )}
+        {estimateHrefRaw &&
+          (onOpenEval ? (
+            <button
+              type="button"
+              className="tpr-action-pill"
+              onClick={() =>
+                onOpenEval(
+                  estimateHrefRaw,
+                  data?.title || currentEntry?.title || fallbackTitle,
+                  pair?.teacher,
+                )
+              }
+            >
+              <ChatText size={17} color="var(--color-accent-primary)" />
+              <span>Оставить отзыв</span>
+            </button>
+          ) : (
+            <a
+              href={estimateUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="tpr-action-pill"
+            >
+              <ChatText size={17} color="var(--color-accent-primary)" />
+              <span>Оставить отзыв</span>
+            </a>
+          ))}
       </div>
 
       {/* Hero-карточка дисциплины или темы */}

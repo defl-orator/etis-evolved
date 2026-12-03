@@ -6,4 +6,6 @@ export * from './parser/marks.ts';
 export * from './parser/extra.ts';
 export * from './parser/records.ts';
 export * from './parser/subject.ts';
+export * from './parser/teachers.ts';
+export * from './parser/library.ts';
 export * from './analytics.ts';

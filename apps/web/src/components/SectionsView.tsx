@@ -46,6 +46,7 @@ import {
   PeSlotsSection,
   QuestionnairesSection,
 } from './RecordsSections';
+import { LibrarySection, TeachersSection } from './TeachersLibrarySections';
 import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
 
 interface SectionsViewProps {
@@ -366,6 +367,8 @@ export function SectionsView({
   const isCertificates = page === 'certificates';
   const isPeSlots = page === 'pe-slots';
   const isTermTest = page === 'term-test';
+  const isTeachers = page === 'teachers';
+  const isLibrary = page === 'library';
   const isGenericEtis =
     !isTeachPlan &&
     !isFeed &&
@@ -375,7 +378,9 @@ export function SectionsView({
     !isChangeEmail &&
     !isCertificates &&
     !isPeSlots &&
-    !isTermTest;
+    !isTermTest &&
+    !isTeachers &&
+    !isLibrary;
 
   const teachPlanQuery = useQuery({
     queryKey: ['live-teach-plan', tpMode],
@@ -452,28 +457,30 @@ export function SectionsView({
       .filter((sem) => sem.sections.length > 0);
 
     return (
-      <div className="reborn-main">
+      <div className="reborn-main reborn-stagger">
         <div className={`semester-unified-bar ${tpSearchOpen ? 'is-searching' : ''}`}>
           {tpSearchOpen ? (
-            <div className="semester-inline-search">
-              <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
-              <input
-                ref={searchInputRef}
-                autoFocus
-                placeholder="Поиск дисциплины…"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+            <div className="reborn-toolbar-search-row">
+              <div className="toolbar-search-pill">
+                <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
+                <input
+                  ref={searchInputRef}
+                  autoFocus
+                  placeholder="Поиск..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
               <button
                 type="button"
-                className="toolbar-search-close-btn"
+                className="toolbar-search-close-circle"
                 onClick={() => {
                   setQuery('');
                   setTpSearchOpen(false);
                 }}
                 title="Закрыть поиск (Esc)"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
           ) : (
@@ -672,7 +679,7 @@ export function SectionsView({
     const totalPages = page === 'messages' ? (messagesPage?.lastPage ?? 1) : 1;
 
     return (
-      <div className="reborn-main">
+      <div key={`feed-${page}-${messagesPageNum}`} className="reborn-main reborn-stagger">
         <div className="pill-search-box">
           <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
           <input
@@ -1135,7 +1142,13 @@ export function SectionsView({
     );
   }
 
-  /* ==================== 6.1 СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
+  /* ==================== 6.1 ПРЕПОДАВАТЕЛИ, БИБЛИОТЕКА, СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
+  if (isTeachers) {
+    return <TeachersSection demoMode={demoMode} />;
+  }
+  if (isLibrary) {
+    return <LibrarySection demoMode={demoMode} />;
+  }
   if (isCertificates) {
     return <CertificatesSection demoMode={demoMode} />;
   }

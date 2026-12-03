@@ -4,11 +4,15 @@ import {
   ArrowLeft,
   ArrowSquareOut,
   CheckCircle,
+  ClipboardText,
   FileText,
   Info,
+  MapPin,
   PaperPlaneTilt,
-  Plus,
+  PlusCircle,
   SneakerMove,
+  Timer,
+  User,
   WarningCircle,
 } from '@phosphor-icons/react';
 import type {
@@ -28,19 +32,17 @@ import {
   submitQuestionnaire,
 } from '../api/client';
 import { emitPush } from '../features/push';
+import { AnnounceSkeletonList } from './Skeletons';
 
-/* ==================== 1. ЗАКАЗ СПРАВОК (cert_pkg.stu_certif) ==================== */
+/* ==================== 1. ЗАКАЗ СПРАВОК (cert_pkg.stu_certif — Reborn 1-в-1, Скриншот 7) ==================== */
 const DEMO_CERTIFICATES: ICertificatesPage = {
-  headerNotice: 'Справки изготавливаются в течение 3 рабочих дней в деканате или МФЦ ПГНИУ.',
   available: [
-    { id: '13', name: 'Справка об обучении (по месту требования)', maxQuantity: 3 },
-    { id: '5', name: 'Справка для Сбербанка (образовательный кредит)', maxQuantity: 3 },
-    { id: '7', name: 'Справка-вызов на сессию', requiresPlace: true, maxQuantity: 1 },
-    { id: '12', name: 'Справка для оформления карты МИР', maxQuantity: 1 },
+    { id: '5', name: 'Справка в Сбербанк', maxQuantity: 3 },
+    { id: '13', name: 'Справка, подтверждающая факт обучения в ПГНИУ', maxQuantity: 3 },
+    { id: '14', name: 'Справка, подтверждающая факт обучения в ПГНИУ (только для студентов колледжа)', maxQuantity: 3 },
+    { id: '7', name: 'Справка-вызов (без оплаты)', requiresPlace: true, maxQuantity: 1 },
   ],
-  certificates: [
-    { id: '10482', date: '24.11.2026', name: 'Справка об обучении', status: 'Готова к выдаче' },
-  ],
+  certificates: [],
 };
 
 function getCertStatusClass(status: string): string {
@@ -51,7 +53,7 @@ function getCertStatusClass(status: string): string {
 }
 
 export function CertificatesSection({ demoMode }: { demoMode?: boolean }) {
-  const [selectedId, setSelectedId] = useState('');
+  const [expandedId, setExpandedId] = useState<string | null>(null);
   const [quantity, setQuantity] = useState('1');
   const [place, setPlace] = useState('');
   const [note, setNote] = useState('');
@@ -67,37 +69,29 @@ export function CertificatesSection({ demoMode }: { demoMode?: boolean }) {
   const data = demoMode ? demoList : query.data;
   const available = data?.available ?? [];
 
-  useEffect(() => {
-    if (!selectedId && available.length > 0) {
-      setSelectedId(available[0].id);
-    }
-  }, [available, selectedId]);
-
-  const activeCert = available.find((c) => c.id === selectedId);
-
-  const handleOrder = async (e: React.FormEvent) => {
+  const handleOrder = async (e: React.FormEvent, certId: string, certName: string) => {
     e.preventDefault();
-    if (!selectedId) return;
     setFeedback(null);
 
     if (demoMode) {
       const next = {
         id: String(Math.floor(10000 + Math.random() * 89999)),
         date: new Date().toLocaleDateString('ru-RU'),
-        name: activeCert?.name ?? 'Справка',
+        name: certName,
         status: 'В обработке (демо)',
       };
       setDemoList((prev) => ({ ...prev, certificates: [next, ...prev.certificates] }));
       setPlace('');
       setNote('');
-      setFeedback({ ok: true, text: 'Демо-заявка на справку добавлена в список.' });
+      setExpandedId(null);
+      emitPush('Справка заказана (демо)', certName, 'success');
       return;
     }
 
     setSubmitting(true);
     try {
       await orderCertificate({
-        certificateId: selectedId,
+        certificateId: certId,
         quantity,
         delivery: '1',
         place,
@@ -105,8 +99,9 @@ export function CertificatesSection({ demoMode }: { demoMode?: boolean }) {
       });
       setPlace('');
       setNote('');
-      setFeedback({ ok: true, text: 'Заявка на справку успешно отправлена в ЕТИС!' });
-      emitPush('Справка заказана', activeCert?.name, 'success');
+      setExpandedId(null);
+      setFeedback({ ok: true, text: `Заявка на «${certName}» отправлена в ЕТИС!` });
+      emitPush('Справка заказана', certName, 'success');
       await query.refetch();
     } catch (err) {
       setFeedback({
@@ -119,103 +114,113 @@ export function CertificatesSection({ demoMode }: { demoMode?: boolean }) {
   };
 
   return (
-    <div className="reborn-main">
-      <h2 className="section-page-h2">Заказ справок</h2>
-
-      {data?.headerNotice && (
-        <div className="reborn-card muted" style={{ lineHeight: 1.5 }}>
-          {data.headerNotice}
-        </div>
-      )}
-
-      {query.isLoading && !demoMode && <div className="reborn-card muted">Загружаем справки из ЕТИС…</div>}
+    <div className="reborn-main reborn-stagger">
+      {query.isLoading && !demoMode && <AnnounceSkeletonList count={3} />}
       {query.error && !demoMode && (
         <div className="reborn-card muted">Ошибка: {(query.error as Error).message}</div>
       )}
 
-      {available.length > 0 && (
-        <form className="reborn-card" onSubmit={handleOrder} style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: '0.98rem' }}>
-            <Plus size={18} color="var(--color-accent-primary)" weight="bold" />
-            <span>Заказать новую справку</span>
-          </div>
-
-          <select
-            className="select"
-            value={selectedId}
-            onChange={(e) => setSelectedId(e.target.value)}
-            disabled={submitting}
-          >
-            {available.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-            <div>
-              <div className="pair-modal-label">КОЛИЧЕСТВО ЭКЗЕМПЛЯРОВ:</div>
-              <select
-                className="select"
-                value={quantity}
-                onChange={(e) => setQuantity(e.target.value)}
-                disabled={submitting}
-              >
-                {Array.from({ length: activeCert?.maxQuantity ?? 3 }, (_, i) => i + 1).map((n) => (
-                  <option key={n} value={String(n)}>
-                    {n} экз.
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <div className="pair-modal-label">ПОЛУЧЕНИЕ:</div>
-              <input className="input" value="Лично в деканате / МФЦ" readOnly />
-            </div>
-          </div>
-
-          {activeCert?.requiresPlace && (
-            <input
-              className="input"
-              placeholder="Место предъявления (обязательно для справки-вызова)"
-              value={place}
-              onChange={(e) => setPlace(e.target.value)}
-              required
-            />
-          )}
-
-          <input
-            className="input"
-            placeholder="Примечание к заказу (необязательно)"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-          />
-
-          {feedback && (
-            <div className={feedback.ok ? 'login-success-box' : 'login-error-box'}>
-              {feedback.ok ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
-              <span>{feedback.text}</span>
-            </div>
-          )}
-
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn btn-gradient" disabled={submitting}>
-              <FileText size={16} /> {submitting ? 'Отправляем…' : 'Заказать справку'}
-            </button>
-          </div>
-        </form>
+      {feedback && (
+        <div className={feedback.ok ? 'login-success-box' : 'login-error-box'}>
+          {feedback.ok ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
+          <span>{feedback.text}</span>
+        </div>
       )}
 
-      <div className="reborn-card grades-table-card">
-        <div className="grades-table-head">
-          <span>ЗАКАЗАННЫЕ СПРАВКИ</span>
-          <span>СТАТУС</span>
+      {/* Доступные справки — отдельные белые карточки с (+) слева как в Reborn */}
+      {available.length > 0 && (
+        <div className="cert-cards-stack">
+          {available.map((cert) => {
+            const isOpen = expandedId === cert.id;
+            return (
+              <div key={cert.id} className="reborn-card cert-action-card">
+                <button
+                  type="button"
+                  className="cert-card-trigger"
+                  onClick={() => {
+                    setExpandedId(isOpen ? null : cert.id);
+                    setQuantity('1');
+                    setPlace('');
+                    setNote('');
+                    setFeedback(null);
+                  }}
+                >
+                  <PlusCircle size={22} color="var(--color-accent-primary)" />
+                  <span className="cert-card-name">{cert.name}</span>
+                </button>
+
+                {isOpen && (
+                  <form
+                    className="cert-order-form"
+                    onSubmit={(e) => handleOrder(e, cert.id, cert.name)}
+                  >
+                    <div className="reborn-cp-row-2">
+                      <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                        <select
+                          value={quantity}
+                          onChange={(e) => setQuantity(e.target.value)}
+                          disabled={submitting}
+                        >
+                          {Array.from({ length: cert.maxQuantity ?? 3 }, (_, i) => i + 1).map((n) => (
+                            <option key={n} value={String(n)}>
+                              Количество: {n} экз.
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                        <input value="Лично в ОКО (корп. 8, каб. 214)" readOnly />
+                      </div>
+                    </div>
+
+                    {cert.requiresPlace && (
+                      <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                        <input
+                          placeholder="Место предъявления (обязательно)"
+                          value={place}
+                          onChange={(e) => setPlace(e.target.value)}
+                          required
+                        />
+                      </div>
+                    )}
+
+                    <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
+                      <input
+                        placeholder="Примечание (например, ФИО доверенного лица)"
+                        value={note}
+                        onChange={(e) => setNote(e.target.value)}
+                      />
+                    </div>
+
+                    <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+                      <button
+                        type="button"
+                        className="btn"
+                        onClick={() => setExpandedId(null)}
+                      >
+                        Отмена
+                      </button>
+                      <button type="submit" className="btn btn-gradient" disabled={submitting}>
+                        <FileText size={16} />
+                        {submitting ? 'Отправляем…' : 'Заказать'}
+                      </button>
+                    </div>
+                  </form>
+                )}
+              </div>
+            );
+          })}
         </div>
-        {(data?.certificates ?? []).length === 0 ? (
-          <div className="grades-row muted">Заказанных справок пока нет.</div>
-        ) : (
-          (data?.certificates ?? []).map((cert) => (
+      )}
+
+      {/* Заказанные справки — отображаются только если есть заявки */}
+      {(data?.certificates ?? []).length > 0 && (
+        <div className="reborn-card grades-table-card">
+          <div className="grades-table-head">
+            <span>ЗАКАЗАННЫЕ СПРАВКИ</span>
+            <span>СТАТУС</span>
+          </div>
+          {(data?.certificates ?? []).map((cert) => (
             <div key={cert.id} className="grades-row">
               <div>
                 <div style={{ fontWeight: 700 }}>{cert.name}</div>
@@ -239,15 +244,57 @@ export function CertificatesSection({ demoMode }: { demoMode?: boolean }) {
                 )}
               </div>
             </div>
-          ))
-        )}
-      </div>
-
-      {data?.footerNotice && (
-        <div className="reborn-card muted" style={{ fontSize: '0.84rem', lineHeight: 1.5 }}>
-          {data.footerNotice}
+          ))}
         </div>
       )}
+
+      {/* Две информационные карточки рядом + зелёный инфо-блок (1-в-1 со скриншотом 7) */}
+      <div className="cert-info-grid">
+        <div className="reborn-card cert-info-card">
+          <Timer size={22} color="var(--color-accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
+          <div className="cert-info-body">
+            <div>
+              Справки готовятся в течение <strong>3 рабочих дней</strong>.
+              <br />
+              Готовые документы выдаются в отделе кадров обучающихся (ОКО).
+            </div>
+            <div className="cert-info-muted">
+              Важно: не путайте с отделом кадров сотрудников.
+            </div>
+          </div>
+        </div>
+
+        <div className="reborn-card cert-info-card">
+          <MapPin size={22} color="var(--color-accent-primary)" style={{ flexShrink: 0, marginTop: 2 }} />
+          <div className="cert-info-body">
+            <div>
+              Корпус №8 ПГНИУ, <strong>каб. 214</strong>
+              <br />
+              Пн – Чт: 8:30 – 17:30 (Пт до 16:30)
+              <br />
+              Тел: (342) 2-396-135
+            </div>
+            <div className="cert-info-muted">
+              Суббота и воскресенье — выходные дни.
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div className="cert-green-notice">
+        <div className="cert-green-row">
+          <Info size={20} color="var(--color-green)" style={{ flexShrink: 0, marginTop: 1 }} />
+          <span>
+            Справки выдаются лично заявителю, либо доверенному лицу, если его ФИО будет написано в
+            «Примечаниях» при заказе справки.
+          </span>
+        </div>
+        <div className="cert-green-divider" />
+        <div className="cert-green-row strong">
+          <CheckCircle size={20} color="var(--color-green)" style={{ flexShrink: 0 }} />
+          <span>Просим отслеживать статус заявки в личном кабинете</span>
+        </div>
+      </div>
     </div>
   );
 }
@@ -256,9 +303,7 @@ export function CertificatesSection({ demoMode }: { demoMode?: boolean }) {
 const DEMO_PE_SLOTS: IPeSlotsPage = {
   title: 'Учебный период и количество занятий',
   tableHeaders: ['Неделя', 'План', 'Посещено', 'Статус'],
-  tableRows: [
-    ['Осенний семестр', '16', '12/16', 'Активно'],
-  ],
+  tableRows: [['Осенний семестр', '16', '12/16', 'Активно']],
   rules: [
     'Запись на занятия открывается каждую неделю на доступные спортивные секции и залы.',
     'Для получения зачёта необходимо посетить установленное количество занятий в семестре.',
@@ -341,7 +386,7 @@ export function PeSlotsSection({ demoMode }: { demoMode?: boolean }) {
   };
 
   return (
-    <div className="reborn-main">
+    <div className="reborn-main reborn-stagger">
       <h2 className="section-page-h2">{data?.title ?? 'Запись на физкультуру'}</h2>
 
       {query.isLoading && <div className="reborn-card muted">Загружаем слоты физкультуры…</div>}
@@ -466,27 +511,30 @@ export function PeSlotsSection({ demoMode }: { demoMode?: boolean }) {
   );
 }
 
-/* ==================== 3. АНКЕТИРОВАНИЕ ПО СЕМЕСТРУ (stu.term_test) ==================== */
-const DEMO_QUESTIONNAIRES: IQuestionnaireLink[] = [
-  { id: 'dq-1', name: 'Алгоритмы и структуры данных — Русаков С. В.', url: 'demo://q1', completed: false },
-  { id: 'dq-2', name: 'Операционные системы — Иванов Н. В.', completed: true },
-];
-
+/* ==================== 3. УНИВЕРСАЛЬНАЯ ФОРМА АНКЕТЫ / ОЦЕНКИ (Reborn 1-в-1, Скриншот 11) ==================== */
 const DEMO_QUESTIONNAIRE_FORM: IQuestionnaireForm = {
   meta: { p_demo: '1' },
-  teacherName: 'Русаков С. В.',
+  introTitle: 'Анкетирование',
+  introParagraphs: [
+    'Уважаемый студент! Просим оценить качество преподавания дисциплины. Материалы исследования помогут нам в совершенствовании учебного процесса. Чтобы заполнить анкету, оцените каждый пункт.',
+    'Мы гарантируем полную конфиденциальность полученной информации. Все результаты опроса будут проанализированы только в обобщенном виде.',
+  ],
   themes: [
     {
-      title: 'Качество преподавания дисциплины',
-      answerTitles: ['1', '2', '3', '4', '5'],
+      title: '',
+      answerTitles: [],
       questions: [
         {
-          text: 'Ясность и структурированность изложения материала',
-          options: [1, 2, 3, 4, 5].map((v) => ({ name: 'q_clarity', value: String(v) })),
+          text: 'Преподаватель даёт необходимый для освоения тем учебный материал в достаточном объёме.',
+          options: ['Отлично', 'Хорошо', 'Средне', 'Неудовлетворительно', 'Очень плохо'].map(
+            (label, i) => ({ name: 'q_material', value: String(5 - i), label }),
+          ),
         },
         {
-          text: 'Доступность консультаций и обратной связи',
-          options: [1, 2, 3, 4, 5].map((v) => ({ name: 'q_feedback', value: String(v) })),
+          text: 'Преподаватель проводит занятия в соответствии с расписанием.',
+          options: ['Отлично', 'Хорошо', 'Средне', 'Неудовлетворительно', 'Очень плохо'].map(
+            (label, i) => ({ name: 'q_schedule', value: String(5 - i), label }),
+          ),
         },
       ],
     },
@@ -494,59 +542,74 @@ const DEMO_QUESTIONNAIRE_FORM: IQuestionnaireForm = {
   commentFieldName: 'p_comment',
 };
 
-export function QuestionnairesSection({ demoMode }: { demoMode?: boolean }) {
-  const [activeLink, setActiveLink] = useState<IQuestionnaireLink | null>(null);
+interface QuestionnaireFormViewProps {
+  url: string;
+  title?: string;
+  subtitle?: string;
+  demoMode?: boolean;
+  onBack: () => void;
+  onSubmitted?: () => void;
+}
+
+export function QuestionnaireFormView({
+  url,
+  title,
+  subtitle,
+  demoMode,
+  onBack,
+  onSubmitted,
+}: QuestionnaireFormViewProps) {
   const [answers, setAnswers] = useState<Record<string, string>>({});
   const [comment, setComment] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [doneIds, setDoneIds] = useState<string[]>([]);
   const [statusMsg, setStatusMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const listQuery = useQuery({
-    queryKey: ['live-questionnaires'],
-    queryFn: () => (demoMode ? Promise.resolve(DEMO_QUESTIONNAIRES) : fetchQuestionnaires()),
+  const formQuery = useQuery({
+    queryKey: ['live-questionnaire-form', demoMode ? 'demo' : url],
+    queryFn: () =>
+      demoMode || url.startsWith('demo:')
+        ? Promise.resolve(DEMO_QUESTIONNAIRE_FORM)
+        : fetchQuestionnaireForm(url),
+    enabled: Boolean(url),
   });
 
-  const formQuery = useQuery({
-    queryKey: ['live-questionnaire-form', activeLink?.url],
-    queryFn: () =>
-      demoMode
-        ? Promise.resolve(DEMO_QUESTIONNAIRE_FORM)
-        : fetchQuestionnaireForm(activeLink!.url!),
-    enabled: Boolean(activeLink?.url),
-  });
+  const form = formQuery.data;
+  const allQuestions = form?.themes.flatMap((t) => t.questions) ?? [];
+  const answeredCount = allQuestions.filter((q) => {
+    const qName = q.options[0]?.name;
+    return qName && answers[qName] !== undefined;
+  }).length;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formQuery.data || !activeLink) return;
+    if (!form) return;
     setStatusMsg(null);
 
-    const payload: Record<string, string> = {
-      ...formQuery.data.meta,
-      ...answers,
-    };
-    if (formQuery.data.commentFieldName && comment.trim()) {
-      payload[formQuery.data.commentFieldName] = comment.trim();
+    const payload: Record<string, string> = { ...form.meta };
+    if (form.usesQueStr) {
+      payload.p_que_str = Object.entries(answers)
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(v)}`)
+        .join('&');
+    } else {
+      Object.assign(payload, answers);
+    }
+    if (form.commentFieldName && comment.trim()) {
+      payload[form.commentFieldName] = comment.trim();
     }
 
-    if (demoMode) {
-      setDoneIds((prev) => [...prev, activeLink.id]);
-      setActiveLink(null);
-      setAnswers({});
-      setComment('');
-      emitPush('Анкета отправлена (демо)', activeLink.name, 'success');
+    if (demoMode || url.startsWith('demo:')) {
+      emitPush('Отзыв отправлен', title || 'Спасибо за оценку!', 'success');
+      onSubmitted?.();
+      onBack();
       return;
     }
 
     setSubmitting(true);
     try {
-      await submitQuestionnaire(payload);
-      setDoneIds((prev) => [...prev, activeLink.id]);
-      setActiveLink(null);
-      setAnswers({});
-      setComment('');
-      emitPush('Анкета отправлена', activeLink.name, 'success');
-      await listQuery.refetch();
+      await submitQuestionnaire(payload, form.formAction);
+      emitPush('Отзыв отправлен', title || 'Спасибо за оценку!', 'success');
+      onSubmitted?.();
+      onBack();
     } catch (err) {
       setStatusMsg({
         ok: false,
@@ -557,136 +620,240 @@ export function QuestionnairesSection({ demoMode }: { demoMode?: boolean }) {
     }
   };
 
-  if (activeLink) {
-    const form = formQuery.data;
-    return (
-      <div className="reborn-main">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <button
-            type="button"
-            className="btn"
-            onClick={() => {
-              setActiveLink(null);
-              setAnswers({});
-              setComment('');
-              setStatusMsg(null);
-            }}
-          >
-            <ArrowLeft size={16} /> К списку анкет
-          </button>
-          <h2 className="section-page-h2" style={{ margin: 0 }}>{activeLink.name}</h2>
-        </div>
-
-        {formQuery.isLoading && <div className="reborn-card muted">Загружаем вопросы анкеты…</div>}
-        {formQuery.error && (
-          <div className="reborn-card muted">Ошибка: {(formQuery.error as Error).message}</div>
+  return (
+    <div className="reborn-main reborn-stagger">
+      <div className="tpr-top-bar">
+        <button type="button" className="tpr-back-btn primary" onClick={onBack}>
+          <ArrowLeft size={18} weight="bold" />
+          <span>Назад</span>
+        </button>
+        {allQuestions.length > 0 && (
+          <span className="survey-progress-pill">
+            Отвечено: {answeredCount} из {allQuestions.length}
+          </span>
         )}
+      </div>
 
-        {form && (
-          <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-            {form.teacherName && (
-              <div className="reborn-card" style={{ padding: 14, fontWeight: 700 }}>
-                Преподаватель: {form.teacherName}
+      {formQuery.isLoading && <AnnounceSkeletonList count={3} />}
+      {formQuery.error && (
+        <div className="reborn-card muted">Ошибка: {(formQuery.error as Error).message}</div>
+      )}
+
+      {form && (
+        <form onSubmit={handleSubmit} className="survey-form-stack reborn-stagger">
+          <section className="reborn-card survey-intro-card">
+            <div className="survey-intro-head">
+              <ClipboardText size={22} color="var(--color-accent-primary)" />
+              <h3>{form.introTitle || 'Анкетирование'}</h3>
+            </div>
+            {(title || subtitle) && (
+              <div className="survey-intro-subject">
+                <strong>{title}</strong>
+                {subtitle && <span className="muted"> · {subtitle}</span>}
               </div>
             )}
-
-            {form.themes.map((theme, tIdx) => (
-              <section key={tIdx} className="reborn-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 14 }}>
-                <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>{theme.title}</div>
-                {theme.questions.map((q, qIdx) => (
-                  <div key={qIdx} style={{ display: 'flex', flexDirection: 'column', gap: 8, paddingTop: qIdx > 0 ? 10 : 0, borderTop: qIdx > 0 ? '1px solid var(--color-divider)' : 'none' }}>
-                    <div style={{ fontSize: '0.9rem', fontWeight: 600 }}>{q.text}</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                      {q.options.map((opt, oIdx) => {
-                        const checked = answers[opt.name] === opt.value;
-                        const label = theme.answerTitles[oIdx] || opt.value;
-                        return (
-                          <button
-                            key={oIdx}
-                            type="button"
-                            className={`btn ${checked ? 'btn-gradient' : ''}`}
-                            style={{ padding: '6px 14px', fontSize: '0.84rem' }}
-                            onClick={() => setAnswers((prev) => ({ ...prev, [opt.name]: opt.value }))}
-                          >
-                            {label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </section>
+            {form.introParagraphs?.map((p, idx) => (
+              <p key={idx} className="survey-intro-p">
+                {p}
+              </p>
             ))}
+          </section>
 
-            {form.commentFieldName && (
-              <div className="reborn-card" style={{ padding: 16 }}>
-                <div className="pair-modal-label">ДОПОЛНИТЕЛЬНЫЙ КОММЕНТАРИЙ (НЕОБЯЗАТЕЛЬНО):</div>
-                <textarea
-                  className="textarea"
-                  rows={3}
-                  placeholder="Ваши пожелания или отзыв о курсе…"
-                  value={comment}
-                  onChange={(e) => setComment(e.target.value)}
-                />
-              </div>
-            )}
+          {allQuestions.length === 0 && (
+            <div className="reborn-card muted" style={{ padding: 20 }}>
+              Вопросы для этой формы не найдены или оценка уже была отправлена ранее.
+            </div>
+          )}
 
-            {statusMsg && (
-              <div className={statusMsg.ok ? 'login-success-box' : 'login-error-box'}>
-                <WarningCircle size={17} weight="fill" />
-                <span>{statusMsg.text}</span>
-              </div>
-            )}
+          {form.themes.map((theme, tIdx) => (
+            <div key={tIdx} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {theme.title && <h3 className="subject-heading">{theme.title}</h3>}
+              {theme.questions.map((q, qIdx) => (
+                <section key={`${tIdx}-${qIdx}`} className="reborn-card survey-question-card">
+                  <div className="survey-question-title">{q.text}</div>
+                  <div className="survey-options-list">
+                    {q.options.map((opt, oIdx) => {
+                      const checked = answers[opt.name] === opt.value;
+                      const label = opt.label || theme.answerTitles[oIdx] || opt.value;
+                      return (
+                        <button
+                          key={oIdx}
+                          type="button"
+                          className={`survey-option-pill ${checked ? 'selected' : ''}`}
+                          onClick={() =>
+                            setAnswers((prev) => ({ ...prev, [opt.name]: opt.value }))
+                          }
+                        >
+                          <span>{label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </section>
+              ))}
+            </div>
+          ))}
 
+          {form.commentFieldName && (
+            <section className="reborn-card survey-question-card">
+              <div className="survey-question-title">Комментарий (необязательно)</div>
+              <textarea
+                className="reborn-diary-textarea"
+                style={{ background: 'var(--color-input)', boxShadow: 'none' }}
+                rows={3}
+                placeholder="Ваши пожелания или отзыв…"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+              />
+            </section>
+          )}
+
+          {statusMsg && (
+            <div className={statusMsg.ok ? 'login-success-box' : 'login-error-box'}>
+              <WarningCircle size={17} weight="fill" />
+              <span>{statusMsg.text}</span>
+            </div>
+          )}
+
+          {allQuestions.length > 0 && (
             <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-              <button type="submit" className="btn btn-gradient" disabled={submitting}>
+              <button
+                type="submit"
+                className="btn btn-gradient"
+                style={{ padding: '11px 22px', fontSize: '0.93rem' }}
+                disabled={submitting || answeredCount < allQuestions.length}
+              >
                 <PaperPlaneTilt size={16} weight="fill" />
                 {submitting ? 'Отправляем…' : 'Отправить анкету'}
               </button>
             </div>
-          </form>
-        )}
-      </div>
+          )}
+        </form>
+      )}
+    </div>
+  );
+}
+
+/* ==================== 4. АНКЕТИРОВАНИЕ ПО СЕМЕСТРУ (stu.term_test — Reborn 1-в-1, Скриншот 9) ==================== */
+const DEMO_QUESTIONNAIRES: IQuestionnaireLink[] = [
+  {
+    id: 'dq-1',
+    name: 'Количественные и качественные методы анализа политических текстов (лек, практ) (Назукина М. В.)',
+    subject: 'Количественные и качественные методы анализа политических текстов',
+    teacher: 'Назукина М. В.',
+    types: ['лек', 'практ'],
+    url: 'demo:q1',
+    completed: false,
+  },
+  {
+    id: 'dq-2',
+    name: 'Научно-исследовательский семинар по политическим исследованиям (практ) (Сулимов К. А.)',
+    subject: 'Научно-исследовательский семинар по политическим исследованиям',
+    teacher: 'Сулимов К. А.',
+    types: ['практ'],
+    url: 'demo:q2',
+    completed: false,
+  },
+];
+
+function getReviewTypeColor(types?: string[]): string {
+  const main = types?.[0]?.toLowerCase() ?? '';
+  if (main === 'лек') return 'var(--color-blue)';
+  if (main === 'практ') return 'var(--color-green)';
+  if (main === 'лаб') return 'var(--color-warning)';
+  if (main === 'экз') return 'var(--color-red)';
+  return 'var(--color-blue)';
+}
+
+function getReviewBadgeStyle(t: string): { bg: string; color: string; label: string } {
+  const low = t.toLowerCase();
+  if (low === 'лек') return { bg: 'rgba(0, 122, 255, 0.12)', color: 'var(--color-blue)', label: 'ЛЕК' };
+  if (low === 'практ') return { bg: 'rgba(52, 199, 89, 0.12)', color: 'var(--color-green)', label: 'ПРАКТ' };
+  if (low === 'лаб') return { bg: 'rgba(255, 149, 0, 0.12)', color: 'var(--color-warning)', label: 'ЛАБ' };
+  if (low === 'экз') return { bg: 'rgba(255, 59, 48, 0.12)', color: 'var(--color-red)', label: 'ЗАЧ/ЭКЗ' };
+  return { bg: 'var(--color-highlight)', color: 'var(--color-text-secondary)', label: t.toUpperCase() };
+}
+
+export function QuestionnairesSection({ demoMode }: { demoMode?: boolean }) {
+  const [activeLink, setActiveLink] = useState<IQuestionnaireLink | null>(null);
+  const [doneIds, setDoneIds] = useState<string[]>([]);
+
+  const listQuery = useQuery({
+    queryKey: ['live-questionnaires'],
+    queryFn: () => (demoMode ? Promise.resolve(DEMO_QUESTIONNAIRES) : fetchQuestionnaires()),
+  });
+
+  if (activeLink?.url) {
+    return (
+      <QuestionnaireFormView
+        url={activeLink.url}
+        title={activeLink.subject || activeLink.name}
+        subtitle={activeLink.teacher}
+        demoMode={demoMode}
+        onBack={() => setActiveLink(null)}
+        onSubmitted={() => {
+          setDoneIds((prev) => [...prev, activeLink.id]);
+          void listQuery.refetch();
+        }}
+      />
     );
   }
 
-  const list = listQuery.data ?? [];
+  const list = (listQuery.data ?? []).filter((item) => !item.completed && !doneIds.includes(item.id));
 
   return (
-    <div className="reborn-main">
-      <h2 className="section-page-h2">Анкетирование по семестру</h2>
-      {listQuery.isLoading && <div className="reborn-card muted">Загружаем список анкет…</div>}
+    <div className="reborn-main reborn-stagger">
+      {listQuery.isLoading && <AnnounceSkeletonList count={3} />}
       {listQuery.error && (
         <div className="reborn-card muted">Ошибка: {(listQuery.error as Error).message}</div>
       )}
       {!listQuery.isLoading && list.length === 0 && (
-        <div className="reborn-card muted">Активных анкет для прохождения сейчас нет.</div>
+        <div className="reborn-card muted" style={{ padding: 20 }}>
+          Активных анкет для прохождения сейчас нет.
+        </div>
       )}
 
       {list.length > 0 && (
-        <div className="reborn-card grades-table-card">
-          <div className="grades-table-head">
-            <span>ДИСЦИПЛИНА / ПРЕПОДАВАТЕЛЬ</span>
-            <span>СТАТУС</span>
-          </div>
+        <div className="reborn-card review-list-card">
           {list.map((item) => {
-            const isDone = item.completed || doneIds.includes(item.id);
+            const titleColor = getReviewTypeColor(item.types);
             return (
-              <div key={item.id} className="grades-row">
-                <span style={{ fontWeight: 600 }}>{item.name}</span>
-                {isDone || !item.url ? (
-                  <span className="grade-badge g5">Пройдено</span>
-                ) : (
-                  <button
-                    type="button"
-                    className="btn btn-gradient"
-                    style={{ padding: '6px 14px', fontSize: '0.82rem' }}
-                    onClick={() => setActiveLink(item)}
-                  >
-                    Пройти
-                  </button>
+              <button
+                key={item.id}
+                type="button"
+                className="review-list-row"
+                disabled={!item.url}
+                onClick={() => item.url && setActiveLink(item)}
+              >
+                <div className="review-row-left">
+                  <div className="review-row-title" style={{ color: titleColor }}>
+                    {item.subject || item.name}
+                  </div>
+                  {item.types && item.types.length > 0 && (
+                    <div className="review-row-badges">
+                      {item.types.map((tp, idx) => {
+                        const b = getReviewBadgeStyle(tp);
+                        return (
+                          <span
+                            key={`${tp}-${idx}`}
+                            className="review-type-pill"
+                            style={{ background: b.bg, color: b.color }}
+                          >
+                            {b.label}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+
+                {item.teacher && (
+                  <div className="review-row-teacher">
+                    <User size={16} />
+                    <span>{item.teacher}</span>
+                  </div>
                 )}
-              </div>
+              </button>
             );
           })}
         </div>

@@ -76,6 +76,7 @@ import {
   WeeklySummaryModal,
 } from './components/TimetableModals';
 import { SubjectPageView } from './components/SubjectPageView';
+import { QuestionnaireFormView } from './components/RecordsSections';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
 import { ReauthModal } from './components/ReauthModal';
 import { MarksSkeletonList, TimetableSkeletonList } from './components/Skeletons';
@@ -149,6 +150,7 @@ export function App() {
   const [activePair, setActivePair] = useState<{ pair: IPair; dayIso?: string } | null>(null);
   const [activeSubjectPair, setActiveSubjectPair] = useState<IPair | null>(null);
   const [activeThemeRef, setActiveThemeRef] = useState<{ href: string; title: string } | null>(null);
+  const [activeEvalRef, setActiveEvalRef] = useState<{ url: string; title: string; subtitle?: string } | null>(null);
   const [modalFromDrawer, setModalFromDrawer] = useState(false);
 
   const prevMarksSignatureRef = useRef<Map<number, string>>(new Map());
@@ -323,6 +325,7 @@ export function App() {
         setActivePair(null);
         setActiveSubjectPair(null);
         setActiveThemeRef(null);
+        setActiveEvalRef(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -962,6 +965,7 @@ export function App() {
         onSelectPage={(page) => {
           setActiveSubjectPair(null);
           setActiveThemeRef(null);
+          setActiveEvalRef(null);
           setActivePage(page);
         }}
         onOpenSearch={(fromDrawer) => {
@@ -1020,16 +1024,27 @@ export function App() {
           </div>
         )}
 
-        {activePage === 'timetable' && activeSubjectPair && (
+        {activeEvalRef && (
+          <QuestionnaireFormView
+            url={activeEvalRef.url}
+            title={activeEvalRef.title}
+            subtitle={activeEvalRef.subtitle}
+            demoMode={demoMode}
+            onBack={() => setActiveEvalRef(null)}
+          />
+        )}
+
+        {!activeEvalRef && activePage === 'timetable' && activeSubjectPair && (
           <SubjectPageView
             pair={activeSubjectPair}
             timetable={timetable}
             demoMode={demoMode}
+            onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
             onBack={() => setActiveSubjectPair(null)}
           />
         )}
 
-        {activePage === 'timetable' && !activeSubjectPair && (
+        {!activeEvalRef && activePage === 'timetable' && !activeSubjectPair && (
           <>
             {!timetable && timetableQuery.isLoading && <TimetableSkeletonList />}
             {!timetable && timetableQuery.error && (
@@ -1058,22 +1073,24 @@ export function App() {
                 }}
                 onOpenPairModal={(pair, dayIso) => setActivePair({ pair, dayIso })}
                 onOpenSubjectInfo={(pair) => setActiveSubjectPair(pair)}
+                onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
               />
             )}
           </>
         )}
 
-        {activePage === 'marks' && activeThemeRef && (
+        {!activeEvalRef && activePage === 'marks' && activeThemeRef && (
           <SubjectPageView
             initialHref={activeThemeRef.href}
             initialTitle={activeThemeRef.title}
             timetable={timetable}
             demoMode={demoMode}
+            onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
             onBack={() => setActiveThemeRef(null)}
           />
         )}
 
-        {activePage === 'marks' && !activeThemeRef && (
+        {!activeEvalRef && activePage === 'marks' && !activeThemeRef && (
           <>
             {!marksQuery.data && marksQuery.isLoading && <MarksSkeletonList />}
             {!marksQuery.data && marksQuery.error && (
@@ -1097,8 +1114,9 @@ export function App() {
           </>
         )}
 
-        {activePage !== 'timetable' && activePage !== 'marks' && (
+        {!activeEvalRef && activePage !== 'timetable' && activePage !== 'marks' && (
           <SectionsView
+            key={activePage}
             page={activePage}
             messagesPage={messagesQuery.data}
             announces={announcesQuery.data ?? []}

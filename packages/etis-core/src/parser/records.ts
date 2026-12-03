@@ -212,34 +212,73 @@ export function parsePeSlotsPage(html: string): IPeSlotsPage {
 }
 
 /**
- * Парсер списка анкетирований (/pls/stu_cus_et/stu.term_test), из ETIS-mobile.
+ * Парсер списка анкетирований (/pls/stu_cus_et/stu.term_test), 1-в-1 как в Reborn term-test.js.
  */
 export function parseQuestionnaireList(html: string): IQuestionnaireLink[] {
   const $ = cheerio.load(html);
-  const list = $('.list');
+  const list = $('.list').first();
   const items: IQuestionnaireLink[] = [];
 
+  const parseEntry = (idx: number, fullText: string, linkText: string, url?: string) => {
+    const rawTeacher = clean(fullText.replace(linkText, '')).replace(/[()]/g, '').trim();
+    let cleanTitle = clean(linkText || fullText);
+    const types: string[] = [];
+
+    const typesMatch = cleanTitle.match(/\(([^)]+)\)\s*$/);
+    if (typesMatch) {
+      cleanTitle = cleanTitle.slice(0, typesMatch.index).trim();
+      typesMatch[1]
+        .toLowerCase()
+        .split(',')
+        .map((t) => clean(t))
+        .filter(Boolean)
+        .forEach((t) => {
+          if (t.includes('лек')) types.push('лек');
+          else if (t.includes('практ')) types.push('практ');
+          else if (t.includes('лаб')) types.push('лаб');
+          else if (t.includes('зач') || t.includes('экз')) types.push('экз');
+        });
+    }
+
+    // Если преподаватель остался в скобках в конце (когда linkText был пустой)
+    let teacher = rawTeacher;
+    if (!teacher) {
+      const mTeacher = cleanTitle.match(/\(([А-ЯЁ][а-яё-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.)\)\s*$/);
+      if (mTeacher) {
+        teacher = mTeacher[1];
+        cleanTitle = cleanTitle.slice(0, mTeacher.index).trim();
+      }
+    }
+
+    items.push({
+      id: `q-${idx}`,
+      name: clean(fullText),
+      subject: cleanTitle,
+      teacher: teacher || undefined,
+      types: types.length > 0 ? types : undefined,
+      url,
+      completed: !url,
+    });
+  };
+
   if (list.length) {
-    list.children().each((idx, el) => {
+    list.children('li').each((idx, el) => {
       const node = $(el);
-      const name = clean(node.text());
-      if (!name) return;
-      const url = node.find('a').first().attr('href')?.trim();
-      items.push({
-        id: `q-${idx}`,
-        name,
-        url,
-        completed: !url,
-      });
+      const fullText = clean(node.text());
+      if (!fullText) return;
+      const a = node.find('a').first();
+      const linkText = a.length ? clean(a.text()) : '';
+      const url = a.attr('href')?.trim();
+      parseEntry(idx, fullText, linkText, url);
     });
   } else {
     const root = $('.span9').last().length ? $('.span9').last() : $('body');
-    root.find('a[href*="term_test"], a[href*="est"]').each((idx, aEl) => {
+    root.find('a[href*="term_test"], a[href*="estimate_"]').each((idx, aEl) => {
       const a = $(aEl);
       const name = clean(a.text());
       const url = a.attr('href')?.trim();
       if (name && url) {
-        items.push({ id: `q-${idx}`, name, url, completed: false });
+        parseEntry(idx, name, name, url);
       }
     });
   }
@@ -248,90 +287,194 @@ export function parseQuestionnaireList(html: string): IQuestionnaireLink[] {
 }
 
 /**
- * Парсер анкеты преподавателя (/pls/stu_cus_et/stu.term_test?...), из ETIS-mobile.
+ * Универсальный парсер анкет ЕТИС:
+ * - stu.term_test?... (анкетирование по семестру)
+ * - cust.estimate_tt_form?... (оценка занятия из расписания)
+ * - cust.estimate_tpr_form?... (отзыв по дисциплине со страницы УМК)
+ * Поддерживает современный формат `.question > ul > li > label > input[type="radio"]` и табличный fallback.
  */
 export function parseQuestionnaireForm(html: string): IQuestionnaireForm {
   const $ = cheerio.load(html);
-  const form = $('.que_form').first().length ? $('.que_form').first() : $('form').first();
+  const root = $('.span9').last().length ? $('.span9').last() : $('body');
+  const form =
+    root.find('form.que_form').first().length
+      ? root.find('form.que_form').first()
+      : root.find('form[name="estimate"]').first().length
+        ? root.find('form[name="estimate"]').first()
+        : root.find('form').first();
 
   const meta: Record<string, string> = {};
-  let teacherName: string | undefined;
-  let teacherId: string | undefined;
-  const themes: IQuestionnaireTheme[] = [];
+  const formAction = form.attr('action')?.trim() || undefined;
+  let usesQueStr = false;
   let commentFieldName: string | undefined;
 
   form.find('input[type="hidden"]').each((_, el) => {
     const name = $(el).attr('name');
-    if (name) meta[name] = $(el).attr('value') ?? '';
+    if (name) {
+      meta[name] = $(el).attr('value') ?? '';
+      if (name === 'p_que_str') usesQueStr = true;
+    }
   });
+  if (form.find('#p_que_str').length > 0) usesQueStr = true;
 
   const textarea = form.find('textarea').first();
   if (textarea.length && textarea.attr('name')) {
     commentFieldName = textarea.attr('name')!;
   }
 
-  let themeIdx = -1;
-  form.children().each((_, el) => {
-    const node = $(el);
-
-    if (node.hasClass('question')) {
-      const inp = node.find('input').first();
-      if (inp.length) {
-        teacherId = inp.attr('value') ?? undefined;
-        teacherName = clean(inp.parent().text()) || undefined;
-        const inpName = inp.attr('name');
-        if (inpName && teacherId) meta[inpName] = teacherId;
-      }
-    }
-
-    if (node.is('h3')) {
-      themeIdx += 1;
-      themes.push({
-        title: clean(node.text()),
-        answerTitles: [],
-        questions: [],
-      });
-    }
-
-    if (node.hasClass('question_table') || node.is('table')) {
-      if (themeIdx < 0) {
-        themeIdx = 0;
-        themes.push({ title: 'Вопросы анкеты', answerTitles: [], questions: [] });
-      }
-      node.find('tr').each((trIdx, trEl) => {
-        const tr = $(trEl);
-        const cells = tr.children('td, th');
-        if (trIdx === 0) {
-          cells.each((cIdx, cell) => {
-            if (cIdx === 0) return;
-            themes[themeIdx]?.answerTitles.push(clean($(cell).text()));
-          });
-          return;
-        }
-
-        const q: IQuestionnaireQuestion = { text: '', options: [] };
-        tr.find('td').each((cIdx, tdEl) => {
-          const td = $(tdEl);
-          if (td.hasClass('text') || (cIdx === 0 && !td.find('input').length)) {
-            q.text = clean(td.text());
-          } else {
-            const inp = td.find('input').first();
-            if (inp.length && inp.attr('name')) {
-              q.options.push({
-                name: inp.attr('name')!,
-                value: inp.attr('value') ?? '',
-              });
-            }
-          }
-        });
-        if (q.text && q.options.length > 0) {
-          themes[themeIdx]?.questions.push(q);
-        }
-      });
+  // Извлекаем вводный текст анкеты (заголовок + абзацы до первого .question / формы)
+  const introTitle =
+    clean(root.find('h2, h3').first().text()) || 'Анкетирование';
+  const introParagraphs: string[] = [];
+  const introScope = root.find('.review').first().length ? root.find('.review').first() : root;
+  introScope.find('p').each((_, pEl) => {
+    const p = $(pEl);
+    if (p.closest('.question').length > 0 || p.closest('form').length > 0) return;
+    const txt = clean(p.text());
+    if (txt && txt.length > 8 && !introParagraphs.includes(txt)) {
+      introParagraphs.push(txt);
     }
   });
+  // Иногда введение лежит прямо внутри формы до первого .question
+  if (introParagraphs.length === 0) {
+    form.find('p').each((_, pEl) => {
+      const p = $(pEl);
+      if (p.closest('.question').length > 0) return;
+      const txt = clean(p.text());
+      if (txt && txt.length > 15 && !introParagraphs.includes(txt)) {
+        introParagraphs.push(txt);
+      }
+    });
+  }
 
-  return { meta, teacherName, teacherId, themes, commentFieldName };
+  const themes: IQuestionnaireTheme[] = [];
+
+  // 1. Современный формат ЕТИС: блоки `.question` с `input[type="radio"]`
+  const questionEls = form.find('.question');
+  if (questionEls.length > 0) {
+    const questions: IQuestionnaireQuestion[] = [];
+    questionEls.each((_, qEl) => {
+      const qNode = $(qEl);
+      const radios = qNode.find('input[type="radio"]');
+      if (radios.length === 0) return;
+
+      // Текст вопроса — всё внутри .question кроме списка вариантов (ul/ol/table/label)
+      const clone = qNode.clone();
+      clone.find('ul, ol, table, label, input, select, textarea, script, style').remove();
+      let qText = clean(clone.text());
+      if (!qText) {
+        qText = clean(qNode.find('b, strong, h4, h3, .q_text, .question_title').first().text());
+      }
+
+      const options: { name: string; value: string; label?: string }[] = [];
+      radios.each((__, rEl) => {
+        const r = $(rEl);
+        const name = r.attr('name')?.trim();
+        const value = r.attr('value') ?? '';
+        if (!name) return;
+
+        const labelNode = r.closest('label');
+        let optLabel = '';
+        if (labelNode.length) {
+          const lClone = labelNode.clone();
+          lClone.find('input, select').remove();
+          optLabel = clean(lClone.text());
+        }
+        if (!optLabel) {
+          const liNode = r.closest('li');
+          if (liNode.length) {
+            const liClone = liNode.clone();
+            liClone.find('input, select').remove();
+            optLabel = clean(liClone.text());
+          }
+        }
+        if (!optLabel) {
+          optLabel = value;
+        }
+
+        options.push({ name, value, label: optLabel });
+      });
+
+      if (options.length > 0) {
+        questions.push({
+          text: qText || 'Оцените утверждение',
+          options,
+        });
+      }
+    });
+
+    if (questions.length > 0) {
+      themes.push({
+        title: '',
+        answerTitles: [],
+        questions,
+      });
+    }
+  }
+
+  // 2. Fallback: старый табличный формат `table.question_table`
+  if (themes.length === 0) {
+    let themeIdx = -1;
+    form.children().each((_, el) => {
+      const node = $(el);
+      if (node.is('h3')) {
+        themeIdx += 1;
+        themes.push({
+          title: clean(node.text()),
+          answerTitles: [],
+          questions: [],
+        });
+      }
+
+      if (node.hasClass('question_table') || node.is('table')) {
+        if (themeIdx < 0) {
+          themeIdx = 0;
+          themes.push({ title: 'Вопросы анкеты', answerTitles: [], questions: [] });
+        }
+        node.find('tr').each((trIdx, trEl) => {
+          const tr = $(trEl);
+          const cells = tr.children('td, th');
+          if (trIdx === 0) {
+            cells.each((cIdx, cell) => {
+              if (cIdx === 0) return;
+              themes[themeIdx]?.answerTitles.push(clean($(cell).text()));
+            });
+            return;
+          }
+
+          const q: IQuestionnaireQuestion = { text: '', options: [] };
+          tr.find('td').each((cIdx, tdEl) => {
+            const td = $(tdEl);
+            if (td.hasClass('text') || (cIdx === 0 && !td.find('input').length)) {
+              q.text = clean(td.text());
+            } else {
+              const inp = td.find('input').first();
+              if (inp.length && inp.attr('name')) {
+                q.options.push({
+                  name: inp.attr('name')!,
+                  value: inp.attr('value') ?? '',
+                  label: themes[themeIdx]?.answerTitles[cIdx - 1] || inp.attr('value') || '',
+                });
+              }
+            }
+          });
+          if (q.text && q.options.length > 0) {
+            themes[themeIdx]?.questions.push(q);
+          }
+        });
+      }
+    });
+  }
+
+  return {
+    meta,
+    formAction,
+    usesQueStr,
+    introTitle,
+    introParagraphs: introParagraphs.length > 0 ? introParagraphs : undefined,
+    themes,
+    commentFieldName,
+  };
 }
 
 /* ==================== ПАРСЕР ПУБЛИЧНОГО ГОСТЕВОГО РАСПИСАНИЯ ПГНИУ ==================== */

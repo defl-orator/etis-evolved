@@ -5,11 +5,13 @@ import {
   cutCertificateViewHtml,
   parseCertificatesPage,
   parseGenericEtisPage,
+  parseLibraryPage,
   parsePeSlotsPage,
   parsePublicTimetableHtml,
   parseQuestionnaireForm,
   parseQuestionnaireList,
   parseSubjectOrThemePage,
+  parseTeachersPage,
   type IGuestAudience,
   type IGuestFaculty,
   type IGuestGroup,
@@ -136,6 +138,55 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     } catch (err) {
       return c.json(
         { ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить описание дисциплины' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.5 ПРЕПОДАВАТЕЛИ (stu.teachers) ==================== */
+  app.get('/api/teachers', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    try {
+      const { html, unauthorized } = await fetchEtisPage('stu.teachers', session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      return c.json({ ok: true, data: parseTeachersPage(html) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки преподавателей' },
+        502,
+      );
+    }
+  });
+
+  /* ==================== 0.6 БИБЛИОТЕКА (stu.library & lib_search.get_books) ==================== */
+  app.get('/api/library', async (c) => {
+    const session = readSession(c);
+    if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+
+    const rawMode = c.req.query('mode')?.trim() ?? 'recommend';
+    const mode: 'recommend' | 'catalog' | 'history' =
+      rawMode === 'catalog' || rawMode === 'history' ? rawMode : 'recommend';
+    const q = c.req.query('q')?.trim() ?? '';
+
+    try {
+      const target =
+        mode === 'catalog' && q.length >= 2
+          ? `lib_search.get_books?p_filter=${encodeURIComponent(q)}`
+          : `stu.library?p_mode=${mode}`;
+      const { html, unauthorized } = await fetchEtisPage(target, session);
+      if (unauthorized) {
+        deleteCookie(c, SESSION_COOKIE, { path: '/' });
+        return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      }
+      return c.json({ ok: true, data: parseLibraryPage(html, mode) });
+    } catch (err) {
+      return c.json(
+        { ok: false, error: err instanceof Error ? err.message : 'Ошибка загрузки библиотеки' },
         502,
       );
     }
@@ -310,16 +361,22 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const body = await c.req
-      .json<{ fields?: Record<string, string> }>()
-      .catch(() => ({} as { fields?: Record<string, string> }));
+      .json<{ action?: string; fields?: Record<string, string> }>()
+      .catch(() => ({} as { action?: string; fields?: Record<string, string> }));
 
     const fields = body.fields ?? {};
     if (Object.keys(fields).length === 0) {
       return c.json({ ok: false, error: 'Анкета не заполнена' }, 400);
     }
 
+    const rawAction = (body.action ?? '').trim().replace(/^\/+/, '');
+    const safeAction =
+      rawAction && /^[a-z0-9_.-]+(\?[^#\s]*)?$/i.test(rawAction) && !rawAction.includes('..')
+        ? rawAction
+        : 'stu.term_test_save';
+
     try {
-      const { html, unauthorized } = await postEtisForm('stu.term_test_save', session, fields);
+      const { html, unauthorized } = await postEtisForm(safeAction, session, fields);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);

@@ -443,28 +443,30 @@ export function MarksView({
         })}
       </div>
 
-      {/* 2-я строка: Единая внешняя капсула, внутри неё капсула семестров + капсула [🔍 | 🏆]; при поиске (или Ctrl+F) поиск заменяет весь тулбар */}
+      {/* 2-я строка: Единая внешняя капсула, внутри неё капсула семестров + капсула [🔍 | 🏆]; при поиске (или Ctrl+F) серая пилюля + отдельный круглый X */}
       <div className={`semester-unified-bar ${searchOpen ? 'is-searching' : ''}`}>
         {searchOpen ? (
-          <div className="semester-inline-search">
-            <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
-            <input
-              ref={searchInputRef}
-              autoFocus
-              placeholder="Поиск по дисциплине или теме КТ…"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
+          <div className="reborn-toolbar-search-row">
+            <div className="toolbar-search-pill">
+              <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
+              <input
+                ref={searchInputRef}
+                autoFocus
+                placeholder="Поиск..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+            </div>
             <button
               type="button"
-              className="toolbar-search-close-btn"
+              className="toolbar-search-close-circle"
               onClick={() => {
                 setQuery('');
                 setSearchOpen(false);
               }}
               title="Закрыть поиск (Esc)"
             >
-              <X size={15} />
+              <X size={16} />
             </button>
           </div>
         ) : (
@@ -510,7 +512,7 @@ export function MarksView({
 
       {/* Вкладка 1: Оценки за сессии */}
       {subTab === 'sessions' && (
-        <>
+        <div key="marks-sessions" className="reborn-stagger tt-days-stack">
           {historyLoading && <MarksSkeletonList />}
           {!historyLoading && filteredHistory.length === 0 && (
             <div className="reborn-card muted">
@@ -538,12 +540,12 @@ export function MarksView({
               </div>
             </section>
           ))}
-        </>
+        </div>
       )}
 
       {/* Вкладка 2: Оценки в семестре (1-в-1 как в ЕТИС REBORN!) */}
       {subTab === 'semester' && (
-        <>
+        <div key={`marks-sem-${selectedSem}`} className="reborn-stagger tt-days-stack">
           {semesterLoading ? (
             <MarksSkeletonList />
           ) : (
@@ -771,7 +773,7 @@ export function MarksView({
           })}
             </>
           )}
-        </>
+        </div>
       )}
 
       {/* Вкладка 3: Итоговый рейтинг за семестр */}

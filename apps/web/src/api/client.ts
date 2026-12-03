@@ -7,6 +7,7 @@ import type {
   IGuestFaculty,
   IGuestGroup,
   IGuestTeacher,
+  ILibraryPage,
   IMessage,
   IMessagesPage,
   IPeSlotsPage,
@@ -18,6 +19,7 @@ import type {
   ISessionMarks,
   ISubjectDetailPage,
   ITeachPlanSemester,
+  ITeachersPage,
   ITimeTable,
   StudentInfo,
 } from '@etis-pwa/core';
@@ -276,6 +278,19 @@ export function fetchSubjectDetails(href: string): Promise<ISubjectDetailPage> {
   return apiFetch<ISubjectDetailPage>(`/api/subject?href=${encodeURIComponent(href)}`);
 }
 
+export function fetchTeachers(): Promise<ITeachersPage> {
+  return apiFetch<ITeachersPage>('/api/teachers');
+}
+
+export function fetchLibrary(
+  mode: 'recommend' | 'catalog' | 'history' = 'recommend',
+  q?: string,
+): Promise<ILibraryPage> {
+  const params = new URLSearchParams({ mode });
+  if (q && q.trim()) params.set('q', q.trim());
+  return apiFetch<ILibraryPage>(`/api/library?${params.toString()}`);
+}
+
 /* ==================== СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
 export function fetchCertificates(): Promise<ICertificatesPage> {
   return apiFetch<ICertificatesPage>('/api/certificates');
@@ -320,10 +335,13 @@ export function fetchQuestionnaireForm(url: string): Promise<IQuestionnaireForm>
   return apiFetch<IQuestionnaireForm>(`/api/questionnaires/form?url=${encodeURIComponent(url)}`);
 }
 
-export function submitQuestionnaire(fields: Record<string, string>): Promise<{ submitted: boolean }> {
+export function submitQuestionnaire(
+  fields: Record<string, string>,
+  action?: string,
+): Promise<{ submitted: boolean }> {
   return apiFetch<{ submitted: boolean }>('/api/questionnaires/submit', {
     method: 'POST',
-    body: JSON.stringify({ fields }),
+    body: JSON.stringify({ fields, action }),
   });
 }
 

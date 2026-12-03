@@ -422,7 +422,7 @@ textarea {
   background: transparent;
   color: var(--color-text-secondary);
   font-size: 0.88rem;
-  font-weight: 600;
+  font-weight: 400;
   height: 34px;
   padding: 0 11px;
   border-radius: 999px;
@@ -461,7 +461,7 @@ textarea {
   font-weight: 700;
   padding: 0 16px;
   margin: 0 1px;
-  box-shadow: none;
+  box-shadow: none !important;
 }
 
 .week-sep,
@@ -664,7 +664,7 @@ textarea {
 }
 
 .pair-row:hover {
-  background: rgba(128, 128, 128, 0.045);
+  background: transparent;
 }
 
 .pair-row.is-past {
@@ -796,7 +796,7 @@ textarea {
   background: transparent;
   color: var(--color-text-secondary);
   font-size: 0.85rem;
-  font-weight: 600;
+  font-weight: 400;
   padding: 8px 16px;
   border-radius: 999px;
   cursor: pointer;
@@ -806,7 +806,8 @@ textarea {
 .segment-btn.active {
   background: var(--accent-gradient);
   color: #ffffff;
-  box-shadow: none;
+  font-weight: 700;
+  box-shadow: none !important;
 }
 
 /* Единая внешняя капсула во всю ширину, внутри неё капсула семестров + капсула [🔍 | 🏆] */
@@ -926,7 +927,7 @@ textarea {
   background: transparent;
   color: var(--color-text-secondary);
   font-size: 0.84rem;
-  font-weight: 600;
+  font-weight: 400;
   height: 30px;
   padding: 0 14px;
   border-radius: 999px;
@@ -938,7 +939,7 @@ textarea {
   background: var(--accent-gradient);
   color: #ffffff;
   font-weight: 700;
-  box-shadow: none;
+  box-shadow: none !important;
 }
 
 .semester-actions-group {
@@ -1017,9 +1018,14 @@ textarea {
   padding: 5px 13px;
   border-radius: 999px;
   color: #ffffff;
-  font-size: 0.81rem;
-  font-weight: 800;
+  font-size: 0.83rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
   white-space: nowrap;
+}
+
+.score-total-pill > span {
+  font-weight: 700;
 }
 
 /* Темы в таблицах оценок и учебного плана: обычный (не жирный) текст в цвете первого акцента */
@@ -2670,9 +2676,6 @@ textarea {
 }
 
 /* ==================== REAL GLASSMORPHISM (КАК В ЕТИС REBORN — ТОЛЬКО НА АКТИВНЫХ КАПСУЛАХ!) ==================== */
-[data-glass='on'] .week-btn.active,
-[data-glass='on'] .segment-btn.active,
-[data-glass='on'] .semester-seg-btn.active,
 [data-glass='on'] .sidebar-nav-item.active,
 [data-glass='on'] .sidebar-sub-item.active,
 [data-glass='on'] .modal-nav-btn.active,
@@ -3158,6 +3161,11 @@ textarea {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  margin-bottom: 8px;
+}
+
+.pair-subject-line .pair-subject {
+  margin-bottom: 0;
 }
 
 .pair-subject-btn {
@@ -5685,4 +5693,639 @@ textarea {
     align-items: flex-start;
     gap: 8px;
   }
+}
+
+
+/* ==================== TOOLBAR INLINE SEARCH (Reborn Screenshot 13) ==================== */
+.reborn-toolbar-search-row {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  animation: modalFadeIn 0.16s ease;
+}
+
+.toolbar-search-pill {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.toolbar-search-pill input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 400;
+  outline: none;
+}
+
+.toolbar-search-pill input::placeholder {
+  color: var(--color-text-secondary);
+}
+
+.toolbar-search-close-circle {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: none;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.toolbar-search-close-circle:hover {
+  background: var(--color-input);
+  color: var(--color-text-primary);
+}
+
+/* ==================== STAGGERED CASCADE ANIMATIONS (Reborn top-to-bottom) ==================== */
+@keyframes rebornCascadeIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.tt-days-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.reborn-stagger > * {
+  animation: rebornCascadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.reborn-stagger > *:nth-child(1) { animation-delay: 0ms; }
+.reborn-stagger > *:nth-child(2) { animation-delay: 35ms; }
+.reborn-stagger > *:nth-child(3) { animation-delay: 70ms; }
+.reborn-stagger > *:nth-child(4) { animation-delay: 105ms; }
+.reborn-stagger > *:nth-child(5) { animation-delay: 140ms; }
+.reborn-stagger > *:nth-child(6) { animation-delay: 175ms; }
+.reborn-stagger > *:nth-child(7) { animation-delay: 210ms; }
+.reborn-stagger > *:nth-child(8) { animation-delay: 245ms; }
+.reborn-stagger > *:nth-child(n + 9) { animation-delay: 280ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .reborn-stagger > * {
+    animation: none;
+  }
+}
+
+/* ==================== TEACHERS SECTION (Reborn Screenshots 2 & 3) ==================== */
+.teachers-cards-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.teacher-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+  padding: 20px 22px;
+}
+
+.teacher-avatar-box {
+  width: 96px;
+  height: 124px;
+  border-radius: 18px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: var(--color-highlight);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+}
+
+.teacher-avatar-box img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.teacher-avatar-placeholder {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.teacher-details {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.teacher-name-grad {
+  display: inline-block;
+  align-self: flex-start;
+  font-size: 1.12rem;
+  font-weight: 700;
+  line-height: 1.28;
+  background: var(--accent-gradient);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  margin-bottom: 6px;
+}
+
+.teacher-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 12px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.teacher-dept-text {
+  font-size: 0.86rem;
+  color: var(--color-text-secondary);
+  line-height: 1.35;
+}
+
+.teacher-badges-box {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.teacher-type-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.teacher-subjects-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.teacher-subject-item {
+  font-size: 0.93rem;
+  line-height: 1.42;
+  color: var(--color-text-primary);
+}
+
+.teacher-stats-card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  text-decoration: none;
+  color: inherit;
+  transition: background 0.14s ease;
+}
+
+.teacher-stats-card:hover {
+  background: var(--color-highlight);
+}
+
+.teacher-stats-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  background: var(--color-accent-active);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+@media (max-width: 720px) {
+  .teacher-card {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 14px;
+    padding: 22px 18px;
+  }
+
+  .teacher-avatar-box {
+    width: 112px;
+    height: 142px;
+  }
+
+  .teacher-details {
+    width: 100%;
+    align-items: center;
+  }
+
+  .teacher-name-grad {
+    align-self: center;
+    text-align: center;
+  }
+
+  .teacher-meta-row {
+    width: 100%;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+  }
+
+  .teacher-badges-box {
+    justify-content: center;
+  }
+
+  .teacher-subjects-list {
+    width: 100%;
+    align-items: center;
+  }
+}
+
+/* ==================== LIBRARY SECTION (Reborn Screenshot 5) ==================== */
+.lib-subject-section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.lib-book-td {
+  vertical-align: middle;
+  line-height: 1.48;
+  font-size: 0.9rem;
+}
+
+.lib-book-link {
+  color: var(--color-accent-primary);
+  text-decoration: none;
+  font-weight: 400;
+}
+
+.lib-book-link:hover {
+  text-decoration: underline;
+}
+
+.lib-copies-td {
+  padding: 0 !important;
+  vertical-align: middle;
+}
+
+.lib-copies-stack {
+  display: flex;
+  flex-direction: column;
+}
+
+.lib-copy-line {
+  display: grid;
+  grid-template-columns: 140px 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 18px;
+  font-size: 0.88rem;
+}
+
+.lib-copy-line + .lib-copy-line {
+  border-top: 1px solid var(--color-divider);
+}
+
+.lib-copy-avail {
+  text-align: center;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.lib-copy-loc {
+  text-align: right;
+  color: var(--color-text-primary);
+  line-height: 1.4;
+}
+
+.lib-intro-bottom {
+  padding: 18px 20px;
+}
+
+.lib-intro-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  margin-bottom: 8px;
+}
+
+.lib-intro-text {
+  margin: 0;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+/* ==================== CERTIFICATES SECTION (Reborn Screenshot 7) ==================== */
+.cert-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cert-action-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.cert-card-trigger {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px 20px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.cert-card-trigger:hover {
+  background: var(--color-highlight);
+}
+
+.cert-card-name {
+  flex: 1;
+  line-height: 1.38;
+}
+
+.cert-order-form {
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--color-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cert-info-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 14px;
+}
+
+.cert-info-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 22px;
+}
+
+.cert-info-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-size: 0.9rem;
+  line-height: 1.52;
+  color: var(--color-text-primary);
+}
+
+.cert-info-muted {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.cert-green-notice {
+  padding: 18px 20px;
+  border-radius: var(--radius-large);
+  background: rgba(52, 199, 89, 0.1);
+  border: 1px solid rgba(52, 199, 89, 0.42);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.cert-green-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 0.9rem;
+  line-height: 1.48;
+  color: var(--color-text-primary);
+}
+
+.cert-green-row.strong {
+  align-items: center;
+  font-weight: 700;
+  color: var(--color-green);
+}
+
+.cert-green-divider {
+  height: 1px;
+  background: rgba(52, 199, 89, 0.22);
+}
+
+@media (max-width: 720px) {
+  .cert-info-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ==================== QUESTIONNAIRES & EVAL FORM (Reborn Screenshots 9 & 11) ==================== */
+.review-list-card {
+  padding: 0;
+  overflow: hidden;
+}
+
+.review-list-row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 18px 22px;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background 0.14s ease;
+}
+
+.review-list-row + .review-list-row {
+  border-top: 1px solid var(--color-divider);
+}
+
+.review-list-row:hover:not(:disabled) {
+  background: var(--color-highlight);
+}
+
+.review-row-left {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.review-row-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.review-row-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.review-type-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.review-row-teacher {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+  font-size: 0.86rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .review-list-row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 16px 18px;
+  }
+}
+
+.survey-progress-pill {
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-main);
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.survey-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.survey-intro-card {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.survey-intro-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.survey-intro-head h3 {
+  margin: 0;
+  font-size: 1.06rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.survey-intro-subject {
+  font-size: 0.93rem;
+  line-height: 1.45;
+  color: var(--color-text-primary);
+}
+
+.survey-intro-p {
+  margin: 0;
+  font-size: 0.92rem;
+  line-height: 1.56;
+  color: var(--color-text-primary);
+}
+
+.survey-question-card {
+  padding: 22px 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.survey-question-title {
+  font-size: 0.96rem;
+  font-weight: 700;
+  line-height: 1.42;
+  color: var(--color-text-primary);
+}
+
+.survey-options-list {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.survey-option-pill {
+  width: 100%;
+  padding: 14px 20px;
+  border-radius: 16px;
+  border: 1.5px solid transparent;
+  background: var(--color-highlight);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.92rem;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.survey-option-pill:hover {
+  background: var(--color-input);
+}
+
+.survey-option-pill.selected {
+  background: var(--color-accent-active);
+  border-color: var(--color-accent-primary);
+  color: var(--color-accent-primary);
+  font-weight: 700;
 }

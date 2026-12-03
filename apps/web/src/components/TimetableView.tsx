@@ -55,6 +55,7 @@ interface TimetableViewProps {
   onOpenTimetableModal: (modal: TimetableModalType, shareWeekday?: string) => void;
   onOpenPairModal: (pair: IPair, dayIso?: string) => void;
   onOpenSubjectInfo: (pair: IPair) => void;
+  onOpenEval?: (url: string, title: string, subtitle?: string) => void;
 }
 
 interface DisplayDayGroup {
@@ -184,6 +185,7 @@ export function TimetableView({
   onOpenTimetableModal,
   onOpenPairModal,
   onOpenSubjectInfo,
+  onOpenEval,
 }: TimetableViewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
   const [moreStatus, setMoreStatus] = useState<'idle' | 'loading' | 'done'>('idle');
@@ -378,9 +380,9 @@ export function TimetableView({
       // Свайп влево — открыть заметку/настройки пары
       onOpenPairModal(start.pair, start.dayIso);
     } else if (dx > 60) {
-      // Свайп вправо: для прошедшей пары с оценкой — открыть оценку, иначе — переключить «Важное»
-      if (start.isPast && start.pair.evalLink) {
-        window.open(resolveEvalUrl(start.pair.evalLink), '_blank', 'noopener,noreferrer');
+      // Свайп вправо: для прошедшей пары с оценкой — открыть оценку внутри приложения, иначе — переключить «Важное»
+      if (start.isPast && start.pair.evalLink && onOpenEval) {
+        onOpenEval(start.pair.evalLink, start.pair.subject, start.pair.teacher);
       } else {
         onToggleImportantPair(start.pair.id);
       }
@@ -530,6 +532,7 @@ export function TimetableView({
         </div>
       )}
 
+      <div key={`tt-week-${timetable.week}-${settings.scheduleViewMode}`} className="reborn-stagger tt-days-stack">
       {displayDays.map((day) => {
         const isTodayReal = day.isoDate
           ? day.isoDate === todayIso ||
@@ -807,16 +810,21 @@ export function TimetableView({
                               <PencilSimple size={14} weight={hasNote ? 'fill' : 'regular'} />
                             </button>
                             {canEvaluate && (
-                              <a
-                                href={resolveEvalUrl(pair.evalLink!)}
-                                target="_blank"
-                                rel="noreferrer"
+                              <button
+                                type="button"
                                 className="pair-eval-pill"
-                                onClick={(e) => e.stopPropagation()}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (onOpenEval) {
+                                    onOpenEval(pair.evalLink!, pair.subject, pair.teacher);
+                                  } else {
+                                    window.open(resolveEvalUrl(pair.evalLink!), '_blank', 'noopener,noreferrer');
+                                  }
+                                }}
                                 title="Оценить занятие"
                               >
                                 <Star size={12} weight="fill" /> Оценить
-                              </a>
+                              </button>
                             )}
                           </div>
                         </div>
@@ -831,6 +839,7 @@ export function TimetableView({
           </article>
         );
       })}
+      </div>
     </div>
   );
 }

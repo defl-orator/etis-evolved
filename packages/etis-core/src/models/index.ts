@@ -282,6 +282,9 @@ export interface IPeSlotsPage {
 export interface IQuestionnaireLink {
   id: string;
   name: string;
+  subject?: string;
+  teacher?: string;
+  types?: string[];
   url?: string;
   completed?: boolean;
 }
@@ -289,6 +292,7 @@ export interface IQuestionnaireLink {
 export interface IQuestionnaireAnswerOption {
   name: string;
   value: string;
+  label?: string;
 }
 
 export interface IQuestionnaireQuestion {
@@ -304,10 +308,63 @@ export interface IQuestionnaireTheme {
 
 export interface IQuestionnaireForm {
   meta: Record<string, string>;
+  formAction?: string;
+  usesQueStr?: boolean;
+  introTitle?: string;
+  introParagraphs?: string[];
   teacherName?: string;
   teacherId?: string;
   themes: IQuestionnaireTheme[];
   commentFieldName?: string;
+}
+
+/* ==================== ПРЕПОДАВАТЕЛИ (stu.teachers) ==================== */
+export interface ITeacherItem {
+  id: string;
+  name: string;
+  department: string;
+  photoUrl?: string;
+  subjects: string[];
+  types: string[];
+  scheduleHref?: string;
+  deptScheduleHref?: string;
+}
+
+export interface ITeachersPage {
+  teachers: ITeacherItem[];
+  statsHref?: string;
+}
+
+/* ==================== БИБЛИОТЕКА (stu.library) ==================== */
+export interface ILibraryCopyRow {
+  available: string;
+  location: string;
+}
+
+export interface ILibraryBookItem {
+  text: string;
+  pagesNote?: string;
+  href?: string;
+  copies: ILibraryCopyRow[];
+}
+
+export interface ILibraryCategoryTable {
+  categoryTitle: string;
+  books: ILibraryBookItem[];
+}
+
+export interface ILibrarySubjectBlock {
+  subject: string;
+  categories: ILibraryCategoryTable[];
+}
+
+export interface ILibraryPage {
+  mode: 'recommend' | 'catalog' | 'history';
+  subjects: ILibrarySubjectBlock[];
+  tableHeaders: string[];
+  tableRows: { text: string; href?: string }[][];
+  introText?: string;
+  introLinks: { text: string; href: string }[];
 }
 
 /* ==================== ГОСТЕВОЙ ПОИСК РАСПИСАНИЯ ==================== */
