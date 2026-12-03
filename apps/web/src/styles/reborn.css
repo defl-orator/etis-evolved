@@ -629,7 +629,7 @@ textarea {
   display: grid;
   grid-template-columns: 64px 1fr;
   gap: 14px;
-  align-items: start;
+  align-items: center;
   padding: 10px 0;
   cursor: default;
   border-radius: 12px;
@@ -652,7 +652,7 @@ textarea {
 
 .pair-left {
   text-align: center;
-  line-height: 1.34;
+  line-height: 1.26;
 }
 
 .pair-type-tag {
@@ -660,6 +660,7 @@ textarea {
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  line-height: 1.15;
 }
 
 .pair-type-tag.practice { color: var(--color-green); }
@@ -684,8 +685,8 @@ textarea {
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--color-text-primary);
-  margin-bottom: 6px;
-  line-height: 1.35;
+  margin-bottom: 4px;
+  line-height: 1.3;
 }
 
 .pair-meta-line {
@@ -694,6 +695,7 @@ textarea {
   flex-wrap: wrap;
   gap: 16px;
   font-size: 0.9rem;
+  line-height: 1.25;
   color: var(--color-text-secondary);
 }
 
@@ -1073,6 +1075,18 @@ textarea {
   overflow-y: auto;
 }
 
+.modal-sidebar-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.modal-sidebar-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .modal-sidebar-title {
   font-size: 1.52rem;
   font-weight: 800;
@@ -1095,6 +1109,41 @@ textarea {
   text-align: left;
   cursor: pointer;
   transition: background var(--transition), color var(--transition);
+}
+
+.modal-nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.modal-nav-label {
+  flex: 1;
+}
+
+.modal-nav-caret {
+  color: var(--color-text-muted);
+  flex-shrink: 0;
+}
+
+.modal-sheet-close-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.modal-sheet-close-btn:hover {
+  background: var(--color-highlight);
+  color: var(--color-text-primary);
 }
 
 .modal-nav-btn:hover {
@@ -1154,9 +1203,11 @@ textarea {
   font-weight: 800;
 }
 
-/* Кнопка закрытия скрыта на ПК (закрывается по клику мимо или Esc) */
-@media (min-width: 901px) {
-  .modal-mobile-close {
+/* Кнопка закрытия и мобильные элементы шторки скрыты на ПК */
+@media (min-width: 861px) {
+  .modal-mobile-close,
+  .modal-mobile-only,
+  .modal-sheet-handle {
     display: none !important;
   }
 }
@@ -1599,10 +1650,53 @@ textarea {
   cursor: pointer;
 }
 
+.mobile-sheet-header {
+  padding: 2px 6px 8px 18px;
+}
+
+.mobile-subview-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 2px 6px 12px 8px;
+}
+
+.mobile-subview-back-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.mobile-subview-back-btn:hover {
+  background: var(--color-highlight);
+}
+
+.mobile-subview-title {
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: var(--color-text-primary);
+}
+
+.mobile-account-card {
+  padding: 8px 14px;
+}
+
+.mobile-sheet-row.is-active-row {
+  color: var(--color-accent-primary);
+  font-weight: 700;
+}
+
 .mobile-sheet-row:not(:last-child)::after {
   content: '';
   position: absolute;
-  left: 60px;
+  left: 56px;
   right: 18px;
   bottom: 0;
   height: 1px;
@@ -2214,7 +2308,63 @@ textarea {
   text-decoration: underline;
 }
 
-/* ==================== RESPONSIVE MOBILE ==================== */
+/* ==================== REAL GLASSMORPHISM (КАК В ЕТИС REBORN!) ==================== */
+[data-glass='on'] .week-btn.active,
+[data-glass='on'] .segment-btn.active,
+[data-glass='on'] .semester-seg-btn.active,
+[data-glass='on'] .sidebar-nav-item.active,
+[data-glass='on'] .sidebar-sub-item.active,
+[data-glass='on'] .modal-nav-btn.active,
+[data-glass='on'] .dock-btn.active,
+[data-glass='on'] .btn-gradient,
+[data-glass='on'] .login-pill-submit,
+[data-glass='on'] .appearance-preview-banner,
+[data-glass='on'] .appearance-pill-active {
+  backdrop-filter: blur(16px) saturate(180%);
+  -webkit-backdrop-filter: blur(16px) saturate(180%);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+}
+
+[data-glass='on'] .week-bar-unified,
+[data-glass='on'] .segmented-capsule,
+[data-glass='on'] .semester-unified-bar,
+[data-glass='on'] .sidebar-header-pill,
+[data-glass='on'] .appearance-pill-normal {
+  backdrop-filter: blur(16px) saturate(160%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  box-shadow: var(--shadow-capsule), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+}
+
+[theme='light'][data-glass='on'] .week-bar-unified,
+[theme='light'][data-glass='on'] .segmented-capsule,
+[theme='light'][data-glass='on'] .semester-unified-bar,
+[theme='light'][data-glass='on'] .sidebar-header-pill {
+  background: rgba(255, 255, 255, 0.72);
+}
+
+[theme='dark'][data-glass='on'] .week-bar-unified,
+[theme='dark'][data-glass='on'] .segmented-capsule,
+[theme='dark'][data-glass='on'] .semester-unified-bar,
+[theme='dark'][data-glass='on'] .sidebar-header-pill,
+[theme='night'][data-glass='on'] .week-bar-unified,
+[theme='night'][data-glass='on'] .segmented-capsule,
+[theme='night'][data-glass='on'] .semester-unified-bar,
+[theme='night'][data-glass='on'] .sidebar-header-pill {
+  background: rgba(24, 26, 30, 0.72);
+}
+
+@keyframes sheetSlideUp {
+  from {
+    opacity: 0.6;
+    transform: translateY(36px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* ==================== RESPONSIVE MOBILE (BOTTOM SHEETS КАК В REBORN!) ==================== */
 @media (max-width: 860px) {
   .reborn-layout {
     grid-template-columns: 1fr;
@@ -2226,28 +2376,124 @@ textarea {
     display: none;
   }
 
+  /* Все окна на мобильных открываются как шторки снизу */
+  .modal-backdrop {
+    align-items: flex-end;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .modal-panel,
+  .gsearch-modal-shell,
+  .guest-modal-shell,
   .evolved-modal-shell {
-    grid-template-columns: 1fr;
+    width: 100%;
+    max-width: 100%;
     height: auto;
-    max-height: 90vh;
-    overflow-y: auto;
+    max-height: 92dvh;
+    border-radius: 26px 26px 0 0;
+    border: none;
+    border-top: 1px solid var(--color-divider);
+    margin: 0;
+    animation: sheetSlideUp 0.24s cubic-bezier(0.2, 0.85, 0.25, 1);
   }
 
-  .modal-sidebar {
-    flex-direction: row;
-    overflow-x: auto;
-    padding: 8px;
-    border-radius: 18px;
+  .modal-panel {
+    padding: 16px 16px max(24px, env(safe-area-inset-bottom));
   }
 
-  .modal-sidebar-title {
+  .gsearch-modal-shell,
+  .guest-modal-shell {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+
+  /* Настройки / Профиль / Дневник: шторка с drill-down навигацией БЕЗ верхних вкладок */
+  .evolved-modal-shell {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    padding: 10px 14px max(24px, env(safe-area-inset-bottom));
+    overflow: hidden;
+  }
+
+  .evolved-modal-shell.mobile-at-root .modal-content-pane {
     display: none;
   }
 
-  .modal-nav-btn {
-    width: auto;
-    white-space: nowrap;
-    padding: 8px 12px;
+  .evolved-modal-shell.mobile-in-detail .modal-sidebar {
+    display: none;
+  }
+
+  .modal-sidebar {
+    background: transparent;
+    border-radius: 0;
+    box-shadow: none;
+    padding: 0;
+    gap: 14px;
+    overflow-y: auto;
+  }
+
+  .modal-sidebar-head-row {
+    padding: 2px 4px 4px;
+  }
+
+  .modal-sidebar-title {
+    display: block;
+    font-size: 1.44rem;
+    font-weight: 800;
+    padding: 0;
+  }
+
+  .modal-sidebar-list {
+    background: var(--color-card);
+    border-radius: 22px;
+    overflow: hidden;
+    gap: 0;
+    box-shadow: var(--shadow-main);
+  }
+
+  .modal-nav-btn,
+  .modal-nav-btn.active {
+    position: relative;
+    width: 100%;
+    padding: 15px 18px;
+    border-radius: 0;
+    background: transparent !important;
+    color: var(--color-text-primary) !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    font-size: 0.96rem;
+    font-weight: 700;
+    gap: 15px;
+  }
+
+  .modal-nav-btn:active {
+    background: var(--color-highlight) !important;
+  }
+
+  .modal-nav-btn .modal-nav-icon {
+    color: var(--color-text-secondary);
+  }
+
+  .modal-nav-btn:not(:last-child)::after {
+    content: '';
+    position: absolute;
+    left: 54px;
+    right: 18px;
+    bottom: 0;
+    height: 1px;
+    background: var(--color-divider);
+  }
+
+  .modal-content-pane {
+    padding: 0 2px 4px;
+    gap: 14px;
+    overflow-y: auto;
+  }
+
+  .modal-pane-header {
+    padding: 2px 4px 4px;
   }
 
   .profile-top-grid,
@@ -2508,7 +2754,7 @@ textarea {
 
 .pair-important-btn {
   width: 0;
-  height: 18px;
+  height: 15px;
   margin-right: 0;
   padding: 0;
   border: none;
@@ -2598,19 +2844,23 @@ textarea {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
+  width: 0;
+  height: 20px;
+  margin-left: -10px;
   border-radius: 8px;
   padding: 0;
   cursor: pointer;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.18s ease;
+  overflow: hidden;
+  transition: width 0.18s ease, margin-left 0.18s ease, opacity 0.18s ease, background 0.18s ease, color 0.18s ease, transform 0.18s ease;
 }
 
 .pair-row:hover .pair-edit-pencil-btn,
 .pair-edit-pencil-btn.has-note,
 .pair-edit-pencil-btn:focus-visible {
+  width: 22px;
+  margin-left: -4px;
   opacity: 1;
   visibility: visible;
 }
@@ -2627,6 +2877,8 @@ textarea {
 
 @media (hover: none), (pointer: coarse) {
   .pair-edit-pencil-btn {
+    width: 22px;
+    margin-left: -4px;
     opacity: 0.72;
     visibility: visible;
   }
@@ -2679,18 +2931,24 @@ textarea {
   color: var(--color-blue);
 }
 
-/* «Оценить» видно ТОЛЬКО при ховере на ПК (на мобильных — свайп вправо) */
+/* «Оценить» видно ТОЛЬКО при ховере на ПК (на мобильных — свайп вправо) и не занимает место пока скрыто */
 .pair-eval-pill {
   background: var(--color-warning-soft);
   color: var(--color-warning);
+  max-width: 0;
+  padding: 2px 0;
+  overflow: hidden;
+  white-space: nowrap;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: opacity 0.18s ease, transform 0.18s ease;
+  transition: max-width 0.18s ease, padding 0.18s ease, opacity 0.18s ease;
 }
 
 .pair-row:hover .pair-eval-pill,
 .pair-eval-pill:focus-visible {
+  max-width: 140px;
+  padding: 2px 8px;
   opacity: 1;
   visibility: visible;
   pointer-events: auto;

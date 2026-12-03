@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Alarm,
+  ArrowLeft,
   Bank,
   Books,
   CalendarBlank,
@@ -75,6 +76,7 @@ export function ProfileModal({
   onClose,
 }: ProfileModalProps) {
   const [section, setSection] = useState<'profile' | 'data'>('profile');
+  const [mobileAtRoot, setMobileAtRoot] = useState(true);
   const [showAllAchievements, setShowAllAchievements] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
@@ -288,32 +290,88 @@ export function ProfileModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="evolved-modal-shell" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`evolved-modal-shell ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
+
         <aside className="modal-sidebar">
-          <div className="modal-sidebar-title">Профиль</div>
-          <button
-            className={`modal-nav-btn ${section === 'profile' ? 'active' : ''}`}
-            onClick={() => setSection('profile')}
-          >
-            <UserCircle size={18} weight={section === 'profile' ? 'fill' : 'regular'} />
-            <span>Мой профиль</span>
-          </button>
-          <button
-            className={`modal-nav-btn ${section === 'data' ? 'active' : ''}`}
-            onClick={() => setSection('data')}
-          >
-            <Database size={18} weight={section === 'data' ? 'fill' : 'regular'} />
-            <span>Мои данные</span>
-          </button>
+          <div className="modal-sidebar-head-row">
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={onClose}
+                title="Назад"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <div className="modal-sidebar-title">Профиль</div>
+            </div>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-only"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
+            </button>
+          </div>
+          <div className="modal-sidebar-list">
+            <button
+              type="button"
+              className={`modal-nav-btn ${section === 'profile' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('profile');
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <UserCircle size={20} weight={section === 'profile' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Мой профиль</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
+            <button
+              type="button"
+              className={`modal-nav-btn ${section === 'data' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('data');
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <Database size={20} weight={section === 'data' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Мои данные</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
+          </div>
         </aside>
 
         <section className="modal-content-pane">
           <div className="modal-pane-header">
-            <h3 className="modal-pane-title">
-              {section === 'profile' ? 'Мой профиль' : 'Мои данные'}
-            </h3>
-            <button className="btn modal-mobile-close" style={{ padding: 7 }} onClick={onClose}>
-              <X size={16} />
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={() => setMobileAtRoot(true)}
+                title="Назад к разделам"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <h3 className="modal-pane-title">
+                {section === 'profile' ? 'Мой профиль' : 'Мои данные'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-close"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
             </button>
           </div>
 
@@ -686,6 +744,7 @@ export function DiaryModal({
 }: DiaryModalProps) {
   const todayDayIdx = (new Date().getDay() + 6) % 7; // 0 = Пн ... 6 = Вс
   const [section, setSection] = useState<'tasks' | 'deadlines'>('tasks');
+  const [mobileAtRoot, setMobileAtRoot] = useState(true);
   const [selectedWeek, setSelectedWeek] = useState(currentWeek);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number | 'all'>('all');
   const [adding, setAdding] = useState(false);
@@ -781,32 +840,88 @@ export function DiaryModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="evolved-modal-shell" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`evolved-modal-shell ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
+
         <aside className="modal-sidebar">
-          <div className="modal-sidebar-title">Дневник</div>
-          <button
-            className={`modal-nav-btn ${section === 'tasks' ? 'active' : ''}`}
-            onClick={() => setSection('tasks')}
-          >
-            <CheckSquare size={18} weight={section === 'tasks' ? 'fill' : 'regular'} />
-            <span>Задания</span>
-          </button>
-          <button
-            className={`modal-nav-btn ${section === 'deadlines' ? 'active' : ''}`}
-            onClick={() => setSection('deadlines')}
-          >
-            <Alarm size={18} weight={section === 'deadlines' ? 'fill' : 'regular'} />
-            <span>Дедлайны</span>
-          </button>
+          <div className="modal-sidebar-head-row">
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={onClose}
+                title="Назад"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <div className="modal-sidebar-title">Дневник</div>
+            </div>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-only"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
+            </button>
+          </div>
+          <div className="modal-sidebar-list">
+            <button
+              type="button"
+              className={`modal-nav-btn ${section === 'tasks' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('tasks');
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <CheckSquare size={20} weight={section === 'tasks' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Задания</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
+            <button
+              type="button"
+              className={`modal-nav-btn ${section === 'deadlines' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('deadlines');
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <Alarm size={20} weight={section === 'deadlines' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">Дедлайны</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
+          </div>
         </aside>
 
         <section className="modal-content-pane">
           <div className="modal-pane-header">
-            <h3 className="modal-pane-title">
-              {section === 'tasks' ? 'Задания' : 'Дедлайны'}
-            </h3>
-            <button className="btn modal-mobile-close" style={{ padding: 7 }} onClick={onClose}>
-              <X size={16} />
+            <div className="modal-pane-title-wrap">
+              <button
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={() => setMobileAtRoot(true)}
+                title="Назад к разделам"
+              >
+                <ArrowLeft size={21} />
+              </button>
+              <h3 className="modal-pane-title">
+                {section === 'tasks' ? 'Задания' : 'Дедлайны'}
+              </h3>
+            </div>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-close"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
             </button>
           </div>
 

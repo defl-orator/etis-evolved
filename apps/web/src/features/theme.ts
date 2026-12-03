@@ -86,13 +86,13 @@ export function resolveTheme(
   return oled ? 'night' : 'dark';
 }
 
-function hexToGlow(hex: string): string {
+function hexToRgba(hex: string, alpha: number): string {
   const clean = hex.replace('#', '');
-  if (clean.length !== 6) return 'rgba(217, 70, 168, 0.32)';
+  if (clean.length !== 6) return `rgba(88, 86, 214, ${alpha})`;
   const r = Number.parseInt(clean.slice(0, 2), 16);
   const g = Number.parseInt(clean.slice(2, 4), 16);
   const b = Number.parseInt(clean.slice(4, 6), 16);
-  return `rgba(${r}, ${g}, ${b}, 0.34)`;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
 export function applyVisualSettings(
@@ -102,24 +102,32 @@ export function applyVisualSettings(
   options?: ThemeResolveOptions,
 ): void {
   const resolved = resolveTheme(mode, options);
+  const isDark = resolved !== 'light';
   const palette =
-    accent.separateThemeColors && resolved !== 'light'
+    accent.separateThemeColors && isDark
       ? accent.darkColors
       : accent.lightColors;
 
-  const [c1, c2, c3] = palette;
+  const [raw1, raw2, raw3] = palette;
+  // Как в ЕТИС REBORN (core/accent.ts): при включённом стекле цвета полупрозрачные
+  const glassAlpha = isDark ? 0.68 : 0.78;
+  const c1 = glassmorphism ? hexToRgba(raw1, glassAlpha) : raw1;
+  const c2 = glassmorphism ? hexToRgba(raw2, glassAlpha) : raw2;
+  const c3 = glassmorphism ? hexToRgba(raw3, glassAlpha) : raw3;
+
   const gradient = !accent.useGradient
     ? c1
     : accent.threeColors
-      ? `linear-gradient(100deg, ${c1} 0%, ${c2} 50%, ${c3} 100%)`
-      : `linear-gradient(100deg, ${c1} 0%, ${c2} 100%)`;
+      ? `linear-gradient(135deg, ${c1} 0%, ${c2} 50%, ${c3} 100%)`
+      : `linear-gradient(135deg, ${c1} 0%, ${c2} 100%)`;
 
   const root = document.documentElement;
   root.setAttribute('theme', resolved);
   root.setAttribute('data-glass', glassmorphism ? 'on' : 'off');
-  root.style.setProperty('--color-accent-primary', c1);
-  root.style.setProperty('--color-accent', accent.useGradient ? c2 : c1);
-  root.style.setProperty('--accent-glow', hexToGlow(accent.useGradient ? c2 : c1));
+  root.style.setProperty('--color-accent-primary', raw1);
+  root.style.setProperty('--color-accent', accent.useGradient ? raw2 : raw1);
+  root.style.setProperty('--color-accent-active', hexToRgba(raw1, isDark ? 0.2 : 0.14));
+  root.style.setProperty('--accent-glow', hexToRgba(accent.useGradient ? raw2 : raw1, 0.34));
   root.style.setProperty('--accent-gradient', gradient);
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');

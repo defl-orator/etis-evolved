@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ArrowLeft,
   At,
   Bank,
   Bell,
@@ -131,6 +132,13 @@ export function Sidebar({
   onToggleMobileDrawer,
 }: SidebarProps) {
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
+  const [mobileFolderId, setMobileFolderId] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!mobileDrawerOpen) {
+      setMobileFolderId(null);
+    }
+  }, [mobileDrawerOpen]);
 
   // Точные иконки Phosphor из icon-map.js и mobile-menu.js!
   const folders: FolderDef[] = [
@@ -380,170 +388,232 @@ export function Sidebar({
     </>
   );
 
-  /* ==================== SEPARATE MOBILE SHEET (ТОЧНО КАК IMAGE 4!) ==================== */
-  const renderMobileSheet = () => (
-    <>
-      <div className="drawer-handle" />
+  /* ==================== SEPARATE MOBILE SHEET (1-В-1 КАК ЕТИС REBORN!) ==================== */
+  const activeMobileFolder = mobileFolderId
+    ? folders.find((f) => f.id === mobileFolderId) ?? null
+    : null;
 
-      <div className="sidebar-header" style={{ padding: '2px 2px 6px' }}>
-        <div className="sidebar-brand">
-          <BearLogo />
-          <span>ЕТИС</span>
-        </div>
-        <div className="sidebar-header-pill">
-          <button
-            onClick={() => {
-              onToggleMobileDrawer(false);
-              onOpenSearch();
-            }}
-          >
-            <MagnifyingGlass size={18} />
-          </button>
-          <span className="pill-sep" />
-          <button
-            onClick={() => {
-              onToggleMobileDrawer(false);
-              onOpenNotifications();
-            }}
-          >
-            <Bell size={18} />
-            {unreadCount > 0 && <span className="notif-dot" />}
-          </button>
-        </div>
-      </div>
+  const renderMobileSheet = () => {
+    if (activeMobileFolder) {
+      return (
+        <>
+          <div className="drawer-handle" />
 
-      {/* Группа 1: Мой учебный план */}
-      <div className="mobile-sheet-group">
-        <button className="mobile-sheet-row" onClick={() => go('teach-plan')}>
-          <GraduationCap size={22} />
-          <span>Мой учебный план</span>
-          <CaretRight size={16} color="var(--color-text-muted)" />
-        </button>
-      </div>
+          <div className="mobile-subview-header">
+            <button
+              type="button"
+              className="mobile-subview-back-btn"
+              onClick={() => setMobileFolderId(null)}
+              title="Назад"
+            >
+              <ArrowLeft size={22} />
+            </button>
+            <span className="mobile-subview-title">{activeMobileFolder.label}</span>
+          </div>
 
-      {/* Группа 2: Все 6 папок ЕТИС */}
-      <div className="mobile-sheet-group">
-        {folders.map((folder) => {
-          const isOpen = Boolean(openFolders[`mob-${folder.id}`]);
-          const activeChild = folder.items.find((i) => i.id === activePage);
-          const showReplaced = !isOpen && Boolean(activeChild);
-          return (
-            <div key={folder.id}>
-              <button
-                className="mobile-sheet-row"
-                onClick={() => toggleFolder(`mob-${folder.id}`)}
-              >
-                {showReplaced && activeChild ? activeChild.icon : folder.icon}
-                <span style={showReplaced ? { color: 'var(--color-accent-primary)', fontWeight: 700 } : undefined}>
-                  {showReplaced && activeChild ? activeChild.label : folder.label}
-                </span>
-                <CaretRight
-                  size={16}
-                  color="var(--color-text-muted)"
-                  style={{
-                    transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
-                    transition: 'transform 0.2s ease',
-                  }}
-                />
-              </button>
-              {isOpen && (
-                <div className="mobile-sheet-sublist">
-                  {folder.items.map((item) => (
-                    <button
-                      key={item.id}
-                      className={`sidebar-sub-item ${activePage === item.id ? 'active' : ''}`}
-                      style={{ padding: '10px 8px', fontSize: '0.9rem' }}
-                      onClick={() => go(item.id)}
-                    >
-                      <span className="sidebar-nav-icon" style={{ width: 22 }}>
-                        {item.icon}
-                      </span>
-                      <span>{item.label}</span>
-                    </button>
-                  ))}
-                </div>
-              )}
+          {activeMobileFolder.showStudentCard && student && (
+            <div className="mobile-sheet-group mobile-account-card">
+              <div className="sidebar-account-row">
+                <User size={20} />
+                <strong>{student.name}</strong>
+              </div>
+              <div className="sidebar-account-row">
+                <Bank size={20} />
+                <span>{student.faculty}</span>
+              </div>
+              <div className="sidebar-account-row">
+                <Clock size={20} />
+                <span>{student.educationForm || 'очная'}</span>
+              </div>
+              <div className="sidebar-account-row">
+                <CalendarBlank size={20} />
+                <span>{student.year || '2026'}</span>
+              </div>
             </div>
-          );
-        })}
-      </div>
+          )}
 
-      {/* Группа 3: Настройки, Профиль, Дневник */}
-      <div className="mobile-sheet-group">
-        <button
-          className="mobile-sheet-row"
-          onClick={() => {
-            onToggleMobileDrawer(false);
-            onOpenSettings();
-          }}
-        >
-          <Gear size={22} />
-          <span>Настройки</span>
-          <CaretRight size={16} color="var(--color-text-muted)" />
-        </button>
-        <button
-          className="mobile-sheet-row"
-          onClick={() => {
-            onToggleMobileDrawer(false);
-            onOpenProfile();
-          }}
-        >
-          <UserCircle size={22} />
-          <span>Профиль</span>
-          <CaretRight size={16} color="var(--color-text-muted)" />
-        </button>
-        <button
-          className="mobile-sheet-row"
-          onClick={() => {
-            onToggleMobileDrawer(false);
-            onOpenDiary();
-          }}
-        >
-          <BookOpenText size={22} />
-          <span>Дневник</span>
-          <CaretRight size={16} color="var(--color-text-muted)" />
-        </button>
-      </div>
+          <div className="mobile-sheet-group">
+            {activeMobileFolder.items.map((item) => {
+              const isActive = activePage === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`mobile-sheet-row ${isActive ? 'is-active-row' : ''}`}
+                  onClick={() => go(item.id)}
+                >
+                  {item.icon}
+                  <span>{item.label}</span>
+                  <CaretRight size={16} color="var(--color-text-muted)" />
+                </button>
+              );
+            })}
+            {activeMobileFolder.showStudentCard && (
+              <button
+                type="button"
+                className="mobile-sheet-row"
+                onClick={() => {
+                  onToggleMobileDrawer(false);
+                  if (demoMode) onOpenLogin();
+                  else onLogout();
+                }}
+              >
+                {demoMode ? <SignIn size={20} /> : <SignOut size={20} />}
+                <span>{demoMode ? 'Войти в ЕТИС' : 'Выход'}</span>
+                <CaretRight size={16} color="var(--color-text-muted)" />
+              </button>
+            )}
+          </div>
+        </>
+      );
+    }
 
-      {/* Группа 4: ЕТИС EVOLVED, Нашли ошибку?, Войти */}
-      <div className="mobile-sheet-group">
-        <button
-          className="mobile-sheet-row"
-          onClick={() => {
-            onToggleMobileDrawer(false);
-            onOpenSettings();
-          }}
-        >
-          <Sparkle size={22} />
-          <span style={{ fontWeight: 700 }}>ЕТИС EVOLVED</span>
-          <CaretRight size={16} color="var(--color-text-muted)" />
-        </button>
-        <button
-          className="mobile-sheet-row"
-          onClick={() => {
-            onToggleMobileDrawer(false);
-            onOpenFeedback();
-          }}
-        >
-          <Bug size={22} />
-          <span>Нашли ошибку?</span>
-          <CaretRight size={16} color="var(--color-text-muted)" />
-        </button>
-        <button
-          className="mobile-sheet-row"
-          onClick={() => {
-            onToggleMobileDrawer(false);
-            if (demoMode) onOpenLogin();
-            else onLogout();
-          }}
-        >
-          {demoMode ? <SignIn size={22} /> : <SignOut size={22} />}
-          <span>{demoMode ? 'Войти в ЕТИС' : 'Выйти из аккаунта'}</span>
-          <CaretRight size={16} color="var(--color-text-muted)" />
-        </button>
-      </div>
-    </>
-  );
+    return (
+      <>
+        <div className="drawer-handle" />
+
+        <div className="sidebar-header mobile-sheet-header">
+          <div className="sidebar-brand">
+            <BearLogo />
+            <span>ЕТИС</span>
+          </div>
+          <div className="sidebar-header-pill">
+            <button
+              onClick={() => {
+                onToggleMobileDrawer(false);
+                onOpenSearch();
+              }}
+            >
+              <MagnifyingGlass size={18} />
+            </button>
+            <span className="pill-sep" />
+            <button
+              onClick={() => {
+                onToggleMobileDrawer(false);
+                onOpenNotifications();
+              }}
+            >
+              <Bell size={18} />
+              {unreadCount > 0 && <span className="notif-dot" />}
+            </button>
+          </div>
+        </div>
+
+        {/* Группа 1: Мой учебный план */}
+        <div className="mobile-sheet-group">
+          <button
+            type="button"
+            className={`mobile-sheet-row ${activePage === 'teach-plan' ? 'is-active-row' : ''}`}
+            onClick={() => go('teach-plan')}
+          >
+            <GraduationCap size={22} />
+            <span>Мой учебный план</span>
+            <CaretRight size={16} color="var(--color-text-muted)" />
+          </button>
+        </div>
+
+        {/* Группа 2: Все 6 папок ЕТИС (прямые потомки -> четкие разделители + переход на подэкран!) */}
+        <div className="mobile-sheet-group">
+          {folders.map((folder) => {
+            const activeChild = folder.items.find((i) => i.id === activePage);
+            return (
+              <button
+                key={folder.id}
+                type="button"
+                className={`mobile-sheet-row ${activeChild ? 'is-active-row' : ''}`}
+                onClick={() => setMobileFolderId(folder.id)}
+              >
+                {activeChild ? activeChild.icon : folder.icon}
+                <span>{activeChild ? activeChild.label : folder.label}</span>
+                <CaretRight size={16} color="var(--color-text-muted)" />
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Группа 3: Настройки, Профиль, Дневник */}
+        <div className="mobile-sheet-group">
+          <button
+            type="button"
+            className="mobile-sheet-row"
+            onClick={() => {
+              onToggleMobileDrawer(false);
+              onOpenSettings();
+            }}
+          >
+            <Gear size={22} />
+            <span>Настройки</span>
+            <CaretRight size={16} color="var(--color-text-muted)" />
+          </button>
+          <button
+            type="button"
+            className="mobile-sheet-row"
+            onClick={() => {
+              onToggleMobileDrawer(false);
+              onOpenProfile();
+            }}
+          >
+            <UserCircle size={22} />
+            <span>Профиль</span>
+            <CaretRight size={16} color="var(--color-text-muted)" />
+          </button>
+          <button
+            type="button"
+            className="mobile-sheet-row"
+            onClick={() => {
+              onToggleMobileDrawer(false);
+              onOpenDiary();
+            }}
+          >
+            <BookOpenText size={22} />
+            <span>Дневник</span>
+            <CaretRight size={16} color="var(--color-text-muted)" />
+          </button>
+        </div>
+
+        {/* Группа 4: ЕТИС EVOLVED, Нашли ошибку?, Войти/Выйти */}
+        <div className="mobile-sheet-group">
+          <button
+            type="button"
+            className="mobile-sheet-row"
+            onClick={() => {
+              onToggleMobileDrawer(false);
+              onOpenSettings();
+            }}
+          >
+            <Sparkle size={22} />
+            <span style={{ fontWeight: 700 }}>ЕТИС EVOLVED</span>
+            <CaretRight size={16} color="var(--color-text-muted)" />
+          </button>
+          <button
+            type="button"
+            className="mobile-sheet-row"
+            onClick={() => {
+              onToggleMobileDrawer(false);
+              onOpenFeedback();
+            }}
+          >
+            <Bug size={22} />
+            <span>Нашли ошибку?</span>
+            <CaretRight size={16} color="var(--color-text-muted)" />
+          </button>
+          <button
+            type="button"
+            className="mobile-sheet-row"
+            onClick={() => {
+              onToggleMobileDrawer(false);
+              if (demoMode) onOpenLogin();
+              else onLogout();
+            }}
+          >
+            {demoMode ? <SignIn size={22} /> : <SignOut size={22} />}
+            <span>{demoMode ? 'Войти в ЕТИС' : 'Выйти из аккаунта'}</span>
+            <CaretRight size={16} color="var(--color-text-muted)" />
+          </button>
+        </div>
+      </>
+    );
+  };
 
   return (
     <>

@@ -122,6 +122,7 @@ export function SettingsModal({
 }: SettingsModalProps) {
   const [section, setSection] = useState<SettingsSection>('general');
   const [subView, setSubView] = useState<SubView>(null);
+  const [mobileAtRoot, setMobileAtRoot] = useState(true);
   const [paletteTarget, setPaletteTarget] = useState<'light' | 'dark'>(() =>
     resolveTheme(localData.settings.theme, {
       themeSwitchMode: localData.settings.themeSwitchMode,
@@ -187,6 +188,7 @@ export function SettingsModal({
   const selectSection = (next: SettingsSection) => {
     setSection(next);
     setSubView(null);
+    setMobileAtRoot(false);
   };
 
   const navItems: { id: SettingsSection; label: string; icon: (active: boolean) => React.ReactNode }[] = [
@@ -211,41 +213,84 @@ export function SettingsModal({
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="evolved-modal-shell" onClick={(e) => e.stopPropagation()}>
+      <div
+        className={`evolved-modal-shell ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
+
         <aside className="modal-sidebar">
-          <div className="modal-sidebar-title">Настройки</div>
-          {navItems.map((item) => {
-            const active = section === item.id && !subView;
-            return (
+          <div className="modal-sidebar-head-row">
+            <div className="modal-pane-title-wrap">
               <button
-                key={item.id}
-                className={`modal-nav-btn ${active ? 'active' : ''}`}
-                onClick={() => selectSection(item.id)}
+                type="button"
+                className="modal-subview-back modal-mobile-only"
+                onClick={onClose}
+                title="Назад"
               >
-                {item.icon(active)}
-                <span>{item.label}</span>
+                <ArrowLeft size={21} />
               </button>
-            );
-          })}
+              <div className="modal-sidebar-title">Настройки</div>
+            </div>
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-only"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
+            </button>
+          </div>
+          <div className="modal-sidebar-list">
+            {navItems.map((item) => {
+              const active = section === item.id && !subView;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`modal-nav-btn ${active ? 'active' : ''}`}
+                  onClick={() => selectSection(item.id)}
+                >
+                  <span className="modal-nav-icon">{item.icon(active)}</span>
+                  <span className="modal-nav-label">{item.label}</span>
+                  <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+                </button>
+              );
+            })}
+          </div>
         </aside>
 
         <section className="modal-content-pane">
           <div className="modal-pane-header">
             <div className="modal-pane-title-wrap">
-              {subView && (
+              {subView ? (
                 <button
                   type="button"
                   className="modal-subview-back"
                   onClick={() => setSubView(null)}
                   title="Назад"
                 >
-                  <ArrowLeft size={20} />
+                  <ArrowLeft size={21} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="modal-subview-back modal-mobile-only"
+                  onClick={() => setMobileAtRoot(true)}
+                  title="Назад к разделам"
+                >
+                  <ArrowLeft size={21} />
                 </button>
               )}
               <h3 className="modal-pane-title">{sectionTitle}</h3>
             </div>
-            <button className="btn modal-mobile-close" style={{ padding: 7 }} onClick={onClose}>
-              <X size={16} />
+            <button
+              type="button"
+              className="modal-sheet-close-btn modal-mobile-close"
+              onClick={onClose}
+              title="Закрыть"
+            >
+              <X size={21} />
             </button>
           </div>
 

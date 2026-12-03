@@ -191,6 +191,8 @@ export function TimetableView({
   });
   const [now, setNow] = useState(() => new Date());
   const prevFetchingRef = useRef(false);
+  const weekCapsuleRef = useRef<HTMLDivElement | null>(null);
+  const hasCenteredWeekRef = useRef(false);
   const touchStartX = useRef<number | null>(null);
   const pairSwipeRef = useRef<{ x: number; y: number; pair: IPair; dayIso?: string; isPast: boolean } | null>(null);
 
@@ -228,6 +230,30 @@ export function TimetableView({
     }
     return arr;
   }, [timetable.weekInfo]);
+
+  // Автоматическое центрирование активной недели в капсуле (как в ЕТИС REBORN!)
+  useEffect(() => {
+    const container = weekCapsuleRef.current;
+    if (!container) return;
+    const raf = window.requestAnimationFrame(() => {
+      const activeBtn = container.querySelector<HTMLElement>('.week-btn.active');
+      if (!activeBtn) return;
+      const containerRect = container.getBoundingClientRect();
+      const btnRect = activeBtn.getBoundingClientRect();
+      const delta =
+        btnRect.left -
+        containerRect.left -
+        container.clientWidth / 2 +
+        btnRect.width / 2;
+      const targetLeft = Math.max(0, container.scrollLeft + delta);
+      container.scrollTo({
+        left: targetLeft,
+        behavior: hasCenteredWeekRef.current ? 'smooth' : 'auto',
+      });
+      hasCenteredWeekRef.current = true;
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [selectedWeek, weeks.length]);
 
   const enrichedDays = useMemo<ITimeTableDay[]>(() => {
     return timetable.days
@@ -378,7 +404,7 @@ export function TimetableView({
   return (
     <div className="reborn-main" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
       <div className="week-bar-unified">
-        <div className="week-capsule-inner">
+        <div className="week-capsule-inner" ref={weekCapsuleRef}>
           {weeks.map((w, idx) => {
             const isCurrentRealWeek = w === timetable.weekInfo.selected;
             const isSession = timetable.weekInfo.sessionWeeks?.includes(w);
