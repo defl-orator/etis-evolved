@@ -75,7 +75,9 @@ export function ReauthModal({
             <div>
               <h3 className="reauth-title">Продление сессии</h3>
               <p className="reauth-subtitle">
-                {reason || 'Сессия ЕТИС истекла'} — открытая вкладка и данные сохранятся
+                {reason && reason !== 'Сессия ЕТИС истекла' && reason !== 'Не авторизован'
+                  ? `${reason} - введите данные снова`
+                  : 'Ваша сессия ЕТИС истекла - введите данные снова'}
               </p>
             </div>
           </div>

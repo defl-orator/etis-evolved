@@ -1029,7 +1029,6 @@ export function App() {
     setReauthOpen(false);
     setReauthReason(null);
     await queryClient.refetchQueries({ type: 'active' });
-    emitPush('Сессия продлена', 'Данные обновлены без перезагрузки', 'success');
   };
 
   const handleLogout = async () => {
