@@ -60,6 +60,8 @@ app.use(
   cors({
     origin: (origin) => origin || '*',
     credentials: true,
+    allowHeaders: ['Content-Type', 'X-Admin-Key'],
+    allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   }),
 );
 

@@ -1,31 +1,75 @@
-# ЕТИС EVOLVED (PWA)
+<div align="center">
+  <img src="apps/web/public/img/logo.png" alt="ETIS EVOLVED Logo" width="100" height="100">
 
-Неофициальное PWA-приложение для ЕТИС ПГНИУ на базе парсеров [ETIS-mobile](https://github.com/Damego/ETIS-mobile) и визуальной системы [ETIS Reborn](https://github.com/defl-orator/etis-reborn).
+  # ЕТИС EVOLVED
+  **ЕТИС уже стал великим**
 
-- **Ядро и парсеры (`packages/etis-core`)**: декодирование/кодирование `WINDOWS-1251`, парсеры расписания, всех 4 вкладок оценок, учебного плана, объявлений, сообщений и универсальный парсер остальных разделов `student.psu.ru`.
-- **BFF-прокси (`apps/api`)**: Hono (работает локально на Node.js 24+ и в Cloudflare Workers), хранит сессию ЕТИС в `HttpOnly`-cookie, проксирует скачивание вложений.
-- **PWA-клиент (`apps/web`)**: React 19 + TypeScript + Vite + `vite-plugin-pwa`, темы Светлая / Тёмная / OLED / Авто, палитра 60 цветов и 1/2/3-цветные градиенты, кэширование расписания, дневник, профиль, E2EE-шифрование (`AES-GCM-256`).
+  [![Version](https://img.shields.io/badge/Версия-1.0.0-blue.svg)](https://etisevolved.ru/)
+  [![Website](https://img.shields.io/badge/Сайт-etisevolved.ru-success.svg)](https://etisevolved.ru/)
+  [![PWA](https://img.shields.io/badge/PWA-iOS%20%7C%20Android%20%7C%20ПК-purple.svg)](https://etisevolved.ru/)
 
-## Локальный запуск
+  *Современный веб-клиент и PWA для личного кабинета студента ПГНИУ без расширений и юзерскриптов: дизайн ЕТИС Reborn, возможности ETIS-mobile, расписание, дневник, аналитика, оффлайн-режим и E2EE-синхронизация.*
+
+  [**🌐 Открыть веб-приложение**](https://etisevolved.ru/) • [**🐛 Сообщить об ошибке**](https://github.com/defl-orator/etis-evolved/issues)
+
+  <br>
+  <img src="apps/web/public/img/schedule-pc-light-new.png" alt="Preview PC" width="760">
+</div>
+
+---
+
+## ✨ Возможности
+
+- **Работает без расширений (PWA):** открывается в любом браузере и устанавливается как нативное приложение на iOS, Android, macOS и Windows — с оффлайн-кэшем и Service Worker.
+- **Дизайн и темы:** светлая, тёмная и OLED (`night`) темы, автопереключение по системе или расписанию, палитра из 60 акцентных цветов, 1/2/3-цветные градиенты и эффект стекла.
+- **Умное расписание:** интеграция `.ics` календарей (iCloud / Google / Яндекс), импорт консультаций из DOCX, свои пары, затемнение прошедших занятий, таймер пары и перемен, недельная сводка, расписание звонков и экспорт в PNG.
+- **Дневник и уведомления:** задания по неделям и дням, дедлайны с обратным отсчётом, напоминания, быстрые заметки к парам, центр уведомлений и всплывающие оповещения.
+- **Аналитика и все разделы ЕТИС:** оценки за семестр и сессии, топ предметов, графики GPA, дипломный рейтинг, учебный план, объявления и сообщения (с умными датами и ответами), библиотека, преподаватели, справки, физкультура, приказы, договоры, анкетирование и опросы.
+- **Поиск расписания ПГНИУ:** быстрый глобальный поиск (`Cmd/Ctrl + K`), живой справочник преподавателей ПГНИУ и гостевой просмотр расписания без входа.
+- **Мобильный интерфейс:** нижний плавающий док, плавные шторки и свайп-жесты по парам, дням и объявлениям.
+- **Синхронизация (E2EE):** сквозное шифрование (`AES-GCM-256`) заметок, дневника, пар, консультаций и настроек с полной совместимостью с ЕТИС Reborn.
+
+<div align="center">
+  <img src="apps/web/public/img/schedule-pc-dark-new.png" width="380">
+  <img src="apps/web/public/img/grades-mobile-dark-new.png" width="380">
+</div>
+
+---
+
+## 📱 Установка как приложение (PWA)
+
+1. **iPhone / iPad (Safari):** откройте [etisevolved.ru](https://etisevolved.ru/) → нажмите **Поделиться** → **На экран «Домой»**.
+2. **Android (Chrome / Яндекс / Edge):** откройте [etisevolved.ru](https://etisevolved.ru/) → нажмите **Установить приложение** (или меню браузера → **Добавить на главный экран**).
+3. **ПК (Chrome / Edge / Safari):** откройте [etisevolved.ru](https://etisevolved.ru/) → нажмите значок установки приложения в адресной строке.
+
+---
+
+## 🛠 Разработка и деплой
+
+Монорепозиторий состоит из трёх пакетов:
+- [`packages/etis-core`](packages/etis-core/) — парсеры HTML ЕТИС (`WINDOWS-1251`) и модели данных.
+- [`apps/api`](apps/api/) — BFF-прокси на Hono (Node.js и Cloudflare Workers) с `HttpOnly`-сессиями и KV-хранилищем.
+- [`apps/web`](apps/web/) — PWA-клиент на React 19, TypeScript и Vite.
 
 ```bash
 npm install
-npm run dev
-```
-
-- Фронтенд (PWA): `http://localhost:5173`
-- API-прокси: `http://localhost:8787`
-
-## Бесплатный деплой на Cloudflare Workers (`etisevolved.ru`)
-
-В корне настроен `wrangler.toml` с Cloudflare Workers Static Assets: **один воркер бесплатно раздаёт и статику PWA (`apps/web/dist`), и прокси `/api/*` на одном домене** (без проблем с CORS и iOS Safari cookies).
-
-```bash
+npm run dev       # локальный запуск: web (:5173) + api (:8787)
+npm test --workspace=@etis-pwa/core
+npm run typecheck
 npm run build
-npx wrangler deploy
+npx wrangler deploy   # деплой статики и API на Cloudflare Workers
 ```
 
-Или подключите репозиторий напрямую в **Cloudflare Dashboard → Workers & Pages → Create → Import a repository**:
-- **Build command:** `npm run build`
-- **Deploy command:** `npx wrangler deploy`
-- Затем в **Settings → Domains & Routes → Add Custom Domain** укажите `etisevolved.ru`.
+---
+
+## 🔒 Приватность и обратная связь
+
+Логин и пароль передаются напрямую в ЕТИС ПГНИУ для создания временной `HttpOnly`-сессии и нигде на сервере не сохраняются. Облачная синхронизация (если включена) полностью шифруется на устройстве ключом `AES-GCM-256`.
+
+- Баг-репорт и предложения: [GitHub Issues](https://github.com/defl-orator/etis-evolved/issues)
+
+---
+
+<div align="center">
+  <i>Объединяет наработки <a href="https://github.com/defl-orator/etis-reborn">ЕТИС Reborn</a> и <a href="https://github.com/Damego/ETIS-mobile">ETIS-mobile</a>. Создано с 💙 для студентов ПГНИУ.</i>
+</div>
