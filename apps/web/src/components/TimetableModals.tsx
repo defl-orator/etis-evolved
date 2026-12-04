@@ -78,6 +78,33 @@ interface ConsultationsModalProps {
 }
 
 const DEFAULT_TAB_NAME = 'Мой список';
+const CONS_EMPTY_TABS_KEY = 'etis_cons_empty_tabs_v1';
+
+function readStoredEmptyTabs(): string[] {
+  try {
+    const raw = localStorage.getItem(CONS_EMPTY_TABS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string' && x.trim().length > 0) : [];
+  } catch {
+    return [];
+  }
+}
+
+function getConcreteScheduleSlots(schedule: string): string[] {
+  if (!schedule) return [];
+  return schedule
+    .split(/\s*;\s*/)
+    .map((s) => s.trim())
+    .filter((slot) => {
+      if (!slot) return false;
+      if (/^по\s+(договор[её]нности|электронной\s+почте|эл\.?\s*почте)$/i.test(slot)) return false;
+      if (/консультац\w*\s+(по|строго)|предварительн\w*\s+запис|эл\.?\s*почт|@/i.test(slot)) {
+        return /\d{1,2}[:.]\d{2}/.test(slot);
+      }
+      return true;
+    });
+}
 
 export function ConsultationsModal({
   timetable,
@@ -93,13 +120,26 @@ export function ConsultationsModal({
   onOpenAnnounces,
   onClose,
 }: ConsultationsModalProps) {
+  const [emptyTabs, setEmptyTabs] = useState<string[]>(() => readStoredEmptyTabs());
+  const [manualListOpen, setManualListOpen] = useState(false);
+  const [manualListName, setManualListName] = useState('');
+
+  const persistEmptyTabs = (next: string[]) => {
+    setEmptyTabs(next);
+    try {
+      localStorage.setItem(CONS_EMPTY_TABS_KEY, JSON.stringify(next));
+    } catch {
+      // silent
+    }
+  };
+
   const tabs = useMemo(() => {
-    const names = new Set<string>();
+    const names = new Set<string>(emptyTabs);
     for (const c of consultations) {
       names.add(c.tabName?.trim() || DEFAULT_TAB_NAME);
     }
     return Array.from(names);
-  }, [consultations]);
+  }, [consultations, emptyTabs]);
 
   const [activeView, setActiveView] = useState<'etis' | 'create' | string>(() =>
     tabs.length > 0 ? tabs[0] : 'etis',
@@ -412,6 +452,62 @@ export function ConsultationsModal({
 
           {activeView === 'create' && (
             <>
+              {/* Создание собственного пустого списка (как в ЕТИС REBORN) */}
+              <div className="modal-group-card">
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => setManualListOpen((v) => !v)}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <span
+                      className="data-icon-box"
+                      style={{
+                        background: 'var(--color-accent-active)',
+                        color: 'var(--color-accent-primary)',
+                      }}
+                    >
+                      <Plus size={20} weight="bold" />
+                    </span>
+                    <div>
+                      <div className="modal-row-title">Создать список вручную</div>
+                      <div className="modal-row-sub">Создать вкладку и добавить своих преподавателей</div>
+                    </div>
+                  </div>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
+                </button>
+
+                {manualListOpen && (
+                  <form
+                    className="modal-row"
+                    style={{ gap: 8 }}
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const trimmed = manualListName.trim() || `Мой список ${tabs.length + 1}`;
+                      if (!tabs.includes(trimmed)) {
+                        persistEmptyTabs([...emptyTabs, trimmed]);
+                      }
+                      setManualListName('');
+                      setManualListOpen(false);
+                      setActiveView(trimmed);
+                      setMobileAtRoot(false);
+                    }}
+                  >
+                    <input
+                      className="input"
+                      style={{ background: 'var(--color-input)', boxShadow: 'none' }}
+                      placeholder="Название вкладки (напр. Кафедра ПМИ)"
+                      value={manualListName}
+                      onChange={(e) => setManualListName(e.target.value)}
+                      autoFocus
+                    />
+                    <button type="submit" className="btn btn-gradient" style={{ flexShrink: 0 }}>
+                      Создать
+                    </button>
+                  </form>
+                )}
+              </div>
+
               <div className="modal-group-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
                 <div className="modal-row-title" style={{ fontSize: '1.02rem' }}>
                   Загрузка файла .docx
@@ -561,6 +657,9 @@ export function ConsultationsModal({
                         const trimmed = renameDraft.trim();
                         if (trimmed && trimmed !== activeView) {
                           onRenameTab(activeView, trimmed);
+                          if (emptyTabs.includes(activeView)) {
+                            persistEmptyTabs(emptyTabs.map((t) => (t === activeView ? trimmed : t)));
+                          }
                           setActiveView(trimmed);
                         }
                         setRenaming(false);
@@ -577,6 +676,9 @@ export function ConsultationsModal({
                   onClick={() => {
                     if (window.confirm(`Удалить вкладку «${activeView}» со всеми преподавателями?`)) {
                       onDeleteTab(activeView);
+                      if (emptyTabs.includes(activeView)) {
+                        persistEmptyTabs(emptyTabs.filter((t) => t !== activeView));
+                      }
                       setActiveView('etis');
                     }
                   }}
@@ -678,68 +780,73 @@ export function ConsultationsModal({
               </div>
 
               {activeTabItems.length === 0 ? (
-                <div className="cons-teacher-card muted" style={{ textAlign: 'center', padding: 22 }}>
-                  Ничего не найдено
+                <div className="cons-teacher-card muted" style={{ textAlign: 'center', padding: 26 }}>
+                  {search.trim()
+                    ? 'Ничего не найдено'
+                    : 'В этом списке пока нет преподавателей. Нажмите «Добавить преподавателя» выше.'}
                 </div>
               ) : (
                 <div className="cons-cards-list">
-                  {activeTabItems.map((c) => (
-                    <article key={c.id} className="cons-teacher-card">
-                      <div className="cons-card-top">
-                        <div style={{ minWidth: 0 }}>
-                          <div className="cons-teacher-name">{c.teacher}</div>
-                          {c.department && <div className="cons-teacher-dept">{c.department}</div>}
+                  {activeTabItems.map((c) => {
+                    const scheduleSlots = getConcreteScheduleSlots(c.schedule);
+                    return (
+                      <article key={c.id} className="cons-teacher-card">
+                        <div className="cons-card-top">
+                          <div style={{ minWidth: 0 }}>
+                            <div className="cons-teacher-name">{c.teacher}</div>
+                            {c.department && <div className="cons-teacher-dept">{c.department}</div>}
+                          </div>
+                          <div className="cons-card-actions">
+                            <button
+                              type="button"
+                              className="cons-icon-btn"
+                              title="Редактировать"
+                              onClick={() => openEditTeacher(c)}
+                            >
+                              <PencilSimple size={17} />
+                            </button>
+                            <button
+                              type="button"
+                              className="cons-icon-btn danger"
+                              title="Удалить"
+                              onClick={() => onDelete(c.id)}
+                            >
+                              <Trash size={17} />
+                            </button>
+                          </div>
                         </div>
-                        <div className="cons-card-actions">
-                          <button
-                            type="button"
-                            className="cons-icon-btn"
-                            title="Редактировать"
-                            onClick={() => openEditTeacher(c)}
-                          >
-                            <PencilSimple size={17} />
-                          </button>
-                          <button
-                            type="button"
-                            className="cons-icon-btn danger"
-                            title="Удалить"
-                            onClick={() => onDelete(c.id)}
-                          >
-                            <Trash size={17} />
-                          </button>
-                        </div>
-                      </div>
 
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {(c.schedule ? c.schedule.split(/\s*;\s*/).filter(Boolean) : ['По договорённости']).map(
-                          (slot, sIdx) => (
-                            <span key={sIdx} className="cons-time-pill">
-                              {slot}
-                            </span>
-                          ),
+                        {scheduleSlots.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                            {scheduleSlots.map((slot, sIdx) => (
+                              <span key={sIdx} className="cons-time-pill">
+                                {slot}
+                              </span>
+                            ))}
+                          </div>
                         )}
-                      </div>
 
-                      {(c.room || c.email) && (
-                        <div className="cons-meta-list">
-                          {c.room && (
-                            <div className="cons-meta-row">
-                              <MapPin size={15} />
-                              <span>{c.room}</span>
-                            </div>
-                          )}
-                          {c.email && (
-                            <div className="cons-meta-row">
-                              <EnvelopeSimple size={15} />
-                              <a href={`mailto:${c.email}`}>{c.email}</a>
-                            </div>
-                          )}
-                        </div>
-                      )}
+                        {(c.room || c.email) && (
+                          <div className="cons-meta-list">
+                            {c.room && (
+                              <div className="cons-meta-row">
+                                <MapPin size={15} />
+                                <span>{c.room}</span>
+                              </div>
+                            )}
+                            {c.email && (
+                              <div className="cons-meta-row">
+                                <EnvelopeSimple size={15} />
+                                <a href={`mailto:${c.email}`}>{c.email}</a>
+                              </div>
+                            )}
+                          </div>
+                        )}
 
-                      {c.note && <div className="cons-note-box">{c.note}</div>}
-                    </article>
-                  ))}
+                        {c.note && <div className="cons-note-box">{c.note}</div>}
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </>

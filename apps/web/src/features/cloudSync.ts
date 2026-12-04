@@ -718,7 +718,7 @@ function rebornPlainToEvolvedPayload(
             id: String(t.id ?? `${f.id ?? 'cf'}-${ti}`),
             teacher: String(t.name ?? t.teacher ?? ''),
             department: String(t.department ?? t.degree ?? t.position ?? ''),
-            schedule: String(t.schedule ?? t.time ?? (scheduleFromEvents || 'По договорённости')),
+            schedule: String(t.schedule ?? t.time ?? scheduleFromEvents ?? ''),
             room: String(t.room ?? t.aud ?? roomsFromEvents),
             email: t.email ? String(t.email) : undefined,
             note: noteParts.length > 0 ? noteParts.join(' · ') : undefined,

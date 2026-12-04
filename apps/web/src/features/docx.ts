@@ -86,8 +86,10 @@ function readCellLines(cellEl: Element): string[] {
   return single ? [single] : [];
 }
 
+const CONCRETE_DAY_TIME_RE =
+  /(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|\bпн\b|\bвт\b|\bср\b|\bчт\b|\bпт\b|\bсб\b|\d{1,2}[:.]\d{2})/i;
 const DAY_TIME_RE =
-  /(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|пн|вт|ср|чт|пт|сб|договоренност|договорённост|\d{1,2}[:.]\d{2})/i;
+  /(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|\bпн\b|\bвт\b|\bср\b|\bчт\b|\bпт\b|\bсб\b|договоренност|договорённост|\d{1,2}[:.]\d{2})/i;
 const AUD_RE = /(кабинет\s+декана\s*№?\s*\d+\s*корп\.?\s*\d+|ауд\.?\s*\d+[а-яa-z]*\s*[/\\]\s*\d+[а-яa-z]*|ауд\.?\s*\d+[а-яa-z]*|\b\d{2,4}[а-яa-z]?\s*\/\s*\d{1,2}\b)/i;
 const EMAIL_RE = /[\w.-]+@[\w.-]+\.\w+/;
 const TEACHER_RE = /([А-ЯЁ][а-яё-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.|[А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+)/;
@@ -149,29 +151,30 @@ export async function parseConsultationsDocx(
 
     const scheduleParts = detailSegments.filter(
       (seg) =>
-        DAY_TIME_RE.test(seg) &&
+        CONCRETE_DAY_TIME_RE.test(seg) &&
         !(email && seg === email) &&
         !(/^https?:\/\//i.test(seg)),
     );
-    const schedule =
-      scheduleParts.join('; ') ||
-      (/договор/i.test(detailsJoined) ? 'По договорённости' : email ? 'По электронной почте' : '');
+    const schedule = scheduleParts.join('; ');
 
-    if (!schedule && !email && !room && !onlineLink) continue;
+    if (!schedule && !email && !room && !onlineLink && !/договор|запис/i.test(detailsJoined)) continue;
 
     const noteParts = [
       /запис/i.test(detailsJoined) ? 'По предварительной записи' : '',
+      !schedule && /договор/i.test(detailsJoined) && !/запис/i.test(detailsJoined)
+        ? 'По договорённости'
+        : '',
       onlineLink ? onlineLink : '',
     ].filter(Boolean);
 
-    const key = `${teacherName.toLowerCase()}|${schedule.toLowerCase()}`;
+    const key = `${teacherName.toLowerCase()}|${(schedule || email || noteParts.join()).toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
     results.push({
       teacher: teacherName,
       department: degreeFromFirstCell || departmentFromName,
-      schedule: schedule || 'По договорённости',
+      schedule,
       room: room || (onlineLink ? 'Онлайн' : ''),
       email,
       note: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
