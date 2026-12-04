@@ -166,32 +166,52 @@ function indexAudiencesFromTimetable(tt: ITimeTable): void {
   }
 }
 
-async function getLivePsuTeachersDirectory(): Promise<IGuestTeacher[]> {
+const PSU_TEACHERS_KV_KEY = 'cache:psu_teachers_v1';
+
+async function getLivePsuTeachersDirectory(env?: WorkerBindings): Promise<IGuestTeacher[]> {
   if (cachedPsuTeachers && Date.now() - cachedPsuTeachersAt < TEACHERS_CACHE_TTL_MS) {
     return cachedPsuTeachers;
   }
+
+  // 1. Быстрый KV-кэш справочника преподавателей (24 часа, <5мс ответ!)
+  try {
+    const kvRaw = await kvGet(env, PSU_TEACHERS_KV_KEY);
+    if (kvRaw) {
+      const parsed = JSON.parse(kvRaw) as IGuestTeacher[];
+      if (Array.isArray(parsed) && parsed.length > 50) {
+        cachedPsuTeachers = parsed;
+        cachedPsuTeachersAt = Date.now();
+        return parsed;
+      }
+    }
+  } catch {
+    // fallback to live fetch
+  }
+
   try {
     const html = await fetchPublicEtisPage('tt_pkg.show_prep');
-    const $ = cheerio.load(html);
     const list: IGuestTeacher[] = [];
     const seen = new Set<string>();
 
-    $('table.slimtab_nice tr').each((_, trEl) => {
-      const firstTd = $(trEl).children('td').first();
-      if (!firstTd.length) return;
-      const name = firstTd.find('b').first().text().replace(/\s+/g, ' ').trim();
-      const tdHtml = firstTd.html() ?? '';
-      const idMatch = tdHtml.match(/add_rev\((\d+)\)/i) ?? tdHtml.match(/P_PEO_ID=(\d+)/i);
-      const id = idMatch?.[1];
-      if (!name || !id || seen.has(id)) return;
+    // Лёгкий быстрый regex-парсер без тяжёлого Cheerio DOM на 305 КБ HTML (идеально для Cloudflare Workers!)
+    const rowRe = /<td[^>]*>([\s\S]*?add_rev\((\d+)\)[\s\S]*?)<\/td>/gi;
+    let m: RegExpExecArray | null;
+    while ((m = rowRe.exec(html)) !== null) {
+      const tdHtml = m[1];
+      const id = m[2];
+      if (!id || seen.has(id)) continue;
+      const boldMatch = tdHtml.match(/<b[^>]*>([\s\S]*?)<\/b>/i);
+      const name = boldMatch
+        ? boldMatch[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+        : '';
+      if (!name) continue;
       seen.add(id);
 
-      // Извлекаем степень / должность из следующих строк ячейки
       const lines = tdHtml
-        .replace(/<b>[\s\S]*?<\/b>/i, '')
-        .replace(/<a[\s\S]*?<\/a>/gi, '')
+        .replace(/<b[^>]*>[\s\S]*?<\/b>/i, '')
+        .replace(/<a[^>]*>[\s\S]*?<\/a>/gi, '')
         .split(/<br\s*\/?>/i)
-        .map((s) => cheerio.load(`<div>${s}</div>`)('div').text().replace(/\s+/g, ' ').trim())
+        .map((s) => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim())
         .filter((s) => s.length > 2 && !/добавить онлайн/i.test(s));
 
       list.push({
@@ -199,11 +219,16 @@ async function getLivePsuTeachersDirectory(): Promise<IGuestTeacher[]> {
         name,
         cathedraName: lines.slice(0, 2).join(' · ') || undefined,
       });
-    });
+    }
 
     if (list.length > 0) {
       cachedPsuTeachers = list;
       cachedPsuTeachersAt = Date.now();
+      if (env?.ETIS_SYNC_KV) {
+        await env.ETIS_SYNC_KV.put(PSU_TEACHERS_KV_KEY, JSON.stringify(list), {
+          expirationTtl: 60 * 60 * 24,
+        }).catch(() => {});
+      }
     }
     return list;
   } catch {
@@ -869,7 +894,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     }
 
     // 2. Прямой живой справочник преподавателей ПГНИУ с student.psu.ru (1200+ преподавателей, работает без psutech!)
-    const directory = await getLivePsuTeachersDirectory();
+    const directory = await getLivePsuTeachersDirectory(c.env);
     const q = query.toLowerCase();
     const matched = directory
       .filter(
@@ -1294,7 +1319,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     notifications: GlobalBroadcastNotification[];
   }
 
-  const DEFAULT_APP_CONFIG: AppPublicConfig = {
+  const getDefaultAppConfig = (): AppPublicConfig => ({
     currentVersion: '1.0.0',
     updatedAt: Date.now(),
     versions: [
@@ -1307,26 +1332,27 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       },
     ],
     notifications: [],
-  };
+  });
 
   app.get('/api/public/app-config', async (c) => {
+    const fallback = getDefaultAppConfig();
     try {
       const raw = await kvGet(c.env, ADMIN_CONFIG_KV_KEY);
       if (!raw) {
-        return c.json({ ok: true, data: DEFAULT_APP_CONFIG });
+        return c.json({ ok: true, data: fallback });
       }
       const parsed = JSON.parse(raw) as Partial<AppPublicConfig>;
       const config: AppPublicConfig = {
         currentVersion: typeof parsed.currentVersion === 'string' && parsed.currentVersion.trim()
           ? parsed.currentVersion.trim()
-          : DEFAULT_APP_CONFIG.currentVersion,
+          : fallback.currentVersion,
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
-        versions: Array.isArray(parsed.versions) ? parsed.versions : DEFAULT_APP_CONFIG.versions,
+        versions: Array.isArray(parsed.versions) ? parsed.versions : fallback.versions,
         notifications: Array.isArray(parsed.notifications) ? parsed.notifications : [],
       };
       return c.json({ ok: true, data: config });
     } catch {
-      return c.json({ ok: true, data: DEFAULT_APP_CONFIG });
+      return c.json({ ok: true, data: fallback });
     }
   });
 
@@ -1358,7 +1384,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
             title: v.title ? String(v.title).trim().slice(0, 120) : undefined,
             notes: String(v.notes || '').trim().slice(0, 2000),
           }))
-      : DEFAULT_APP_CONFIG.versions;
+      : getDefaultAppConfig().versions;
 
     const sanitizedNotifs: GlobalBroadcastNotification[] = Array.isArray(body.notifications)
       ? body.notifications

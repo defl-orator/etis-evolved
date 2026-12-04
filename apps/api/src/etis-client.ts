@@ -231,7 +231,7 @@ export async function fetchPublicEtisPage(
 ): Promise<string> {
   const url = pathOrHref.startsWith('http')
     ? new URL(pathOrHref)
-    : new URL(`https://etis.psu.ru/pls/stu_cus_et/${pathOrHref.replace(/^\/+/, '')}`);
+    : new URL(`https://student.psu.ru/pls/stu_cus_et/${pathOrHref.replace(/^\/+/, '')}`);
   if (params) {
     for (const [k, v] of Object.entries(params)) {
       if (v !== undefined) url.searchParams.set(k, String(v));
