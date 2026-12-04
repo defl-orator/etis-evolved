@@ -95,7 +95,7 @@ textarea {
   height: 36px;
   object-fit: contain;
   display: block;
-  transition: filter var(--transition);
+  transition: filter var(--transition), transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 [theme='dark'] .bear-logo-img,
@@ -9045,7 +9045,8 @@ html.is-mobile-device body {
     color: var(--color-accent-primary);
   }
 
-  .sidebar-header-pill:has(button:hover) .sidebar-pill-sep {
+  .sidebar-header-pill:has(button:hover) .sidebar-pill-sep,
+  .sidebar-header-pill:has(button:hover) .pill-sep {
     opacity: 0;
   }
 

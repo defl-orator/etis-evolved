@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
   At,
@@ -45,6 +45,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { StudentInfo } from '@etis-pwa/core';
+import { emitPush } from '../features/push';
 
 export type PageId =
   | 'teach-plan'
@@ -100,14 +101,32 @@ interface FolderDef {
   showStudentCard?: boolean;
 }
 
-function BearLogo() {
+const BEAR_EASTER_PHRASES = [
+  'привет! 🐻',
+  'хватит тыкать!',
+  'щекотно же!',
+  'я вообще-то серьёзный медведь',
+  'иди лучше к сессии готовься',
+  'ты нашёл пасхалку! 🏆',
+  'ладно, ты упорный',
+  'я устал крутиться 😵‍💫',
+  '01000101 01010100',
+  '💀 System Error 💀',
+];
+
+function BearLogo({ size = 36, tiltDeg = 0 }: { size?: number; tiltDeg?: number }) {
   return (
     <img
       src="/bear-logo.png"
       alt="ЕТИС EVOLVED"
       className="bear-logo-img"
-      width={36}
-      height={36}
+      width={size}
+      height={size}
+      style={
+        tiltDeg !== 0
+          ? { transform: `rotate(${tiltDeg}deg) scale(1.15)` }
+          : undefined
+      }
     />
   );
 }
@@ -130,6 +149,43 @@ export function Sidebar({
 }: SidebarProps) {
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [mobileFolderId, setMobileFolderId] = useState<string | null>(null);
+  const [bearTilt, setBearTilt] = useState(0);
+  const bearClicksRef = useRef(0);
+  const bearLeftRef = useRef(true);
+  const bearTiltTimerRef = useRef<number | null>(null);
+  const bearResetTimerRef = useRef<number | null>(null);
+
+  const handleBearTap = () => {
+    const angle = bearLeftRef.current ? -30 : 30;
+    bearLeftRef.current = !bearLeftRef.current;
+    setBearTilt(angle);
+    if (bearTiltTimerRef.current) window.clearTimeout(bearTiltTimerRef.current);
+    bearTiltTimerRef.current = window.setTimeout(() => setBearTilt(0), 250);
+
+    bearClicksRef.current += 1;
+    if (bearResetTimerRef.current) window.clearTimeout(bearResetTimerRef.current);
+    bearResetTimerRef.current = window.setTimeout(() => {
+      bearClicksRef.current = 0;
+    }, 3500);
+
+    if (bearClicksRef.current % 10 === 0) {
+      const wasFound = localStorage.getItem('etis_easter_egg_found') === 'true';
+      localStorage.setItem('etis_easter_egg_found', 'true');
+      if (navigator.vibrate) navigator.vibrate(20);
+      const phraseIdx = Math.min(
+        Math.floor(bearClicksRef.current / 10) - 1,
+        BEAR_EASTER_PHRASES.length - 1,
+      );
+      emitPush(
+        BEAR_EASTER_PHRASES[phraseIdx],
+        wasFound
+          ? `Кликов подряд: ${bearClicksRef.current}`
+          : 'Открыто достижение «🐻 Искатель тайн»!',
+        wasFound ? 'info' : 'success',
+        { eyebrow: 'ПАСХАЛКА', icon: 'auto_awesome' },
+      );
+    }
+  };
 
   useEffect(() => {
     if (!mobileDrawerOpen) {
@@ -219,8 +275,12 @@ export function Sidebar({
   const renderDesktopSidebar = () => (
     <>
       <div className="sidebar-header">
-        <div className="sidebar-brand">
-          <BearLogo />
+        <div
+          className="sidebar-brand"
+          onClick={handleBearTap}
+          style={{ cursor: 'pointer' }}
+        >
+          <BearLogo size={36} tiltDeg={bearTilt} />
           <span>ЕТИС</span>
         </div>
         <div className="sidebar-header-pill">
@@ -474,14 +534,12 @@ export function Sidebar({
         <div className="drawer-handle" />
 
         <div className="sidebar-header mobile-sheet-header">
-          <div className="sidebar-brand mobile-sheet-brand">
-            <img
-              src="/bear-logo.png"
-              alt="ЕТИС EVOLVED"
-              className="bear-logo-img"
-              width={30}
-              height={30}
-            />
+          <div
+            className="sidebar-brand mobile-sheet-brand"
+            onClick={handleBearTap}
+            style={{ cursor: 'pointer' }}
+          >
+            <BearLogo size={30} tiltDeg={bearTilt} />
             <span>ЕТИС EVOLVED</span>
           </div>
           <div className="sidebar-header-pill mobile-sheet-pill">

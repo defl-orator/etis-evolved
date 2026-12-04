@@ -142,6 +142,7 @@ interface ProfileModalProps {
 
 interface AchievementItem {
   id: string;
+  level: number;
   emoji: string;
   title: string;
   desc: string;
@@ -532,101 +533,269 @@ export function ProfileModal({
   const todayShort = useMemo(() => formatShortDate(Date.now()), []);
 
   const achievements = useMemo<AchievementItem[]>(() => {
-    const daysSinceJoin = Math.max(
+    const daysPassed = Math.max(
       1,
       Math.floor((Date.now() - new Date(localData.joinedAt).getTime()) / (1000 * 60 * 60 * 24)) + 1,
     );
+    const totalSeconds = localData.timeSpentSec ?? 0;
+    const notesCount = localData.notes.length;
+    const cpCount = localData.customPairs.length;
+    const gradesCount = Math.max(marksCount, Object.keys(localData.gradesSnapshot ?? {}).length);
+    const consCount = localData.consultations.length;
+    const parsedDiplomaGpa =
+      localData.diplomaGpa && !Number.isNaN(Number.parseFloat(localData.diplomaGpa))
+        ? Number.parseFloat(localData.diplomaGpa)
+        : 0;
+    const gpa = parsedDiplomaGpa > 0 ? parsedDiplomaGpa : overallGpa;
     const customAccent =
       JSON.stringify(localData.settings.accent.lightColors) !==
         JSON.stringify(DEFAULT_ACCENT_CONFIG.lightColors) ||
       JSON.stringify(localData.settings.accent.darkColors) !==
-        JSON.stringify(DEFAULT_ACCENT_CONFIG.darkColors);
+        JSON.stringify(DEFAULT_ACCENT_CONFIG.darkColors) ||
+      localData.settings.accent.threeColors ||
+      localData.settings.accent.separateThemeColors ||
+      !localData.settings.accent.useGradient;
+    const easterEggFound =
+      typeof localStorage !== 'undefined' &&
+      localStorage.getItem('etis_easter_egg_found') === 'true';
 
-    return [
+    // Сохраняем реальные даты открытия достижений (совместимо с ключом Reborn)
+    let savedDates: Record<string, string> = {};
+    try {
+      savedDates = JSON.parse(
+        localStorage.getItem('etis_statuses_unlocked_dates_v1') || '{}',
+      ) as Record<string, string>;
+    } catch {
+      savedDates = {};
+    }
+    let datesChanged = false;
+
+    const baseDefs: Array<{
+      id: string;
+      level: number;
+      emoji: string;
+      title: string;
+      desc: string;
+      unlocked: boolean;
+      defaultDate?: string;
+    }> = [
       {
         id: 'novice',
+        level: 1,
         emoji: '🌱',
         title: 'Новичок',
         desc: 'Первый вход в личный кабинет ЕТИС',
         unlocked: true,
-        unlockedDate: joinedShort,
-        featured: true,
+        defaultDate: joinedShort,
       },
       {
         id: 'observer',
+        level: 2,
         emoji: '🕵️',
         title: 'Наблюдатель',
         desc: 'Посещать ЕТИС более 3 дней',
-        unlocked: daysSinceJoin >= 3,
-        unlockedDate: daysSinceJoin >= 3 ? todayShort : undefined,
+        unlocked: daysPassed >= 3,
       },
       {
-        id: 'notetaker',
+        id: 'notes_1',
+        level: 3,
         emoji: '📝',
         title: 'Заметочник',
         desc: 'Создать хотя бы одну заметку или домашнее задание',
-        unlocked: localData.notes.length >= 1,
-        unlockedDate: localData.notes[0]?.createdAt
+        unlocked: notesCount >= 1,
+        defaultDate: localData.notes[0]?.createdAt
           ? formatShortDate(localData.notes[0].createdAt)
           : undefined,
       },
       {
-        id: 'builder',
+        id: 'constructor',
+        level: 4,
         emoji: '✏️',
         title: 'Конструктор',
         desc: 'Добавить собственное занятие в расписание',
-        unlocked: localData.customPairs.length >= 1,
-        unlockedDate: localData.customPairs.length >= 1 ? todayShort : undefined,
+        unlocked: cpCount >= 1,
       },
       {
-        id: 'excellent',
+        id: 'otlichnik',
+        level: 5,
         emoji: '📚',
         title: 'Отличник',
         desc: 'Достичь среднего балла в дипломе 4.5 или выше',
-        unlocked: overallGpa >= 4.5,
-        unlockedDate: overallGpa >= 4.5 ? todayShort : undefined,
+        unlocked: gpa >= 4.5,
       },
       {
-        id: 'aesthete',
-        emoji: '🎨',
-        title: 'Эстет',
-        desc: 'Настроить собственные цвета акцента или градиент',
-        unlocked: customAccent,
-        unlockedDate: customAccent ? todayShort : undefined,
+        id: 'guest',
+        level: 6,
+        emoji: '🚀',
+        title: 'Постоянный гость',
+        desc: 'Провести более 1 часа на сайте',
+        unlocked: totalSeconds >= 3600,
       },
       {
         id: 'writer',
+        level: 7,
         emoji: '✍️',
         title: 'Писатель',
         desc: 'Написать 5 или более заметок или ДЗ для предметов',
-        unlocked: localData.notes.length >= 5,
-        unlockedDate: localData.notes.length >= 5 ? todayShort : undefined,
+        unlocked: notesCount >= 5,
       },
       {
-        id: 'schedule-master',
+        id: 'schedule',
+        level: 8,
         emoji: '📅',
         title: 'Свой график',
         desc: 'Создать в расписании не менее 5 собственных занятий',
-        unlocked: localData.customPairs.length >= 5,
-        unlockedDate: localData.customPairs.length >= 5 ? todayShort : undefined,
+        unlocked: cpCount >= 5,
       },
       {
-        id: 'researcher',
-        emoji: '🧐',
+        id: 'explorer',
+        level: 9,
+        emoji: '🤓',
         title: 'Исследователь',
         desc: 'Накопить историю из 50 или более оценок в архиве',
-        unlocked: marksCount >= 50,
-        unlockedDate: marksCount >= 50 ? todayShort : undefined,
+        unlocked: gradesCount >= 50,
       },
       {
-        id: 'crypto',
-        emoji: '🔐',
-        title: 'Криптограф',
-        desc: 'Выполнить E2EE-синхронизацию (AES-GCM-256)',
-        unlocked: Boolean(localData.usedEncryption),
-        unlockedDate: localData.usedEncryption ? todayShort : undefined,
+        id: 'organizer',
+        level: 10,
+        emoji: '🧩',
+        title: 'Организатор',
+        desc: 'Добавить расписание консультаций преподавателей',
+        unlocked: consCount >= 1,
+      },
+      {
+        id: 'pfg',
+        level: 11,
+        emoji: '🧘',
+        title: 'Пофигист',
+        desc: 'Иметь средний балл диплома ниже 3.5',
+        unlocked: gpa > 0 && gpa < 3.5,
+      },
+      {
+        id: 'hor',
+        level: 12,
+        emoji: '😎',
+        title: 'Хорошист',
+        desc: 'Иметь средний балл диплома от 4.0 до 4.5',
+        unlocked: gpa >= 4.0 && gpa < 4.5,
+      },
+      {
+        id: 'veteran_time',
+        level: 13,
+        emoji: '⏰',
+        title: 'Старожил',
+        desc: 'Посещать личный кабинет более 14 дней',
+        unlocked: daysPassed >= 14,
+      },
+      {
+        id: 'addicted',
+        level: 14,
+        emoji: '🔥',
+        title: 'Зависимый',
+        desc: 'Провести более 5 часов на сайте',
+        unlocked: totalSeconds >= 18000,
+      },
+      {
+        id: 'easter_egg',
+        level: 15,
+        emoji: '🐻',
+        title: 'Искатель тайн',
+        desc: 'Найти скрытую пасхалку',
+        unlocked: easterEggFound,
+      },
+      {
+        id: 'esthete',
+        level: 16,
+        emoji: '🎨',
+        title: 'Эстет',
+        desc: 'Настроить собственную цветовую тему',
+        unlocked: customAccent,
+      },
+      {
+        id: 'analyst',
+        level: 17,
+        emoji: '📈',
+        title: 'Аналитик',
+        desc: 'Накопить 100+ оценок в архиве',
+        unlocked: gradesCount >= 100,
+      },
+      {
+        id: 'perfectionist',
+        level: 18,
+        emoji: '🎓',
+        title: 'Перфекционист',
+        desc: 'Достичь отличного среднего балла диплома (4.75 или выше)',
+        unlocked: gpa >= 4.75,
+      },
+      {
+        id: 'veteran',
+        level: 19,
+        emoji: '🛡️',
+        title: 'Ветеран',
+        desc: 'Посещать сайт более 30 дней и провести на нем 5+ часов',
+        unlocked: daysPassed >= 30 && totalSeconds >= 18000,
       },
     ];
+
+    // Как в Reborn: скрываем неактуальные низшие статусы по среднему баллу
+    const visible = baseDefs.filter((a) => {
+      if (a.id === 'pfg' && gpa >= 3.5) return false;
+      if (a.id === 'hor' && gpa >= 4.5) return false;
+      return true;
+    });
+
+    const allOtherUnlocked = visible.every((a) => a.unlocked);
+    visible.push({
+      id: 'legend',
+      level: 20,
+      emoji: '👑',
+      title: 'Легенда ЕТИСа',
+      desc: 'Открыть все остальные доступные достижения',
+      unlocked: allOtherUnlocked,
+    });
+
+    const normalizeSavedDate = (raw?: string): string | undefined => {
+      if (!raw) return undefined;
+      // Приводим DD.MM.YYYY → DD.MM.YY для компактного вида
+      const m = raw.match(/^(\d{2})\.(\d{2})\.(\d{2,4})$/);
+      if (m) return `${m[1]}.${m[2]}.${m[3].slice(-2)}`;
+      return raw;
+    };
+
+    const items: AchievementItem[] = visible.map((a) => {
+      let unlockedDate: string | undefined;
+      if (a.unlocked) {
+        const key = String(a.level);
+        if (!savedDates[key]) {
+          savedDates[key] = a.defaultDate || todayShort;
+          datesChanged = true;
+        }
+        unlockedDate = normalizeSavedDate(savedDates[key]);
+      }
+      return {
+        id: a.id,
+        level: a.level,
+        emoji: a.emoji,
+        title: a.title,
+        desc: a.desc,
+        unlocked: a.unlocked,
+        unlockedDate,
+      };
+    });
+
+    if (datesChanged) {
+      try {
+        localStorage.setItem('etis_statuses_unlocked_dates_v1', JSON.stringify(savedDates));
+      } catch {
+        // ignore
+      }
+    }
+
+    // Отмечаем самое высокое открытое достижение как featured для бенто-сетки профиля
+    const highestUnlocked = [...items].reverse().find((a) => a.unlocked);
+    if (highestUnlocked) highestUnlocked.featured = true;
+
+    return items;
   }, [localData, overallGpa, marksCount, joinedShort, todayShort]);
 
   const unlockedCount = achievements.filter((a) => a.unlocked).length;
@@ -954,7 +1123,10 @@ export function ProfileModal({
                 <div className="profile-badges-grid">
                   {achievements
                     .slice()
-                    .sort((a, b) => Number(b.unlocked) - Number(a.unlocked))
+                    .sort((a, b) => {
+                      if (a.unlocked !== b.unlocked) return Number(b.unlocked) - Number(a.unlocked);
+                      return b.level - a.level;
+                    })
                     .slice(0, 3)
                     .map((a) => (
                       <div
