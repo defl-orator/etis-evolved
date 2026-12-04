@@ -24,6 +24,7 @@ import {
   MapPin,
   Megaphone,
   Notebook,
+  PushPin,
   UsersThree,
   X,
 } from '@phosphor-icons/react';
@@ -43,6 +44,7 @@ import {
   searchGuestGroups,
   searchGuestTeachers,
 } from '../api/client';
+import { useCenterActiveTab } from '../features/centerActiveTab';
 
 export interface GlobalSearchItem {
   id: string;
@@ -70,6 +72,30 @@ interface SavedGuestTarget {
 
 const RECENT_ETIS_KEY = 'etis_evolved_recent_search_ids_v1';
 const RECENT_GUEST_KEY = 'etis_evolved_recent_guest_v1';
+const PINNED_GUEST_KEY = 'etis_evolved_guest_pinned_v1';
+
+function readPinnedGuest(): SavedGuestTarget[] {
+  try {
+    const raw = localStorage.getItem(PINNED_GUEST_KEY);
+    return raw ? (JSON.parse(raw) as SavedGuestTarget[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function togglePinnedGuest(target: SavedGuestTarget): SavedGuestTarget[] {
+  const prev = readPinnedGuest();
+  const exists = prev.some((t) => t.kind === target.kind && t.id === target.id);
+  const next = exists
+    ? prev.filter((t) => !(t.kind === target.kind && t.id === target.id))
+    : [target, ...prev].slice(0, 12);
+  try {
+    localStorage.setItem(PINNED_GUEST_KEY, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+  return next;
+}
 
 function readRecentIds(): string[] {
   try {
@@ -221,8 +247,10 @@ export function GlobalSearchModal({
     }
   };
 
-  // --- Вкладка 2: Расписание ПГНИУ (Группы / Преподаватели / Аудитории) ---
-  const [guestTab, setGuestTab] = useState<GuestTab>('group');
+  // --- Вкладка 2: Расписание ПГНИУ (Преподаватели / Группы / Аудитории) ---
+  const [guestTab, setGuestTab] = useState<GuestTab>('teacher');
+  const mainTabsRef = useCenterActiveTab([mainTab]);
+  const guestTabsRef = useCenterActiveTab([guestTab, mainTab]);
   const [faculties, setFaculties] = useState<IGuestFaculty[]>([]);
   const [facultyId, setFacultyId] = useState('');
   const [building, setBuilding] = useState('');
@@ -233,9 +261,16 @@ export function GlobalSearchModal({
   const [teachers, setTeachers] = useState<IGuestTeacher[]>([]);
   const [audiences, setAudiences] = useState<IGuestAudience[]>([]);
   const [recentGuest, setRecentGuest] = useState<SavedGuestTarget[]>(readRecentGuest);
+  const [pinnedGuest, setPinnedGuest] = useState<SavedGuestTarget[]>(readPinnedGuest);
+  const isTargetPinned = (kind: GuestTab, id: string) =>
+    pinnedGuest.some((p) => p.kind === kind && p.id === id);
+  const handleTogglePin = (target: SavedGuestTarget) => {
+    setPinnedGuest(togglePinnedGuest(target));
+  };
 
   const [activeTarget, setActiveTarget] = useState<SavedGuestTarget | null>(null);
   const [week, setWeek] = useState(1);
+  const guestWeeksRef = useCenterActiveTab([week, activeTarget?.id]);
   const [timetable, setTimetable] = useState<ITimeTable | null>(null);
   const [loadingTt, setLoadingTt] = useState(false);
   const [ttError, setTtError] = useState<string | null>(null);
@@ -362,7 +397,7 @@ export function GlobalSearchModal({
         {/* Переключатель 2 вкладок — отдельной строкой под заголовком */}
         {!guestOnly && (
           <div className="gsearch-tabs-bar">
-            <div className="segmented-capsule gsearch-main-tabs">
+            <div className="segmented-capsule gsearch-main-tabs" ref={mainTabsRef}>
               <button
                 type="button"
                 className={`segment-btn ${mainTab === 'etis' ? 'active' : ''}`}
@@ -457,7 +492,7 @@ export function GlobalSearchModal({
           <div className="gsearch-content">
             {!activeTarget ? (
               <>
-                <div className="segmented-capsule guest-tabs-capsule">
+                <div className="segmented-capsule guest-tabs-capsule" ref={guestTabsRef}>
                   <button
                     type="button"
                     className={`segment-btn ${guestTab === 'group' ? 'active' : ''}`}
@@ -657,9 +692,61 @@ export function GlobalSearchModal({
                     (guestTab === 'teacher' && teachers.length === 0) ||
                     (guestTab === 'audience' && audiences.length === 0)) && (
                     <div className="gsearch-empty">
-                      Ничего не найдено — попробуйте изменить запрос или выбрать факультет/корпус
+                      {guestTab === 'teacher'
+                        ? 'Преподаватель не найден — введите фамилию (от 2 букв) или название кафедры.'
+                        : 'Ничего не найдено. Внешний сервис psutech.damego.ru для групп и аудиторий сейчас может быть недоступен — воспользуйтесь вкладкой «Преподаватели», которая работает напрямую через student.psu.ru.'}
                     </div>
                   )}
+
+                {pinnedGuest.length > 0 && (
+                  <>
+                    <div className="gsearch-section-head">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                        <PushPin size={13} weight="fill" /> ЗАКРЕПЛЁННЫЕ РАСПИСАНИЯ
+                      </span>
+                    </div>
+                    <div className="gsearch-cards-list">
+                      {pinnedGuest.map((item) => (
+                        <div key={`pin-${item.kind}-${item.id}`} className="gsearch-card-item gsearch-pin-row">
+                          <button
+                            type="button"
+                            className="gsearch-pin-main"
+                            onClick={() => loadTargetTimetable(item, 1)}
+                          >
+                            <span className="gsearch-card-icon">
+                              {item.kind === 'group' ? (
+                                <UsersThree size={19} />
+                              ) : item.kind === 'teacher' ? (
+                                <ChalkboardTeacher size={19} />
+                              ) : (
+                                <Buildings size={19} />
+                              )}
+                            </span>
+                            <div className="gsearch-card-text">
+                              <div className="gsearch-card-title">{item.title}</div>
+                              <div className="gsearch-card-sub">
+                                {item.subtitle ||
+                                  (item.kind === 'group'
+                                    ? 'Группа'
+                                    : item.kind === 'teacher'
+                                      ? 'Преподаватель'
+                                      : 'Аудитория')}
+                              </div>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            className="gsearch-pin-btn is-pinned"
+                            onClick={() => handleTogglePin(item)}
+                            title="Открепить"
+                          >
+                            <PushPin size={16} weight="fill" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
 
                 {recentGuest.length > 0 && (
                   <>
@@ -728,16 +815,31 @@ export function GlobalSearchModal({
                   >
                     <ArrowLeft size={17} />
                   </button>
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
                     <div style={{ fontWeight: 800, fontSize: '0.98rem' }}>{activeTarget.title}</div>
                     {activeTarget.subtitle && (
                       <div className="muted" style={{ fontSize: '0.8rem' }}>{activeTarget.subtitle}</div>
                     )}
                   </div>
+                  <button
+                    type="button"
+                    className={`guest-icon-circle-btn ${isTargetPinned(activeTarget.kind, activeTarget.id) ? 'is-pinned' : ''}`}
+                    onClick={() => handleTogglePin(activeTarget)}
+                    title={
+                      isTargetPinned(activeTarget.kind, activeTarget.id)
+                        ? 'Открепить из избранного'
+                        : 'Закрепить расписание'
+                    }
+                  >
+                    <PushPin
+                      size={17}
+                      weight={isTargetPinned(activeTarget.kind, activeTarget.id) ? 'fill' : 'regular'}
+                    />
+                  </button>
                 </div>
 
                 <div className="week-bar-unified">
-                  <div className="week-capsule-inner">
+                  <div className="week-capsule-inner" ref={guestWeeksRef}>
                     {Array.from({ length: 18 }, (_, i) => i + 1).map((w) => (
                       <button
                         key={w}

@@ -1,6 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CalendarCheck, WifiSlash } from '@phosphor-icons/react';
+import {
+  Alarm,
+  ArrowsClockwise,
+  Bell,
+  CalendarCheck,
+  ChartLineUp,
+  CheckCircle,
+  Megaphone,
+  Sparkle,
+  WarningCircle,
+  WifiSlash,
+} from '@phosphor-icons/react';
 import type {
   DiaryNote,
   IMessage,
@@ -18,11 +29,13 @@ import {
   fetchLiveMarksHistory,
   fetchLiveMessagesPage,
   fetchLiveTimeTable,
+  fetchPublicAppConfig,
   getLastApiActivityAt,
   keepAliveSession,
   login,
   logout,
   onUnauthorized,
+  type AppPublicConfig,
 } from './api/client';
 import { applyVisualSettings } from './features/theme';
 import {
@@ -77,6 +90,7 @@ import {
 } from './components/TimetableModals';
 import { SubjectPageView } from './components/SubjectPageView';
 import { QuestionnaireFormView } from './components/RecordsSections';
+import { TeacherTimetableModal } from './components/TeacherTimetableModal';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
 import { ReauthModal } from './components/ReauthModal';
 import { MarksSkeletonList, TimetableSkeletonList } from './components/Skeletons';
@@ -112,7 +126,19 @@ const SEARCHABLE_SECTIONS: { id: PageId; title: string; subtitle: string }[] = [
   { id: 'change-email', title: 'Указать email', subtitle: 'Привязка электронной почты' },
 ];
 
+const LOADING_PHRASES = [
+  'Загрузка...',
+  'Проверка данных...',
+  'Подготовка расписания...',
+  'Загружаем кабинет...',
+  'Обновление данных...',
+  'Почти готово...',
+];
+
 export function App() {
+  const [loadingPhrase] = useState(
+    () => LOADING_PHRASES[Math.floor(Math.random() * LOADING_PHRASES.length)],
+  );
   const queryClient = useQueryClient();
 
   const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>('checking');
@@ -153,8 +179,12 @@ export function App() {
   const [activeSectionSubjectRef, setActiveSectionSubjectRef] = useState<{ href: string; title: string } | null>(null);
   const [activeEvalRef, setActiveEvalRef] = useState<{ url: string; title: string; subtitle?: string } | null>(null);
   const [modalFromDrawer, setModalFromDrawer] = useState(false);
+  const [teacherTtName, setTeacherTtName] = useState<string | null>(null);
+  const [appConfig, setAppConfig] = useState<AppPublicConfig | null>(null);
 
   const prevMarksSignatureRef = useRef<Map<number, string>>(new Map());
+  const prevAnnounceIdsRef = useRef<Set<string> | null>(null);
+  const prevMessageIdsRef = useRef<Set<string> | null>(null);
   const skipNextAutoPushRef = useRef(true);
   const initialCloudPulledRef = useRef(false);
 
@@ -180,9 +210,72 @@ export function App() {
       setToasts((prev) => [...prev.slice(-2), toast]);
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== toast.id));
-      }, 3800);
+      }, 6500);
     });
   }, [localData.settings.notificationsEnabled]);
+
+  // Загрузка глобального конфига версий и рассылок из Cloudflare KV (админ-панель)
+  useEffect(() => {
+    let active = true;
+    const SEEN_KEY = 'etis_evolved_seen_broadcasts_v1';
+    fetchPublicAppConfig()
+      .then((cfg) => {
+        if (!active || !cfg) return;
+        setAppConfig(cfg);
+        let seenIds: string[] = [];
+        try {
+          seenIds = JSON.parse(localStorage.getItem(SEEN_KEY) || '[]') as string[];
+        } catch {
+          seenIds = [];
+        }
+        const seenSet = new Set(seenIds);
+        const fresh = (cfg.notifications ?? []).filter(
+          (n) => n && n.active !== false && n.id && !seenSet.has(n.id),
+        );
+        if (fresh.length > 0) {
+          const nextSeen = [...seenIds, ...fresh.map((n) => n.id)].slice(-100);
+          try {
+            localStorage.setItem(SEEN_KEY, JSON.stringify(nextSeen));
+          } catch {
+            // ignore
+          }
+          setLocalData((cur) => {
+            const existingIds = new Set((cur.notificationsHistory ?? []).map((x) => x.id));
+            const additions = fresh
+              .filter((n) => !existingIds.has(n.id))
+              .map((n) => ({
+                id: n.id,
+                title: n.title,
+                subject: n.subject,
+                body: n.body,
+                subtitle: n.body,
+                type: n.type,
+                icon: n.icon || 'campaign',
+                targetUrl: n.targetUrl,
+                timestamp: n.createdAt || Date.now(),
+                read: false,
+              }));
+            if (additions.length === 0) return cur;
+            return {
+              ...cur,
+              notificationsHistory: [...additions, ...(cur.notificationsHistory ?? [])].slice(0, 40),
+            };
+          });
+          // Показываем верхнюю всплывающую карточку для последнего глобального уведомления
+          const latest = fresh[0];
+          emitPush(latest.subject || latest.title, latest.body, latest.type, {
+            eyebrow: latest.title,
+            icon: latest.icon || 'campaign',
+            system: true,
+            tag: latest.id,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -231,6 +324,10 @@ export function App() {
       scheduleEnd: themeScheduleEnd,
     };
     applyVisualSettings(theme, accent, glassmorphism, themeOpts);
+    document.documentElement.setAttribute(
+      'data-compact',
+      localData.settings.compactMode ? 'on' : 'off',
+    );
     saveLocalData(localData);
 
     const media = window.matchMedia('(prefers-color-scheme: dark)');
@@ -243,9 +340,15 @@ export function App() {
     return () => media.removeEventListener('change', onSystemThemeChange);
   }, [localData]);
 
-  // Авто-подгрузка более свежих зашифрованных данных из Cloudflare KV при старте
+  // Авто-подгрузка более свежих зашифрованных данных из облака при старте
   useEffect(() => {
-    if (authStatus !== 'authenticated' || demoMode || !localData.syncEnabled || initialCloudPulledRef.current) {
+    if (
+      authStatus !== 'authenticated' ||
+      demoMode ||
+      !localData.syncEnabled ||
+      !localData.recoveryKey.trim() ||
+      initialCloudPulledRef.current
+    ) {
       return;
     }
     initialCloudPulledRef.current = true;
@@ -266,9 +369,15 @@ export function App() {
       });
   }, [authStatus, demoMode, localData.syncEnabled, localData.recoveryKey]);
 
-  // Фоновая тихая E2EE-выгрузка в Cloudflare KV с дебаунсом 3.5 сек при изменении данных
+  // Фоновая тихая E2EE-выгрузка с дебаунсом 3.5 сек при изменении данных
   useEffect(() => {
-    if (authStatus !== 'authenticated' || demoMode || !localData.syncEnabled || !navigator.onLine) {
+    if (
+      authStatus !== 'authenticated' ||
+      demoMode ||
+      !localData.syncEnabled ||
+      !localData.recoveryKey.trim() ||
+      !navigator.onLine
+    ) {
       return;
     }
     if (skipNextAutoPushRef.current) {
@@ -276,10 +385,33 @@ export function App() {
       return;
     }
     const timer = window.setTimeout(() => {
-      void pushCloudSync(localData).catch(() => {});
+      void pushCloudSync(localData)
+        .then((res) => {
+          skipNextAutoPushRef.current = true;
+          setLocalData((prev) => ({
+            ...prev,
+            syncMeta: res.syncMeta,
+            cloudCounts: res.cloudCounts,
+          }));
+        })
+        .catch(() => {});
     }, 3500);
     return () => window.clearTimeout(timer);
   }, [authStatus, demoMode, localData]);
+
+  // Трекер времени использования (1-в-1 с Reborn time_spent)
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || demoMode) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      skipNextAutoPushRef.current = true;
+      setLocalData((prev) => ({
+        ...prev,
+        timeSpentSec: (prev.timeSpentSec ?? 0) + 30,
+      }));
+    }, 30_000);
+    return () => window.clearInterval(id);
+  }, [authStatus, demoMode]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -397,7 +529,7 @@ export function App() {
       demoMode
         ? DEMO_MESSAGES_PAGE
         : readOfflineCache<IMessagesPage>(`messages:${messagesPageNum}`)?.data,
-    enabled: isAuth && activePage === 'messages',
+    enabled: isAuth && (activePage === 'messages' || localData.settings.notifyAnnounces),
   });
 
   const announcesQuery = useQuery({
@@ -410,10 +542,163 @@ export function App() {
     },
     initialData: () =>
       demoMode ? DEMO_ANNOUNCES : readOfflineCache<IMessage[]>('announces')?.data,
-    enabled: isAuth && activePage === 'announces',
+    enabled: isAuth && (activePage === 'announces' || localData.settings.notifyAnnounces),
   });
 
-  // Детектор обновления баллов КТ → псевдо-пуш (сравниваем только внутри ОДНОГО и того же семестра!)
+  // Детектор новых объявлений и сообщений от преподавателей (notifyAnnounces)
+  useEffect(() => {
+    if (!announcesQuery.data || demoMode) return;
+    const ids = new Set(announcesQuery.data.map((a) => a.id));
+    if (prevAnnounceIdsRef.current) {
+      const fresh = announcesQuery.data.filter((a) => !prevAnnounceIdsRef.current!.has(a.id));
+      if (fresh.length > 0 && localData.settings.notifyAnnounces) {
+        const first = fresh[0];
+        const title = fresh.length === 1 ? 'Новое объявление в ЕТИС' : `Новые объявления (${fresh.length})`;
+        const sub = first.subject || first.author;
+        emitPush(title, sub, 'info', { system: true, tag: `ann-${first.id}` });
+        setLocalData((cur) => ({
+          ...cur,
+          notificationsHistory: [
+            {
+              id: `ann-${Date.now()}`,
+              title: 'Объявление',
+              subject: first.subject || title,
+              body: first.author ? `От: ${first.author}` : sub,
+              subtitle: sub,
+              type: 'info' as const,
+              icon: 'campaign',
+              targetUrl: '#announces',
+              timestamp: Date.now(),
+              read: false,
+            },
+            ...(cur.notificationsHistory ?? []),
+          ].slice(0, 40),
+        }));
+      }
+    }
+    prevAnnounceIdsRef.current = ids;
+  }, [announcesQuery.data, demoMode, localData.settings.notifyAnnounces]);
+
+  useEffect(() => {
+    if (!messagesQuery.data || demoMode || messagesPageNum !== 1) return;
+    const msgs = messagesQuery.data.items;
+    const ids = new Set(msgs.map((m) => m.id));
+    if (prevMessageIdsRef.current) {
+      const fresh = msgs.filter((m) => !prevMessageIdsRef.current!.has(m.id));
+      if (fresh.length > 0 && localData.settings.notifyAnnounces) {
+        const first = fresh[0];
+        const title = fresh.length === 1 ? `Новое сообщение от ${first.author}` : `Новые сообщения (${fresh.length})`;
+        const sub = first.subject || first.text.slice(0, 70);
+        emitPush(title, sub, 'info', { system: true, tag: `msg-${first.id}` });
+        setLocalData((cur) => ({
+          ...cur,
+          notificationsHistory: [
+            {
+              id: `msg-${Date.now()}`,
+              title: 'Сообщение',
+              subject: first.author,
+              body: sub,
+              subtitle: sub,
+              type: 'info' as const,
+              icon: 'mail',
+              targetUrl: '#messages',
+              timestamp: Date.now(),
+              read: false,
+            },
+            ...(cur.notificationsHistory ?? []),
+          ].slice(0, 40),
+        }));
+      }
+    }
+    prevMessageIdsRef.current = ids;
+  }, [messagesQuery.data, messagesPageNum, demoMode, localData.settings.notifyAnnounces]);
+
+  // Активный таймер напоминаний о дедлайнах дневника (аналог Reborn diary-reminders.js)
+  useEffect(() => {
+    if (!isAuth || !localData.settings.notifyReminders || !localData.settings.notificationsEnabled) {
+      return;
+    }
+    const FIRED_KEY = 'etis_evolved_fired_reminders_v1';
+    const checkDeadlines = () => {
+      let fired: Record<string, number> = {};
+      try {
+        fired = JSON.parse(localStorage.getItem(FIRED_KEY) || '{}') as Record<string, number>;
+      } catch {
+        fired = {};
+      }
+      const nowMs = Date.now();
+      let changed = false;
+
+      for (const note of localData.notes) {
+        if (note.done || !note.dueDate || note.dueDate === 'Без срока') continue;
+        const m = note.dueDate.match(/(\d{4})-(\d{2})-(\d{2})(?:[\sT]+(\d{2}):(\d{2}))?/);
+        if (!m) continue;
+        const due = new Date(
+          Number(m[1]),
+          Number(m[2]) - 1,
+          Number(m[3]),
+          m[4] ? Number(m[4]) : 9,
+          m[5] ? Number(m[5]) : 0,
+        );
+        const leadMins =
+          note.reminder === '15m'
+            ? 15
+            : note.reminder === '30m'
+              ? 30
+              : note.reminder === '1d'
+                ? 1440
+                : 60;
+        const diffMins = (due.getTime() - nowMs) / 60_000;
+        if (diffMins <= leadMins && diffMins >= -15 && !fired[note.id]) {
+          fired[note.id] = nowMs;
+          changed = true;
+          const sub = `${note.subject}: ${note.text}`;
+          emitPush('Напоминание о дедлайне', sub, 'warning', {
+            eyebrow: 'ДНЕВНИК',
+            system: true,
+            tag: `diary-${note.id}`,
+          });
+          setLocalData((cur) => ({
+            ...cur,
+            notificationsHistory: [
+              {
+                id: `rem-${note.id}-${Date.now()}`,
+                title: 'Напоминание о дедлайне',
+                subject: note.subject,
+                body: note.text,
+                subtitle: sub,
+                type: 'warning' as const,
+                icon: 'alarm',
+                targetUrl: '#diary',
+                timestamp: Date.now(),
+                read: false,
+              },
+              ...(cur.notificationsHistory ?? []),
+            ].slice(0, 40),
+          }));
+        }
+      }
+
+      if (changed) {
+        try {
+          localStorage.setItem(FIRED_KEY, JSON.stringify(fired));
+        } catch {
+          // ignore
+        }
+      }
+    };
+
+    checkDeadlines();
+    const id = window.setInterval(checkDeadlines, 60_000);
+    return () => window.clearInterval(id);
+  }, [
+    isAuth,
+    localData.notes,
+    localData.settings.notifyReminders,
+    localData.settings.notificationsEnabled,
+  ]);
+
+  // Детектор обновления баллов КТ → псевдо-пуш + обновление gradesSnapshot для «Мои данные» и облачной синхронизации
   useEffect(() => {
     if (!marksQuery.data || marksQuery.isPlaceholderData || demoMode) return;
     const semKey = marksQuery.data.currentSession;
@@ -423,10 +708,46 @@ export function App() {
     const prev = prevMarksSignatureRef.current.get(semKey);
     if (prev !== undefined && prev !== sig) {
       if (localData.settings.notifyMarks) {
-        emitPush('Обновились баллы в семестре', 'Проверьте вкладку «Мои оценки»', 'info');
+        emitPush('Обновились баллы в семестре', 'Проверьте вкладку «Мои оценки»', 'info', {
+          system: true,
+          tag: `marks-${semKey}`,
+        });
+        setLocalData((cur) => ({
+          ...cur,
+          notificationsHistory: [
+            {
+              id: `marks-${Date.now()}`,
+              title: 'Обновились баллы в семестре',
+              subtitle: `Семестр ${semKey}`,
+              timestamp: Date.now(),
+              read: false,
+            },
+            ...(cur.notificationsHistory ?? []),
+          ].slice(0, 40),
+        }));
       }
     }
     prevMarksSignatureRef.current.set(semKey, sig);
+
+    // Сохраняем снимок баллов КТ в localData.gradesSnapshot
+    const nextSnap: Record<string, number | string> = {};
+    for (const s of marksQuery.data.subjects) {
+      for (const cp of s.checkpoints) {
+        if (!cp.isUnknown) {
+          nextSnap[`${semKey}:${s.name}:${cp.theme}`] = cp.isAbsent ? 'н' : cp.points;
+        }
+      }
+    }
+    if (Object.keys(nextSnap).length > 0) {
+      setLocalData((cur) => {
+        const merged = { ...(cur.gradesSnapshot ?? {}), ...nextSnap };
+        if (Object.keys(merged).length === Object.keys(cur.gradesSnapshot ?? {}).length) {
+          const same = Object.entries(nextSnap).every(([k, v]) => cur.gradesSnapshot?.[k] === v);
+          if (same) return cur;
+        }
+        return { ...cur, gradesSnapshot: merged };
+      });
+    }
   }, [marksQuery.data, marksQuery.isPlaceholderData, demoMode, localData.settings.notifyMarks]);
 
   useEffect(() => {
@@ -435,6 +756,19 @@ export function App() {
     }
     const tt = timetableQuery.data?.timetable;
     if (tt) {
+      // Обновляем историю нагрузки по неделям (weeklyPairsHistory для «Мои данные» и облачной синхронизации)
+      if (!demoMode) {
+        const weekCount = tt.days.reduce((acc, d) => acc + d.pairs.length, 0);
+        const wKey = String(tt.week);
+        setLocalData((cur) => {
+          if (cur.weeklyPairsHistory?.[wKey] === weekCount) return cur;
+          return {
+            ...cur,
+            weeklyPairsHistory: { ...(cur.weeklyPairsHistory ?? {}), [wKey]: weekCount },
+          };
+        });
+      }
+
       if (selectedWeek === undefined) {
         setSelectedWeek(tt.week);
         setActualCurrentWeek(tt.week);
@@ -920,7 +1254,7 @@ export function App() {
           className="bear-logo-img"
           style={{ width: 52, height: 52 }}
         />
-        <div className="muted">Проверка сессии ЕТИС…</div>
+        <div className="muted">{loadingPhrase}</div>
       </div>
     );
   }
@@ -932,6 +1266,7 @@ export function App() {
           onLogin={handleLogin}
           onEnterDemo={handleEnterDemo}
           onOpenGuestSearch={() => setGuestSearchOpen(true)}
+          quickLoginEnabled={localData.settings.quickLogin}
           sessionNotice={sessionNotice}
         />
         {guestSearchOpen && (
@@ -945,7 +1280,8 @@ export function App() {
     );
   }
 
-  const unreadCount = (student.messageCount ?? 0) + (student.announceCount ?? 0);
+  const unreadHistoryCount = (localData.notificationsHistory ?? []).filter((n) => !n.read).length;
+  const unreadCount = unreadHistoryCount;
 
   const activePairNote = activePair
     ? localData.notes.find(
@@ -997,7 +1333,7 @@ export function App() {
         onLogout={handleLogout}
         demoMode={demoMode}
         student={student}
-        unreadCount={localData.settings.notifyAnnounces ? unreadCount : 0}
+        unreadCount={unreadCount}
         mobileDrawerOpen={mobileDrawerOpen}
         onToggleMobileDrawer={setMobileDrawerOpen}
       />
@@ -1075,6 +1411,7 @@ export function App() {
                 }}
                 onOpenPairModal={(pair, dayIso) => setActivePair({ pair, dayIso })}
                 onOpenSubjectInfo={(pair) => setActiveSubjectPair(pair)}
+                onOpenTeacherTimetable={(name) => setTeacherTtName(name)}
                 onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
               />
             )}
@@ -1109,6 +1446,9 @@ export function App() {
                 selectedTerm={selectedTerm ?? marksQuery.data.currentSession}
                 onSelectTerm={setSelectedTerm}
                 onOpenTheme={(href, title) => setActiveThemeRef({ href, title })}
+                onDiplomaGpaLoaded={(val) =>
+                  setLocalData((prev) => (prev.diplomaGpa === val ? prev : { ...prev, diplomaGpa: val }))
+                }
                 settings={localData.settings}
                 demoMode={demoMode}
               />
@@ -1143,6 +1483,11 @@ export function App() {
               if (nextStudent) setStudent(nextStudent);
             }}
             onOpenSubject={(href, title) => setActiveSectionSubjectRef({ href, title })}
+            onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
+            onOpenTeacherTimetable={(name) => setTeacherTtName(name)}
+            onAddCustomPair={addCustomPair}
+            onAddNote={addNote}
+            settings={localData.settings}
             consultations={localData.consultations}
             onImportConsultations={(items) => addConsultationsMany(items)}
             demoMode={demoMode}
@@ -1171,6 +1516,7 @@ export function App() {
       {settingsOpen && (
         <SettingsModal
           localData={localData}
+          appConfig={appConfig}
           onUpdateSettings={updateSettings}
           onRestoreData={setLocalData}
           onOpenFeedback={() => {
@@ -1199,9 +1545,18 @@ export function App() {
           localData={localData}
           marksCount={(historyQuery.data ?? []).reduce((acc, s) => acc + s.grades.length, 0)}
           overallGpa={overallGpa}
+          appConfig={appConfig}
+          onAppConfigUpdated={setAppConfig}
           onClearNotes={() => setLocalData((prev) => ({ ...prev, notes: [] }))}
           onClearCustomPairs={() => setLocalData((prev) => ({ ...prev, customPairs: [] }))}
-          onToggleSync={(enabled) => setLocalData((prev) => ({ ...prev, syncEnabled: enabled }))}
+          onToggleSync={(enabled) =>
+            setLocalData((prev) => ({
+              ...prev,
+              syncEnabled: enabled,
+              recoveryKey: enabled ? prev.recoveryKey || generateRecoveryKey() : '',
+              cloudCounts: enabled ? prev.cloudCounts : {},
+            }))
+          }
           onUpdateSyncPrefs={updateSyncPrefs}
           onRegenerateKey={() =>
             setLocalData((prev) => ({ ...prev, recoveryKey: generateRecoveryKey() }))
@@ -1275,9 +1630,32 @@ export function App() {
 
       {notificationsOpen && (
         <NotificationsModal
-          notes={localData.notes}
-          unreadMessages={unreadCount}
-          settings={localData.settings}
+          notifications={localData.notificationsHistory ?? []}
+          onMarkAllRead={() =>
+            setLocalData((cur) => ({
+              ...cur,
+              notificationsHistory: (cur.notificationsHistory ?? []).map((n) => ({
+                ...n,
+                read: true,
+              })),
+            }))
+          }
+          onSelectNotification={(item) => {
+            const target = item.targetUrl ?? '';
+            if (target === '#diary') {
+              setDiaryOpen(true);
+            } else if (target === '#settings' || target === '#guide') {
+              setSettingsOpen(true);
+            } else if (target === '#announces' || target.includes('announces')) {
+              setActivePage('announces');
+            } else if (target === '#messages' || target.includes('messages')) {
+              setActivePage('messages');
+            } else if (target.includes('signs') || target.includes('marks')) {
+              setActivePage('marks');
+            } else if (target.includes('timetable')) {
+              setActivePage('timetable');
+            }
+          }}
           onBackToDrawer={
             modalFromDrawer
               ? () => {
@@ -1336,6 +1714,9 @@ export function App() {
           timetable={timetable}
           initialScope={shareScope}
           settings={localData.settings}
+          customPairs={localData.customPairs}
+          icsEvents={localData.icsEvents}
+          pairOverrides={localData.pairOverrides}
           onClose={() => setTimetableModal(null)}
         />
       )}
@@ -1352,23 +1733,66 @@ export function App() {
         <FeedbackModal onClose={() => setTimetableModal(null)} />
       )}
 
-      {/* Всплывающие псевдо-пуши в стиле ЕТИС REBORN */}
+      {teacherTtName && (
+        <TeacherTimetableModal
+          teacherName={teacherTtName}
+          initialWeek={selectedWeek ?? timetable?.week ?? 1}
+          settings={localData.settings}
+          onClose={() => setTeacherTtName(null)}
+        />
+      )}
+
+      {/* Всплывающие псевдо-пуши сверху 1-в-1 с ЕТИС REBORN */}
       {toasts.length > 0 && (
         <div className="reborn-toast-stack" aria-live="polite">
-          {toasts.map((t) => (
-            <div key={t.id} className={`reborn-toast ${t.kind} ${t.icon ? 'has-icon' : ''}`}>
-              {t.icon === 'calendar' && (
-                <span className="reborn-toast-icon-box">
-                  <CalendarCheck size={22} />
-                </span>
-              )}
-              <div className="reborn-toast-body">
-                {t.eyebrow && <div className="reborn-toast-eyebrow">{t.eyebrow}</div>}
-                <div className="reborn-toast-title">{t.title}</div>
-                {t.subtitle && <div className="reborn-toast-sub">{t.subtitle}</div>}
+          {toasts.map((t) => {
+            const defaultEyebrow =
+              t.kind === 'success'
+                ? 'УСПЕШНО'
+                : t.kind === 'warning'
+                  ? 'ВНИМАНИЕ'
+                  : t.kind === 'error'
+                    ? 'ОШИБКА'
+                    : 'УВЕДОМЛЕНИЕ';
+            const renderToastIcon = () => {
+              switch (t.icon) {
+                case 'calendar':
+                  return <CalendarCheck size={23} weight="duotone" />;
+                case 'campaign':
+                case 'announcement':
+                  return <Megaphone size={23} weight="duotone" />;
+                case 'auto_awesome':
+                  return <Sparkle size={23} weight="duotone" />;
+                case 'school':
+                case 'grade':
+                  return <ChartLineUp size={23} weight="duotone" />;
+                case 'alarm':
+                  return <Alarm size={23} weight="duotone" />;
+                case 'sync':
+                  return <ArrowsClockwise size={23} weight="duotone" />;
+                default:
+                  if (t.kind === 'success') return <CheckCircle size={23} weight="duotone" />;
+                  if (t.kind === 'warning') return <Alarm size={23} weight="duotone" />;
+                  if (t.kind === 'error') return <WarningCircle size={23} weight="duotone" />;
+                  return <Bell size={23} weight="duotone" />;
+              }
+            };
+            return (
+              <div
+                key={t.id}
+                className={`reborn-toast ${t.kind}`}
+                onClick={() => setToasts((prev) => prev.filter((x) => x.id !== t.id))}
+                title="Нажмите, чтобы скрыть"
+              >
+                <span className="reborn-toast-icon-box">{renderToastIcon()}</span>
+                <div className="reborn-toast-body">
+                  <div className="reborn-toast-eyebrow">{t.eyebrow || defaultEyebrow}</div>
+                  <div className="reborn-toast-title">{t.title}</div>
+                  {t.subtitle && <div className="reborn-toast-sub">{t.subtitle}</div>}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

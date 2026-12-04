@@ -59,6 +59,8 @@ export interface RebornSettings {
 export interface CustomPairItem {
   id: string;
   weekday: string;
+  addedWeek?: number;
+  recurrence?: 'once' | 'every' | 'biweekly';
   pair: IPair;
 }
 
@@ -89,6 +91,47 @@ export interface SyncPreferences {
   uiSettings: boolean;
   marksHistory: boolean;
   consultations: boolean;
+  externalCalendars: boolean;
+  weeklyHistory: boolean;
+}
+
+export interface SyncDeviceMeta {
+  name: string;
+  os: string;
+  added: number;
+  lastActive: number;
+  client?: 'evolved' | 'reborn';
+}
+
+export interface SyncMeta {
+  devices?: Record<string, SyncDeviceMeta>;
+  removed?: Record<string, number>;
+}
+
+export interface NotificationHistoryItem {
+  id: string;
+  title: string;
+  subject?: string;
+  body?: string;
+  subtitle?: string;
+  type?: 'info' | 'success' | 'warning' | 'error';
+  icon?: string;
+  targetUrl?: string;
+  timestamp: number;
+  read?: boolean;
+}
+
+export interface CloudSyncCounts {
+  cp?: number;
+  notes?: number;
+  grades?: number;
+  cons?: number;
+  weekly?: number;
+  themeSig?: string;
+  timeSpentMin?: number;
+  cals?: number;
+  gpa?: string;
+  notifs?: number;
 }
 
 export interface PairOverride {
@@ -113,16 +156,29 @@ export interface RebornLocalData {
   recoveryKey: string;
   syncEnabled: boolean;
   syncPreferences?: SyncPreferences;
+  syncMeta?: SyncMeta;
+  cloudCounts?: CloudSyncCounts;
   usedEncryption?: boolean;
+
+  // Дополнительные синхронизируемые данные 1-в-1 с ЕТИС REBORN
+  gradesSnapshot?: Record<string, number | string>;
+  weeklyPairsHistory?: Record<string, number>;
+  diplomaGpa?: string | null;
+  notificationsHistory?: NotificationHistoryItem[];
+  timeSpentSec?: number;
 }
 
 const STORAGE_KEY = 'etis_evolved_state_v4';
 
 export function generateRecoveryKey(): string {
-  const bytes = new Uint8Array(10);
-  crypto.getRandomValues(bytes);
-  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0').toUpperCase()).join('');
-  return `EVLD-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}`;
+  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+  const bytes = crypto.getRandomValues(new Uint8Array(25));
+  let res = '';
+  for (let i = 0; i < 25; i++) {
+    if (i > 0 && i % 5 === 0) res += '-';
+    res += chars[bytes[i] % chars.length];
+  }
+  return res;
 }
 
 export const DEFAULT_MARKS_COLUMNS: MarksColumnsConfig = {
@@ -138,12 +194,12 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   // Внешний вид
   theme: 'auto',
   themeSwitchMode: 'system',
-  oledNight: true,
+  oledNight: false,
   manualTheme: 'light',
   themeScheduleStart: '21:00',
   themeScheduleEnd: '07:00',
   accent: DEFAULT_ACCENT_CONFIG,
-  glassmorphism: true,
+  glassmorphism: false,
 
   // Общие
   notificationsEnabled: true,
@@ -169,7 +225,7 @@ export const DEFAULT_SETTINGS: RebornSettings = {
 
   // Оценки
   absoluteScores: false,
-  compactMarks: true,
+  compactMarks: false,
   marksColumns: DEFAULT_MARKS_COLUMNS,
   showGpaBadges: true,
 };
@@ -182,6 +238,8 @@ export const DEFAULT_SYNC_PREFS: SyncPreferences = {
   uiSettings: true,
   marksHistory: true,
   consultations: true,
+  externalCalendars: true,
+  weeklyHistory: true,
 };
 
 function createFreshData(): RebornLocalData {
@@ -196,10 +254,17 @@ function createFreshData(): RebornLocalData {
     pairOverrides: {},
     importantPairIds: [],
     joinedAt: new Date().toISOString(),
-    recoveryKey: generateRecoveryKey(),
-    syncEnabled: true,
+    recoveryKey: '',
+    syncEnabled: false,
     syncPreferences: DEFAULT_SYNC_PREFS,
+    syncMeta: {},
+    cloudCounts: {},
     usedEncryption: false,
+    gradesSnapshot: {},
+    weeklyPairsHistory: {},
+    diplomaGpa: null,
+    notificationsHistory: [],
+    timeSpentSec: 0,
   };
 }
 
@@ -210,7 +275,6 @@ export function loadLocalData(): RebornLocalData {
       return createFreshData();
     }
     const parsed = JSON.parse(raw) as Partial<RebornLocalData>;
-    // Очищаем устаревшие демо-заглушки из ранних версий, если они остались
     const cleanNotes = Array.isArray(parsed.notes)
       ? parsed.notes.filter((n) => n.id !== 'seed-1' && n.id !== 'seed-2')
       : [];
@@ -219,6 +283,9 @@ export function loadLocalData(): RebornLocalData {
           (c) => !(c.id === 'c1' && c.teacher === 'Сидорова К. П.') && !(c.id === 'c2' && c.teacher === 'Иванов Н. В.'),
         )
       : [];
+
+    const hasKey = typeof parsed.recoveryKey === 'string' && parsed.recoveryKey.trim().length > 0;
+    const syncEnabled = Boolean(parsed.syncEnabled && hasKey);
 
     return {
       settings: {
@@ -244,13 +311,20 @@ export function loadLocalData(): RebornLocalData {
       pairOverrides: parsed.pairOverrides ?? {},
       importantPairIds: Array.isArray(parsed.importantPairIds) ? parsed.importantPairIds : [],
       joinedAt: parsed.joinedAt || new Date().toISOString(),
-      recoveryKey: parsed.recoveryKey || generateRecoveryKey(),
-      syncEnabled: parsed.syncEnabled ?? true,
+      recoveryKey: syncEnabled ? (parsed.recoveryKey ?? '') : '',
+      syncEnabled,
       syncPreferences: {
         ...DEFAULT_SYNC_PREFS,
         ...(parsed.syncPreferences ?? {}),
       },
+      syncMeta: parsed.syncMeta ?? {},
+      cloudCounts: parsed.cloudCounts ?? {},
       usedEncryption: Boolean(parsed.usedEncryption),
+      gradesSnapshot: parsed.gradesSnapshot ?? {},
+      weeklyPairsHistory: parsed.weeklyPairsHistory ?? {},
+      diplomaGpa: parsed.diplomaGpa ?? null,
+      notificationsHistory: Array.isArray(parsed.notificationsHistory) ? parsed.notificationsHistory : [],
+      timeSpentSec: typeof parsed.timeSpentSec === 'number' ? parsed.timeSpentSec : 0,
     };
   } catch {
     return createFreshData();

@@ -1,31 +1,39 @@
 import type {
   GenericEtisPage,
-  GenericPageBlock,
   IAboutPage,
   IAbsencesPage,
   IAdviceItem,
+  IBlankFormsPage,
   ICertificatesPage,
   IContractDetailPage,
   IContractsPage,
+  IEduStandardPage,
   IElectronicResourcesPage,
+  IFeedbackPage,
   IGuestAudience,
   IGuestFaculty,
   IGuestGroup,
   IGuestTeacher,
   ILibraryPage,
+  IMarksDiplomaPage,
+  IMarksRatingPage,
   IMessage,
   IMessagesPage,
   IOrderItem,
   IPeSlotsPage,
   IPersonalRecord,
   IPointUpdate,
+  IPortfolioPage,
   IQuestionnaireForm,
   IQuestionnaireLink,
   ISemesterHistory,
   ISessionMarks,
+  ISpecialSurveysPage,
   ISubjectDetailPage,
+  ITeachPlanExtraData,
   ITeachPlanSemester,
   ITeachersPage,
+  ITeacherStatsPage,
   ITimeTable,
   IVisitsJournalPage,
   IVisitsPairPage,
@@ -194,25 +202,34 @@ export function fetchLivePointUpdates(url: string): Promise<IPointUpdate[]> {
   return apiFetch<IPointUpdate[]>(`/api/marks/updates?url=${encodeURIComponent(url)}`);
 }
 
-export function fetchLiveMarksRating(
-  term?: number,
-): Promise<{ blocks: GenericPageBlock[]; semestersCount: number; currentSession: number }> {
+export function fetchLiveMarksRating(term?: number): Promise<IMarksRatingPage> {
   const qs = term ? `?term=${term}` : '';
-  return apiFetch(`/api/marks/rating${qs}`);
+  return apiFetch<IMarksRatingPage>(`/api/marks/rating${qs}`);
 }
 
-export function fetchLiveMarksDiploma(): Promise<{
-  blocks: GenericPageBlock[];
-  semestersCount: number;
-  currentSession: number;
-}> {
-  return apiFetch('/api/marks/diploma');
+export function fetchLiveMarksDiploma(): Promise<IMarksDiplomaPage> {
+  return apiFetch<IMarksDiplomaPage>('/api/marks/diploma');
 }
 
 export function fetchLiveTeachPlan(
   mode = 'short',
-): Promise<{ mode: string; semesters: ITeachPlanSemester[]; generic: GenericEtisPage }> {
+): Promise<{
+  mode: string;
+  semesters: ITeachPlanSemester[];
+  extra?: ITeachPlanExtraData;
+  generic: GenericEtisPage;
+}> {
   return apiFetch(`/api/teach-plan?mode=${encodeURIComponent(mode)}`);
+}
+
+export function submitTeachPlanChoice(
+  action: string,
+  fields: Record<string, string>,
+): Promise<{ saved: boolean }> {
+  return apiFetch<{ saved: boolean }>('/api/teach-plan/submit', {
+    method: 'POST',
+    body: JSON.stringify({ action, fields }),
+  });
 }
 
 export function fetchLiveMessagesPage(page?: number): Promise<IMessagesPage> {
@@ -329,6 +346,41 @@ export function fetchAdvice(): Promise<IAdviceItem[]> {
 
 export function fetchAbout(): Promise<IAboutPage> {
   return apiFetch<IAboutPage>('/api/about');
+}
+
+export function fetchFeedback(href?: string): Promise<IFeedbackPage> {
+  const qs = href ? `?href=${encodeURIComponent(href)}` : '';
+  return apiFetch<IFeedbackPage>(`/api/feedback${qs}`);
+}
+
+export function fetchBlankForms(): Promise<IBlankFormsPage> {
+  return apiFetch<IBlankFormsPage>('/api/blank-forms');
+}
+
+export function fetchEduStandard(): Promise<IEduStandardPage> {
+  return apiFetch<IEduStandardPage>('/api/edu-standard');
+}
+
+export function fetchPortfolio(): Promise<IPortfolioPage> {
+  return apiFetch<IPortfolioPage>('/api/portfolio');
+}
+
+export function fetchSpecialSurveys(): Promise<ISpecialSurveysPage> {
+  return apiFetch<ISpecialSurveysPage>('/api/special-surveys');
+}
+
+export function submitSpecialSurvey(
+  fields: Record<string, string>,
+  action?: string,
+): Promise<ISpecialSurveysPage> {
+  return apiFetch<ISpecialSurveysPage>('/api/special-surveys/submit', {
+    method: 'POST',
+    body: JSON.stringify({ fields, action }),
+  });
+}
+
+export function fetchTeacherStats(href: string): Promise<ITeacherStatsPage> {
+  return apiFetch<ITeacherStatsPage>(`/api/teacher-stats?href=${encodeURIComponent(href)}`);
 }
 
 /* ==================== СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
@@ -465,4 +517,55 @@ export async function fetchExternalIcs(url: string): Promise<string> {
     { notifyOnUnauthorized: false },
   );
   return res.text;
+}
+
+/* ==================== ПУБЛИЧНЫЙ КОНФИГ ВЕРСИЙ И ГЛОБАЛЬНЫХ УВЕДОМЛЕНИЙ (АДМИН-ПАНЕЛЬ) ==================== */
+export interface AppVersionEntry {
+  id: string;
+  version: string;
+  date: string;
+  title?: string;
+  notes: string;
+}
+
+export interface GlobalBroadcastNotification {
+  id: string;
+  title: string;
+  subject?: string;
+  body: string;
+  type: 'info' | 'success' | 'warning' | 'error';
+  icon?: string;
+  targetUrl?: string;
+  createdAt: number;
+  active: boolean;
+}
+
+export interface AppPublicConfig {
+  currentVersion: string;
+  updatedAt: number;
+  versions: AppVersionEntry[];
+  notifications: GlobalBroadcastNotification[];
+}
+
+export function fetchPublicAppConfig(): Promise<AppPublicConfig> {
+  return apiFetch<AppPublicConfig>('/api/public/app-config', undefined, {
+    notifyOnUnauthorized: false,
+  });
+}
+
+export function saveAdminAppConfig(
+  adminKey: string,
+  config: AppPublicConfig,
+): Promise<AppPublicConfig> {
+  return apiFetch<AppPublicConfig>(
+    '/api/admin/app-config',
+    {
+      method: 'PUT',
+      headers: {
+        'X-Admin-Key': adminKey,
+      },
+      body: JSON.stringify(config),
+    },
+    { notifyOnUnauthorized: false },
+  );
 }

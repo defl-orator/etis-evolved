@@ -36,6 +36,25 @@ export function writeOfflineCache<T>(key: string, data: T): void {
   }
 }
 
+/**
+ * Выполняет сетевой запрос с автоматической записью в оффлайн-кэш
+ * и прозрачным откатом на кэшированные данные при отсутствии сети.
+ */
+export async function fetchWithOfflineCache<T>(
+  cacheKey: string,
+  fetcher: () => Promise<T>,
+): Promise<T> {
+  try {
+    const data = await fetcher();
+    writeOfflineCache(cacheKey, data);
+    return data;
+  } catch (err) {
+    const cached = readOfflineCache<T>(cacheKey);
+    if (cached) return cached.data;
+    throw err;
+  }
+}
+
 export function clearAllOfflineCache(): void {
   try {
     const toRemove: string[] = [];

@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
+import { useCenterActiveTab } from '../features/centerActiveTab';
+import { fetchWithOfflineCache } from '../features/offlineCache';
 import {
   AirplaneTakeoff,
   ArrowLeft,
@@ -268,17 +270,22 @@ export function AbsencesSection({ demoMode }: { demoMode?: boolean }) {
   const absQuery = useQuery({
     queryKey: ['live-absences-v2', demoMode ? 'demo' : 'live', selectedTerm ?? 'default'],
     queryFn: () =>
-      demoMode ? Promise.resolve(DEMO_ABSENCES_PAGE) : fetchLiveAbsences(selectedTerm),
+      demoMode
+        ? Promise.resolve(DEMO_ABSENCES_PAGE)
+        : fetchWithOfflineCache(`absences:${selectedTerm ?? 'default'}`, () =>
+            fetchLiveAbsences(selectedTerm),
+          ),
   });
 
   const data = absQuery.data;
   const terms = data?.terms ?? [];
   const rows = data?.rows ?? [];
+  const absTermsRef = useCenterActiveTab([selectedTerm, terms.length]);
 
   return (
     <div className="reborn-main reborn-stagger">
       {terms.length > 0 && (
-        <div className="absence-terms-bar">
+        <div className="absence-terms-bar" ref={absTermsRef}>
           {terms.map((t, idx) => {
             const isActive =
               selectedTerm !== undefined ? t.term === selectedTerm : t.active;
@@ -387,7 +394,10 @@ export function VisitsJournalSection({ demoMode }: { demoMode?: boolean }) {
 
   const listQuery = useQuery({
     queryKey: ['live-visits-journal', demoMode ? 'demo' : 'live'],
-    queryFn: () => (demoMode ? Promise.resolve(DEMO_VISITS_JOURNAL) : fetchVisitsJournal()),
+    queryFn: () =>
+      demoMode
+        ? Promise.resolve(DEMO_VISITS_JOURNAL)
+        : fetchWithOfflineCache('visits-journal', fetchVisitsJournal),
   });
 
   const pairQuery = useQuery({
@@ -680,7 +690,8 @@ function renderOrderIcon(kind: IOrderItem['kind']) {
 export function OrdersSection({ demoMode }: { demoMode?: boolean }) {
   const ordersQuery = useQuery({
     queryKey: ['live-orders', demoMode ? 'demo' : 'live'],
-    queryFn: () => (demoMode ? Promise.resolve(DEMO_ORDERS) : fetchOrders()),
+    queryFn: () =>
+      demoMode ? Promise.resolve(DEMO_ORDERS) : fetchWithOfflineCache('orders', fetchOrders),
   });
 
   const items = ordersQuery.data ?? [];
@@ -730,7 +741,10 @@ export function ContractsSection({ demoMode }: { demoMode?: boolean }) {
 
   const listQuery = useQuery({
     queryKey: ['live-contracts', demoMode ? 'demo' : 'live'],
-    queryFn: () => (demoMode ? Promise.resolve(DEMO_CONTRACTS) : fetchContracts()),
+    queryFn: () =>
+      demoMode
+        ? Promise.resolve(DEMO_CONTRACTS)
+        : fetchWithOfflineCache('contracts', fetchContracts),
   });
 
   const detailQuery = useQuery({
@@ -920,7 +934,8 @@ export function ContractsSection({ demoMode }: { demoMode?: boolean }) {
 export function AdviceSection({ demoMode }: { demoMode?: boolean }) {
   const adviceQuery = useQuery({
     queryKey: ['live-advice', demoMode ? 'demo' : 'live'],
-    queryFn: () => (demoMode ? Promise.resolve(DEMO_ADVICE) : fetchAdvice()),
+    queryFn: () =>
+      demoMode ? Promise.resolve(DEMO_ADVICE) : fetchWithOfflineCache('advice', fetchAdvice),
   });
 
   const items = adviceQuery.data ?? [];
@@ -977,7 +992,8 @@ export function AdviceSection({ demoMode }: { demoMode?: boolean }) {
 export function AboutSection({ demoMode }: { demoMode?: boolean }) {
   const aboutQuery = useQuery({
     queryKey: ['live-about', demoMode ? 'demo' : 'live'],
-    queryFn: () => (demoMode ? Promise.resolve(DEMO_ABOUT) : fetchAbout()),
+    queryFn: () =>
+      demoMode ? Promise.resolve(DEMO_ABOUT) : fetchWithOfflineCache('about', fetchAbout),
   });
 
   const blocks = aboutQuery.data?.blocks ?? [];

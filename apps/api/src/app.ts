@@ -6,7 +6,8 @@ import {
   parseAbsencesPage,
   parseAnnounces,
   parseGenericEtisPage,
-  parseMarksTablePage,
+  parseMarksDiplomaPage,
+  parseMarksRatingPage,
   parseMenu,
   parseMessagesPage,
   parsePersonalRecords,
@@ -14,6 +15,7 @@ import {
   parseSessionHistory,
   parseSessionMarks,
   parseTeachPlan,
+  parseTeachPlanDetails,
   parseTimeTable,
 } from '@etis-pwa/core';
 import {
@@ -285,7 +287,7 @@ app.get('/api/marks/rating', async (c) => {
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
       return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
     }
-    return c.json({ ok: true, data: parseMarksTablePage(html) });
+    return c.json({ ok: true, data: parseMarksRatingPage(html) });
   } catch (err) {
     return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
   }
@@ -303,7 +305,7 @@ app.get('/api/marks/diploma', async (c) => {
       deleteCookie(c, SESSION_COOKIE, { path: '/' });
       return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
     }
-    return c.json({ ok: true, data: parseMarksTablePage(html) });
+    return c.json({ ok: true, data: parseMarksDiplomaPage(html) });
   } catch (err) {
     return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка ЕТИС' }, 502);
   }
@@ -355,12 +357,15 @@ app.get('/api/teach-plan', async (c) => {
       return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
     }
 
+    const extra = parseTeachPlanDetails(html, mode);
+
     if (mode === 'short') {
       return c.json({
         ok: true,
         data: {
           mode,
           semesters: parseTeachPlan(html),
+          extra,
           generic: parseGenericEtisPage(html, 'Мой учебный план'),
         },
       });
@@ -371,6 +376,7 @@ app.get('/api/teach-plan', async (c) => {
       data: {
         mode,
         semesters: [],
+        extra,
         generic: parseGenericEtisPage(html, 'Мой учебный план'),
       },
     });

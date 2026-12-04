@@ -10,7 +10,10 @@ import {
 } from '@phosphor-icons/react';
 import type { ILibraryPage, ITeachersPage } from '@etis-pwa/core';
 import { fetchLibrary, fetchTeachers, getEtisFileUrl } from '../api/client';
+import { useCenterActiveTab } from '../features/centerActiveTab';
+import { fetchWithOfflineCache } from '../features/offlineCache';
 import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
+import { TeacherStatsView } from './RemainingRebornSections';
 
 /* ==================== 1. ПРЕПОДАВАТЕЛИ (stu.teachers — Reborn 1-в-1) ==================== */
 const DEMO_TEACHERS: ITeachersPage = {
@@ -94,8 +97,15 @@ function TeacherAvatar({ photoUrl, name }: { photoUrl?: string; name: string }) 
   );
 }
 
-export function TeachersSection({ demoMode }: { demoMode?: boolean }) {
+export function TeachersSection({
+  demoMode,
+  onOpenTeacherTimetable,
+}: {
+  demoMode?: boolean;
+  onOpenTeacherTimetable?: (teacherName: string) => void;
+}) {
   const [query, setQuery] = useState('');
+  const [statsHrefOpen, setStatsHrefOpen] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
@@ -112,7 +122,10 @@ export function TeachersSection({ demoMode }: { demoMode?: boolean }) {
 
   const teachersQuery = useQuery({
     queryKey: ['live-teachers', demoMode ? 'demo' : 'live'],
-    queryFn: () => (demoMode ? Promise.resolve(DEMO_TEACHERS) : fetchTeachers()),
+    queryFn: () =>
+      demoMode
+        ? Promise.resolve(DEMO_TEACHERS)
+        : fetchWithOfflineCache('teachers', fetchTeachers),
   });
 
   const q = query.trim().toLowerCase();
@@ -130,6 +143,16 @@ export function TeachersSection({ demoMode }: { demoMode?: boolean }) {
       }),
     [teachers, q],
   );
+
+  if (statsHrefOpen) {
+    return (
+      <TeacherStatsView
+        href={statsHrefOpen}
+        demoMode={demoMode}
+        onBack={() => setStatsHrefOpen(null)}
+      />
+    );
+  }
 
   return (
     <div className="reborn-main reborn-stagger">
@@ -160,7 +183,18 @@ export function TeachersSection({ demoMode }: { demoMode?: boolean }) {
           <article key={t.id} className="reborn-card teacher-card">
             <TeacherAvatar photoUrl={t.photoUrl} name={t.name} />
             <div className="teacher-details">
-              <div className="teacher-name-grad">{highlightMatch(t.name, query)}</div>
+              {onOpenTeacherTimetable ? (
+                <button
+                  type="button"
+                  className="teacher-name-grad teacher-name-btn"
+                  onClick={() => onOpenTeacherTimetable(t.name)}
+                  title="Открыть расписание преподавателя"
+                >
+                  {highlightMatch(t.name, query)}
+                </button>
+              ) : (
+                <div className="teacher-name-grad">{highlightMatch(t.name, query)}</div>
+              )}
 
               <div className="teacher-meta-row">
                 <div className="teacher-dept-text">{highlightMatch(t.department, query)}</div>
@@ -196,12 +230,12 @@ export function TeachersSection({ demoMode }: { demoMode?: boolean }) {
         ))}
       </div>
 
-      {teachersQuery.data?.statsHref && !demoMode && (
-        <a
-          href={`https://student.psu.ru/pls/stu_cus_et/${teachersQuery.data.statsHref.replace(/^\/+/, '')}`}
-          target="_blank"
-          rel="noreferrer"
+      {(teachersQuery.data?.statsHref || demoMode) && (
+        <button
+          type="button"
           className="reborn-card teacher-stats-card"
+          style={{ width: '100%', textAlign: 'left', cursor: 'pointer', border: 'none' }}
+          onClick={() => setStatsHrefOpen(teachersQuery.data?.statsHref || 'demo:stats')}
         >
           <span className="teacher-stats-icon">
             <ChartLineUp size={21} color="var(--color-accent-primary)" />
@@ -211,7 +245,7 @@ export function TeachersSection({ demoMode }: { demoMode?: boolean }) {
             <div className="modal-row-sub">Статистика по преподавателям за последние 2 сессии</div>
           </div>
           <ArrowSquareOut size={18} color="var(--color-text-secondary)" />
-        </a>
+        </button>
       )}
     </div>
   );
@@ -294,11 +328,14 @@ export function LibrarySection({ demoMode }: { demoMode?: boolean }) {
     queryFn: () =>
       demoMode
         ? Promise.resolve({ ...DEMO_LIBRARY, mode })
-        : fetchLibrary(mode, mode === 'catalog' ? submittedCatalogQ : undefined),
+        : fetchWithOfflineCache(`library:${mode}:${mode === 'catalog' ? submittedCatalogQ : ''}`, () =>
+            fetchLibrary(mode, mode === 'catalog' ? submittedCatalogQ : undefined),
+          ),
   });
 
   const q = query.trim().toLowerCase();
   const data = libQuery.data;
+  const libTrackRef = useCenterActiveTab([mode, searchOpen]);
 
   const filteredSubjects = useMemo(() => {
     if (!data?.subjects) return [];
@@ -368,7 +405,7 @@ export function LibrarySection({ demoMode }: { demoMode?: boolean }) {
           </div>
         ) : (
           <>
-            <div className="semester-inner-track">
+            <div className="semester-inner-track" ref={libTrackRef}>
               {LIB_TABS.map((t, idx) => {
                 const active = t.id === mode;
                 const prevActive = idx > 0 && LIB_TABS[idx - 1].id === mode;

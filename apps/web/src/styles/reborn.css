@@ -53,7 +53,7 @@ textarea {
   background: var(--color-card);
   border: none;
   border-radius: var(--radius-xl);
-  padding: 14px 10px 18px;
+  padding: 12px;
   box-shadow: var(--shadow-main);
   display: flex;
   flex-direction: column;
@@ -74,7 +74,7 @@ textarea {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 0 2px 14px 8px;
+  padding: 0 2px 10px 6px;
 }
 
 .sidebar-brand {
@@ -330,8 +330,8 @@ textarea {
 }
 
 .sidebar-footer {
-  margin-top: 18px;
-  padding: 14px 11px 2px;
+  margin-top: 10px;
+  padding: 10px 8px 0;
   border-top: 1px solid var(--color-divider);
   display: flex;
   flex-direction: column;
@@ -601,13 +601,13 @@ textarea {
 }
 
 .day-body {
-  padding: 0 20px;
+  padding: 0 20px 0 10px;
 }
 
 .dayoff-row {
   display: grid;
   grid-template-columns: 64px 1fr;
-  gap: 14px;
+  gap: 7px;
   align-items: center;
   padding: 10px 0;
   transition: opacity var(--transition);
@@ -655,7 +655,7 @@ textarea {
 .pair-row {
   display: grid;
   grid-template-columns: 64px 1fr;
-  gap: 14px;
+  gap: 7px;
   align-items: center;
   padding: 10px 0;
   cursor: default;
@@ -674,7 +674,7 @@ textarea {
 .pair-indented-divider {
   height: 1px;
   background: var(--color-divider);
-  margin-left: 78px;
+  margin-left: 71px;
 }
 
 .pair-left {
@@ -741,7 +741,7 @@ textarea {
 .window-row {
   display: grid;
   grid-template-columns: 64px 1fr;
-  gap: 14px;
+  gap: 7px;
   align-items: center;
   padding: 6px 0 8px;
 }
@@ -830,6 +830,12 @@ textarea {
   background: var(--color-highlight);
   border-radius: 999px;
   padding: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.semester-inner-track::-webkit-scrollbar {
+  display: none;
 }
 
 .semester-actions-inner-pill {
@@ -922,7 +928,8 @@ textarea {
 }
 
 .semester-seg-btn {
-  flex: 1;
+  flex: 1 0 auto;
+  white-space: nowrap;
   border: none;
   background: transparent;
   color: var(--color-text-secondary);
@@ -1665,7 +1672,7 @@ textarea {
   height: 22px;
   border-radius: 999px;
   background: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  box-shadow: none;
   transform: translateX(0);
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), width 0.18s ease;
 }
@@ -1843,7 +1850,30 @@ textarea {
 }
 
 .mobile-account-card {
-  padding: 8px 14px;
+  padding: 0;
+}
+
+.mobile-account-card .sidebar-account-row {
+  position: relative;
+  grid-template-columns: 24px 1fr;
+  gap: 14px;
+  padding: 15px 18px;
+  font-size: 0.96rem;
+  line-height: 1.38;
+}
+
+.mobile-account-card .sidebar-account-row svg {
+  color: var(--color-text-secondary);
+}
+
+.mobile-account-card .sidebar-account-row:not(:last-child)::after {
+  content: '';
+  position: absolute;
+  left: 56px;
+  right: 18px;
+  bottom: 0;
+  height: 1px;
+  background: var(--color-divider);
 }
 
 /* Активная вкладка в мобильной шторке: акцентный фон как в ЕТИС REBORN! */
@@ -2712,19 +2742,43 @@ textarea {
   text-decoration: underline;
 }
 
-/* ==================== REAL GLASSMORPHISM (КАК В ЕТИС REBORN — ТОЛЬКО НА АКТИВНЫХ КАПСУЛАХ!) ==================== */
+/* ==================== ЕДИНАЯ ОБВОДКА ВСЕХ АКТИВНЫХ ЭЛЕМЕНТОВ + GLASSMORPHISM (1-в-1 С REBORN!) ==================== */
+.sidebar-nav-item.active,
+.sidebar-sub-item.active,
+.modal-nav-btn.active,
+.mobile-sheet-row.is-active-row,
+.week-btn.active,
+.segment-btn.active,
+.semester-seg-btn.active,
+.absence-term-btn.active,
+.dock-btn.active,
+.btn-gradient,
+.login-pill-submit,
+.diary-plus-btn,
+.peo-cand-chip.active,
+.appearance-preview-banner,
+.appearance-pill-active {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12), inset 0 0 0 1px rgba(255, 255, 255, 0.24) !important;
+}
+
 [data-glass='on'] .sidebar-nav-item.active,
 [data-glass='on'] .sidebar-sub-item.active,
 [data-glass='on'] .modal-nav-btn.active,
 [data-glass='on'] .mobile-sheet-row.is-active-row,
+[data-glass='on'] .week-btn.active,
+[data-glass='on'] .segment-btn.active,
+[data-glass='on'] .semester-seg-btn.active,
+[data-glass='on'] .absence-term-btn.active,
 [data-glass='on'] .dock-btn.active,
 [data-glass='on'] .btn-gradient,
 [data-glass='on'] .login-pill-submit,
+[data-glass='on'] .diary-plus-btn,
+[data-glass='on'] .peo-cand-chip.active,
 [data-glass='on'] .appearance-preview-banner,
 [data-glass='on'] .appearance-pill-active {
   backdrop-filter: blur(16px) saturate(180%);
   -webkit-backdrop-filter: blur(16px) saturate(180%);
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.14), inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16), inset 0 0 0 1px rgba(255, 255, 255, 0.3) !important;
 }
 
 [data-glass='on'] .appearance-pill-normal {
@@ -2750,8 +2804,12 @@ textarea {
     width: 100%;
     max-width: 100%;
     overflow-x: clip;
-    padding: 14px 20px 104px;
+    padding: 14px 20px calc(116px + env(safe-area-inset-bottom, 0px));
     gap: 14px;
+  }
+
+  html.is-android-device .reborn-layout {
+    padding-bottom: calc(146px + env(safe-area-inset-bottom, 0px));
   }
 
   .reborn-sidebar {
@@ -2887,11 +2945,11 @@ textarea {
     grid-template-columns: repeat(6, 1fr);
   }
 
-  /* Плавающее меню снизу в стиле iOS 26/27: равные отступы 6px и мягкая тень */
+  /* Плавающее меню снизу: приподнято на iOS и ещё выше на Android, чтобы не перекрывать навигационные кнопки */
   .mobile-dock {
     position: fixed;
     left: 50%;
-    bottom: 14px;
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
     transform: translateX(-50%);
     display: inline-flex;
     align-items: center;
@@ -2905,6 +2963,10 @@ textarea {
     border: none;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.065), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
     z-index: 50;
+  }
+
+  html.is-android-device .mobile-dock {
+    bottom: calc(46px + env(safe-area-inset-bottom, 0px));
   }
 
   [theme='dark'] .mobile-dock,
@@ -2943,8 +3005,9 @@ textarea {
 .reauth-modal-card {
   width: 100%;
   max-width: 440px;
-  padding: 26px 28px 24px;
+  padding: 24px 26px 24px;
   border-radius: 26px;
+  background: var(--color-body);
 }
 
 .reauth-header {
@@ -3298,8 +3361,7 @@ textarea {
   color: var(--color-warning);
 }
 
-.pair-online-pill,
-.pair-eval-pill {
+.pair-online-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -3308,34 +3370,43 @@ textarea {
   font-size: 0.74rem;
   font-weight: 700;
   text-decoration: none;
-}
-
-.pair-online-pill {
   background: var(--color-blue-soft);
   color: var(--color-blue);
 }
 
-/* «Оценить» видно ТОЛЬКО при ховере на ПК (на мобильных — свайп вправо) и не занимает место пока скрыто */
+/* «Оценить» — чистый текст без капсулы и рамки, видно при ховере на ПК (на мобильных — свайп вправо) */
 .pair-eval-pill {
-  background: var(--color-warning-soft);
-  color: var(--color-warning);
+  display: inline-flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 0;
+  border-radius: 0;
+  cursor: pointer;
   max-width: 0;
-  padding: 2px 0;
   overflow: hidden;
   white-space: nowrap;
   opacity: 0;
   visibility: hidden;
   pointer-events: none;
-  transition: max-width 0.18s ease, padding 0.18s ease, opacity 0.18s ease;
+  transition: max-width 0.18s ease, opacity 0.18s ease, color 0.15s ease;
 }
 
 .pair-row:hover .pair-eval-pill,
 .pair-eval-pill:focus-visible {
-  max-width: 140px;
-  padding: 2px 8px;
+  max-width: 120px;
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
+}
+
+.pair-eval-pill:hover {
+  color: var(--color-accent-primary);
 }
 
 @media (hover: none), (pointer: coarse) {
@@ -3570,69 +3641,132 @@ textarea {
   border-top: 1px solid var(--color-divider);
 }
 
-/* Всплывающие псевдо-пуши (Reborn style) */
+/* Всплывающие псевдо-пуши сверху (1-в-1 с ЕТИС REBORN: матовое стекло + цветная иконка 44x44) */
 .reborn-toast-stack {
   position: fixed;
-  top: 18px;
+  top: 22px;
   right: 20px;
   z-index: 400;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  max-width: 340px;
+  gap: 10px;
+  width: 376px;
+  max-width: calc(100vw - 24px);
   pointer-events: none;
 }
 
 .reborn-toast {
-  padding: 11px 15px;
-  border-radius: 16px;
-  background: var(--color-card);
+  --push-bg-rgb: 255, 255, 255;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 24px;
+  background-color: rgba(var(--push-bg-rgb), 0.72);
+  backdrop-filter: blur(18px) saturate(180%);
+  -webkit-backdrop-filter: blur(18px) saturate(180%);
   color: var(--color-text-primary);
-  box-shadow: var(--shadow-dialog);
-  border: 1px solid var(--color-divider);
-  border-left: 4px solid var(--color-accent-primary);
-  animation: toastSlideIn 0.22s ease;
+  box-shadow: 0 10px 36px rgba(0, 0, 0, 0.16);
+  border: 1px solid rgba(0, 0, 0, 0.06);
+  pointer-events: auto;
+  cursor: pointer;
+  animation: toastSlideIn 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 0.2s ease, background-color 0.2s ease;
 }
 
-.reborn-toast.success {
-  border-left-color: var(--color-green);
+[theme='dark'] .reborn-toast,
+[theme='night'] .reborn-toast {
+  --push-bg-rgb: 28, 30, 32;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.42);
 }
 
-.reborn-toast.warning {
-  border-left-color: var(--color-warning);
+.reborn-toast:hover {
+  transform: translateY(-2px) scale(1.015);
+  background-color: rgba(var(--push-bg-rgb), 0.85);
 }
 
-.reborn-toast.error {
-  border-left-color: var(--color-red);
+.reborn-toast-icon-box {
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(0, 122, 255, 0.2);
+  color: #007aff;
+  box-shadow: inset 0 0 12px rgba(255, 255, 255, 0.05);
+}
+
+.reborn-toast.success .reborn-toast-icon-box {
+  background: rgba(52, 199, 89, 0.22);
+  color: #34c759;
+}
+
+.reborn-toast.warning .reborn-toast-icon-box {
+  background: rgba(255, 149, 0, 0.22);
+  color: #ff9500;
+}
+
+.reborn-toast.error .reborn-toast-icon-box {
+  background: rgba(255, 59, 48, 0.22);
+  color: #ff3b30;
+}
+
+.reborn-toast-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.reborn-toast-eyebrow {
+  font-size: 0.68rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--color-text-primary);
+  opacity: 0.52;
+  line-height: 1.2;
 }
 
 .reborn-toast-title {
   font-weight: 700;
-  font-size: 0.88rem;
+  font-size: 0.96rem;
+  line-height: 1.24;
+  color: var(--color-text-primary);
+  word-break: break-word;
 }
 
 .reborn-toast-sub {
-  font-size: 0.78rem;
-  color: var(--color-text-secondary);
-  margin-top: 2px;
+  font-size: 0.83rem;
+  line-height: 1.35;
+  color: var(--color-text-primary);
+  opacity: 0.72;
+  word-break: break-word;
 }
 
 @keyframes toastSlideIn {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: scale(0.92) translateY(-18px);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: scale(1) translateY(0);
   }
 }
 
 @media (max-width: 900px) {
   .reborn-toast-stack {
-    top: max(12px, env(safe-area-inset-top));
+    top: max(14px, env(safe-area-inset-top));
     left: 12px;
     right: 12px;
+    width: auto;
     max-width: none;
   }
 }
@@ -4395,7 +4529,10 @@ textarea {
   max-width: 600px;
   padding: 20px;
   border-radius: 26px;
-  background: var(--color-bg-secondary);
+  background: var(--color-body);
+  display: flex;
+  flex-direction: column;
+  gap: 11px;
 }
 
 .reborn-cp-form,
@@ -4551,7 +4688,7 @@ textarea {
   max-width: 720px;
   padding: 24px 26px 26px;
   border-radius: 28px;
-  background: var(--color-bg-secondary);
+  background: var(--color-body);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -4900,7 +5037,7 @@ textarea {
   padding: 0;
   overflow: hidden;
   border-radius: 28px;
-  background: var(--color-bg-secondary);
+  background: var(--color-body);
   display: flex;
   flex-direction: column;
 }
@@ -4929,9 +5066,11 @@ textarea {
 }
 
 .share-preview-body {
-  padding: 18px 20px 10px;
+  padding: 16px 18px 10px;
   overflow-y: auto;
   max-height: 68vh;
+  flex: 1;
+  min-height: 0;
 }
 
 .share-preview-frame {
@@ -4939,9 +5078,7 @@ textarea {
   border: 1px solid var(--color-divider);
   background: var(--color-card);
   overflow: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
+  display: block;
 }
 
 .share-preview-img {
@@ -5675,41 +5812,7 @@ textarea {
   margin-top: 2px;
 }
 
-/* ==================== REBORN PUSH TOAST (КОНСУЛЬТАЦИИ ЗАГРУЖЕНЫ) ==================== */
-.reborn-toast.has-icon {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 14px 18px;
-  border-radius: 22px;
-}
-
-.reborn-toast-icon-box {
-  width: 44px;
-  height: 44px;
-  border-radius: 14px;
-  background: var(--color-green-soft);
-  color: var(--color-green);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.reborn-toast-body {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.reborn-toast-eyebrow {
-  font-size: 0.68rem;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  text-transform: uppercase;
-  color: var(--color-text-secondary);
-}
+/* ==================== REBORN PUSH TOAST EXTRA ==================== */
 
 @keyframes spinIcon {
   from {
@@ -7127,5 +7230,1931 @@ textarea {
 
   .jour-badge {
     display: none;
+  }
+}
+
+/* ==================== ИСПРАВЛЕНИЕ ШТОРОК НА МОБИЛЬНЫХ И НОВЫЕ РАЗДЕЛЫ REBORN ==================== */
+.bell-schedule-modal {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bell-schedule-modal > .drawer-handle,
+.bell-schedule-modal > .modal-header,
+.bell-schedule-modal > .bell-segmented-capsule,
+.bell-schedule-modal > .bell-traffic-banner {
+  flex-shrink: 0;
+}
+
+.bell-segmented-capsule {
+  min-height: 44px;
+}
+
+.bell-segmented-capsule .segment-btn {
+  min-height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.reborn-cp-modal > .drawer-handle,
+.reborn-cp-modal > .modal-header,
+.reborn-summary-modal > .drawer-handle,
+.reborn-summary-modal > .modal-header,
+.reauth-modal-card > .drawer-handle {
+  flex-shrink: 0;
+}
+
+/* Синхронизация и «Мои данные» 1-в-1 с Reborn */
+.sync-device-name-input {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  padding: 0;
+  margin: 0;
+  outline: none;
+  width: 100%;
+  max-width: 220px;
+  text-overflow: ellipsis;
+}
+
+.sync-device-name-input:focus {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.sync-online-dot-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+}
+
+.stats-cloud-meta {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 4px;
+  font-size: 0.84rem;
+  color: var(--color-text-secondary);
+}
+
+.stats-cloud-meta.is-synced {
+  gap: 6px;
+  color: var(--color-text-primary);
+  font-weight: 700;
+}
+
+.stats-meta-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stats-plus {
+  font-weight: 800;
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+}
+
+.theme-indicator-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.theme-ind-dot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid var(--color-divider);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.14);
+}
+
+.theme-ind-dot.is-glass {
+  background: rgba(255, 255, 255, 0.28);
+  border-style: dashed;
+}
+
+/* Обратная связь (Рейтинг кафедр) */
+.fb-help-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.fb-help-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 0.98rem;
+  color: var(--color-text-primary);
+}
+
+.fb-help-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.fb-help-list strong {
+  color: var(--color-text-primary);
+}
+
+.fb-overall-row {
+  background: var(--color-highlight);
+}
+
+.fb-low-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: rgba(255, 59, 48, 0.12);
+  color: var(--color-red);
+  font-weight: 800;
+  font-size: 0.82rem;
+}
+
+/* Бланки форм и документов */
+.blank-forms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.blank-form-card {
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.blank-form-card:hover {
+  transform: translateY(-2px);
+}
+
+.blank-form-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  text-decoration: none;
+  color: var(--color-text-primary);
+}
+
+.blank-form-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.blank-form-icon.tone-word {
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--color-blue);
+}
+
+.blank-form-icon.tone-excel {
+  background: rgba(52, 199, 89, 0.13);
+  color: var(--color-green);
+}
+
+.blank-form-icon.tone-pdf {
+  background: rgba(255, 59, 48, 0.12);
+  color: var(--color-red);
+}
+
+.blank-form-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  line-height: 1.38;
+}
+
+.blank-form-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.blank-ext-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-decoration: none;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+}
+
+.blank-ext-pill.tone-pdf {
+  background: rgba(255, 59, 48, 0.12);
+  color: var(--color-red);
+}
+
+.blank-ext-pill.tone-xls {
+  background: rgba(52, 199, 89, 0.12);
+  color: var(--color-green);
+}
+
+.blank-ext-pill.tone-doc {
+  background: rgba(0, 122, 255, 0.12);
+  color: var(--color-blue);
+}
+
+/* Образовательный стандарт */
+.edu-comp-body {
+  padding: 14px 20px 18px;
+}
+
+.edu-comp-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: var(--color-text-primary);
+}
+
+.edu-standard-footer {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.edu-major-title {
+  font-weight: 800;
+  font-size: 0.96rem;
+  color: var(--color-text-primary);
+}
+
+/* Портфолио и специальные опросы (аккордеоны) */
+.portfolio-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.portfolio-accordion {
+  padding: 0;
+  overflow: hidden;
+}
+
+.portfolio-acc-header {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--color-text-primary);
+  font-family: inherit;
+}
+
+.portfolio-acc-header:hover {
+  background: var(--color-highlight);
+}
+
+.portfolio-acc-title {
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.38;
+}
+
+.portfolio-acc-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.portfolio-count-badge {
+  min-width: 26px;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  font-size: 0.78rem;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.portfolio-acc-caret {
+  color: var(--color-text-secondary);
+  transition: transform 0.2s ease;
+}
+
+.portfolio-acc-header.is-open .portfolio-acc-caret {
+  transform: rotate(180deg);
+}
+
+.portfolio-acc-body {
+  border-top: 1px solid var(--color-divider);
+}
+
+.special-warning-card {
+  padding: 14px 18px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  border-left: 4px solid var(--color-warning);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.special-survey-body {
+  padding: 16px 18px 18px;
+  border-top: 1px solid var(--color-divider);
+}
+
+.special-survey-qbox {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--color-highlight);
+}
+
+.special-survey-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.special-survey-result-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--color-highlight);
+}
+
+.special-survey-result-q {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: var(--color-text-secondary);
+}
+
+.special-survey-result-a {
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+/* Доп. вкладки учебного плана */
+.tp-plan-head-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.tp-plan-num-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+
+.tp-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+.tp-calendar-card {
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.tp-calendar-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  letter-spacing: 0.03em;
+  color: var(--color-text-primary);
+}
+
+.tp-calendar-events {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tp-calendar-event {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--color-highlight);
+}
+
+.tp-calendar-date {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--color-accent-primary);
+}
+
+.tp-calendar-desc {
+  font-size: 0.84rem;
+  color: var(--color-text-primary);
+  line-height: 1.4;
+}
+
+.tp-fcl-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.tp-fcl-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.tp-fcl-title {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--color-text-primary);
+}
+
+.tp-fcl-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.tp-fcl-rule-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  color: var(--color-text-secondary);
+}
+
+.tp-fcl-bullet {
+  color: var(--color-accent-primary);
+  font-weight: 800;
+}
+
+.tp-status-banner {
+  padding: 16px 18px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.tp-status-banner.is-open {
+  background: rgba(52, 199, 89, 0.1);
+}
+
+.tp-status-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* Оценки: карточка правил расчёта / порядка уточнения */
+.marks-notice-card {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.marks-notice-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 0.96rem;
+  color: var(--color-text-primary);
+  margin-bottom: 4px;
+}
+
+.marks-notice-p {
+  margin: 0;
+  font-size: 0.86rem;
+  line-height: 1.55;
+  color: var(--color-text-secondary);
+}
+
+/* Мобильные правки для шторок и библиотеки */
+@media (max-width: 860px) {
+  .reauth-modal-card {
+    max-width: 100%;
+    border-radius: 26px 26px 0 0;
+    padding: 14px 18px max(26px, env(safe-area-inset-bottom));
+  }
+
+  .reborn-cp-modal {
+    max-width: 100%;
+    border-radius: 26px 26px 0 0;
+    padding: 14px 16px max(26px, env(safe-area-inset-bottom));
+  }
+
+  .bell-schedule-modal {
+    padding: 14px 16px max(26px, env(safe-area-inset-bottom));
+  }
+
+  .lib-table th:nth-child(2),
+  .lib-table th:nth-child(3) {
+    width: auto !important;
+  }
+
+  .lib-table td.lib-book-td {
+    min-width: 210px;
+  }
+
+  .blank-forms-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* Компактная шапка карточки дня на мобильных (как в ЕТИС REBORN) */
+  .day-card {
+    border-radius: 20px;
+  }
+
+  .day-header {
+    padding: 11px 14px 10px;
+  }
+
+  .day-title-group {
+    font-size: 0.9rem;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .day-title-group > span:first-child {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .day-date {
+    font-size: 0.82rem;
+    flex-shrink: 0;
+  }
+
+  .day-body {
+    padding: 0 14px 0 8px;
+  }
+
+  .pair-row,
+  .dayoff-row,
+  .window-row {
+    grid-template-columns: 58px 1fr;
+    gap: 7px;
+  }
+
+  .pair-indented-divider {
+    margin-left: 65px;
+  }
+
+  /* Шторки с шапкой (Предпросмотр скриншота, Топ предметов, Аналитика) не должны наследовать padding от .modal-panel */
+  .share-preview-modal,
+  .reborn-analytics-modal {
+    padding: 0 !important;
+    max-height: 92dvh;
+    overflow: hidden;
+  }
+
+  .share-preview-modal .modal-sheet-handle,
+  .reborn-analytics-modal .modal-sheet-handle {
+    margin: 10px auto 2px;
+  }
+
+  .share-preview-body {
+    max-height: none;
+    padding: 12px 14px 8px;
+  }
+
+  .share-preview-actions {
+    padding: 10px 14px max(22px, env(safe-area-inset-bottom));
+  }
+
+  .reborn-analytics-header {
+    padding: 12px 16px;
+  }
+
+  .reborn-analytics-body {
+    max-height: none;
+    flex: 1;
+    min-height: 0;
+    padding: 14px 14px max(24px, env(safe-area-inset-bottom));
+  }
+}
+
+/* ==================== МОБИЛЬНЫЕ СВАЙПЫ РАСПИСАНИЯ (REBORN 1-В-1) ==================== */
+#swipe-action-bubble {
+  position: fixed;
+  width: 30px;
+  height: 30px;
+  color: var(--color-text-secondary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.8);
+  transition: color 0.18s ease, opacity 0.14s ease, transform 0.18s ease;
+}
+
+#swipe-action-bubble.active-threshold {
+  transform: scale(1.18);
+}
+
+#swipe-action-bubble.active-threshold.action-add,
+#swipe-action-bubble.active-threshold.action-note {
+  color: var(--color-accent-primary);
+}
+
+#swipe-action-bubble.active-threshold.action-important {
+  color: var(--color-red);
+}
+
+#swipe-action-bubble.active-threshold.action-eval {
+  color: #FFCC00;
+}
+
+#swipe-action-bubble.active-threshold.action-share {
+  color: var(--color-blue);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .pair-row,
+  .day-card {
+    touch-action: pan-y;
+    will-change: transform;
+  }
+
+  .week-capsule-inner,
+  .segmented-capsule,
+  .semester-inner-track,
+  .absence-terms-bar {
+    touch-action: pan-x;
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+/* ==================== ОЦЕНКИ ЗА СЕССИИ: ПОИСК + АНАЛИТИКА ==================== */
+.sessions-controls-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.sessions-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 16px;
+}
+
+.sessions-search-clear {
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.sessions-search-clear:hover {
+  color: var(--color-text-primary);
+  background: var(--color-highlight);
+}
+
+.sessions-analytics-btn {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  border: none;
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  box-shadow: var(--shadow-main);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: color 0.16s ease, transform 0.16s ease, background 0.16s ease;
+}
+
+.sessions-analytics-btn:hover {
+  color: var(--color-accent-primary);
+  transform: scale(1.04);
+}
+
+/* ==================== МОДАЛКИ «ТОП ПРЕДМЕТОВ» И «АНАЛИТИКА УСПЕВАЕМОСТИ» (REBORN 1-В-1) ==================== */
+.reborn-analytics-modal {
+  max-width: 680px;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 26px;
+  background: var(--color-body);
+  display: flex;
+  flex-direction: column;
+}
+
+.reborn-analytics-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-divider);
+}
+
+.reborn-analytics-header-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.reborn-analytics-body {
+  padding: 18px 20px 22px;
+  overflow-y: auto;
+  max-height: 76vh;
+}
+
+/* Топ предметов (скриншот 1) */
+.reborn-leaderboard-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.reborn-leaderboard-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 13px 16px;
+  border-radius: 18px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-main);
+  transition: transform 0.18s ease;
+}
+
+.reborn-leaderboard-item:hover {
+  transform: translateX(3px);
+}
+
+.reborn-leaderboard-rank {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  font-size: 1rem;
+  font-weight: 800;
+  background: var(--color-highlight);
+  color: var(--color-text-primary);
+}
+
+.reborn-leaderboard-rank.rank-1 {
+  background: linear-gradient(135deg, #FFD700, #FDB931);
+  color: #ffffff;
+}
+
+.reborn-leaderboard-rank.rank-2 {
+  background: linear-gradient(135deg, #E0E0E0, #BDBDBD);
+  color: #ffffff;
+}
+
+.reborn-leaderboard-rank.rank-3 {
+  background: linear-gradient(135deg, #FFB870, #CD7F32);
+  color: #ffffff;
+}
+
+.reborn-leaderboard-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.reborn-leaderboard-name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  line-height: 1.32;
+}
+
+.reborn-leaderboard-meta {
+  font-size: 0.82rem;
+  color: var(--color-text-secondary);
+  margin-top: 3px;
+}
+
+.reborn-leaderboard-pct {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  font-size: 0.88rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+/* Аналитика успеваемости Bento (скриншот 2) */
+.analytics-bento-shell {
+  background: var(--color-card);
+  border-radius: 22px;
+  padding: 14px;
+  border: 1px solid var(--color-divider);
+  box-shadow: var(--shadow-main);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.analytics-bento-tile {
+  background: var(--color-highlight);
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.analytics-tile-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--color-text-secondary);
+}
+
+.analytics-chart-wrap {
+  position: relative;
+  width: 100%;
+}
+
+.analytics-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  overflow: visible;
+}
+
+.analytics-chart-tooltip {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: rgba(24, 26, 28, 0.92);
+  color: #ffffff;
+  font-size: 0.76rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  pointer-events: none;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+}
+
+.analytics-bento-row-2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.analytics-term-tile {
+  gap: 6px;
+}
+
+.analytics-term-val-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.analytics-term-num {
+  font-size: 1.32rem;
+  font-weight: 800;
+  color: var(--color-text-primary);
+  line-height: 1.1;
+}
+
+.analytics-gpa-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 0.84rem;
+  font-weight: 800;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.analytics-gpa-pill.is-good {
+  background: var(--color-green);
+}
+
+.analytics-gpa-pill.is-bad {
+  background: var(--color-red);
+}
+
+.analytics-counts-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.analytics-count-tile {
+  flex: 1 1 86px;
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  border: 1px solid transparent;
+}
+
+.analytics-count-tile.is-excellent {
+  background: rgba(52, 199, 89, 0.11);
+  border-color: rgba(52, 199, 89, 0.26);
+  color: var(--color-green);
+}
+
+.analytics-count-tile.is-pass {
+  background: rgba(0, 191, 165, 0.11);
+  border-color: rgba(0, 191, 165, 0.26);
+  color: #00BFA5;
+}
+
+.analytics-count-tile.is-good {
+  background: rgba(0, 122, 255, 0.11);
+  border-color: rgba(0, 122, 255, 0.26);
+  color: var(--color-blue);
+}
+
+.analytics-count-tile.is-sat {
+  background: rgba(255, 149, 0, 0.11);
+  border-color: rgba(255, 149, 0, 0.26);
+  color: var(--color-warning);
+}
+
+.analytics-count-tile.is-debt {
+  background: rgba(255, 59, 48, 0.11);
+  border-color: rgba(255, 59, 48, 0.26);
+  color: var(--color-red);
+}
+
+.analytics-count-num {
+  font-size: 1.35rem;
+  font-weight: 800;
+  line-height: 1.05;
+}
+
+.analytics-count-label {
+  font-size: 0.67rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* ==================== ZOOM LOCK ТОЛЬКО НА ТЕЛЕФОНАХ (НА ПК ZOOM СВОБОДНЫЙ) ==================== */
+html.is-mobile-device,
+html.is-mobile-device body {
+  touch-action: manipulation;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* ==================== БЕЙДЖ УСТРОЙСТВА REBORN В СИНХРОНИЗАЦИИ ==================== */
+.sync-device-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sync-client-badge.reborn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--color-accent-active);
+  color: var(--color-accent-primary);
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+/* ==================== ЭКРАН ВХОДА: КНОПКА УСТАНОВКИ PWA ПОД КАРТОЧКОЙ И БЫСТРЫЙ ВХОД ==================== */
+.login-page-wrap {
+  flex-direction: column;
+  gap: 14px;
+}
+
+.login-mobile-install-btn {
+  width: 100%;
+  max-width: 390px;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border-radius: 22px;
+  border: none;
+  background: var(--color-card);
+  box-shadow: var(--shadow-main);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, background 0.16s ease;
+}
+
+.login-mobile-install-btn:active {
+  transform: scale(0.985);
+}
+
+.login-mobile-install-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: var(--accent-gradient);
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.login-mobile-install-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.login-mobile-install-text strong {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.login-mobile-install-text span {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
+}
+
+.login-quick-accounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.login-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 6px 3px 10px;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  border: 1px solid transparent;
+  transition: border-color 0.16s ease, background 0.16s ease;
+}
+
+.login-quick-chip.active {
+  border-color: var(--color-accent-primary);
+  background: var(--color-accent-active);
+}
+
+.login-quick-chip-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 2px;
+  max-width: 210px;
+}
+
+.login-quick-chip-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.login-quick-chip-del {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.login-quick-chip-del:hover {
+  background: var(--color-red-soft);
+  color: var(--color-red);
+}
+
+/* ==================== УМНЫЕ ДАТЫ И ШЕРИНГ В ОБЪЯВЛЕНИЯХ / СООБЩЕНИЯХ ==================== */
+.event-date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  margin: 0 2px;
+  border-radius: 999px;
+  border: 1px solid rgba(88, 86, 214, 0.35);
+  background: var(--color-accent-active);
+  color: var(--color-accent-primary);
+  font-family: inherit;
+  font-size: 0.86em;
+  font-weight: 700;
+  line-height: 1.35;
+  vertical-align: baseline;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease;
+}
+
+.event-date-pill:hover {
+  transform: translateY(-1px);
+  background: rgba(88, 86, 214, 0.22);
+}
+
+.announce-action-icon-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  opacity: 0.55;
+  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.announce-card:hover .announce-action-icon-btn,
+.announce-action-icon-btn:focus-visible {
+  opacity: 1;
+}
+
+.announce-action-icon-btn:hover {
+  background: var(--color-highlight);
+  color: var(--color-accent-primary);
+}
+
+@media (hover: none), (pointer: coarse) {
+  .announce-card {
+    touch-action: pan-y;
+    will-change: transform;
+  }
+}
+
+/* ==================== КЛИКАБЕЛЬНЫЙ ПРЕПОДАВАТЕЛЬ + МОДАЛКА PEO-TT ==================== */
+.pair-teacher-btn {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font-family: inherit;
+  font-size: inherit;
+  color: var(--color-text-secondary);
+  cursor: pointer;
+  transition: color 0.15s ease;
+}
+
+.pair-teacher-btn:hover {
+  color: var(--color-accent-primary);
+}
+
+.teacher-name-btn {
+  border: none;
+  padding: 0;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.teacher-name-btn:hover {
+  opacity: 0.85;
+}
+
+.peo-candidates-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.peo-cand-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-card);
+  color: var(--color-text-secondary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.peo-cand-chip.active {
+  background: var(--accent-gradient);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.peo-week-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: var(--color-card);
+  box-shadow: var(--shadow-main);
+}
+
+.peo-week-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.9rem;
+}
+
+.peo-groups-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: none;
+  background: var(--color-accent-active);
+  color: var(--color-accent-primary);
+  font-family: inherit;
+  font-size: 0.8rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.peo-groups-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.peo-group-badge {
+  padding: 7px 14px;
+  border-radius: 12px;
+  background: var(--color-highlight);
+  color: var(--color-text-primary);
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+/* ==================== ЗАКРЕПЛЁННЫЕ РАСПИСАНИЯ В ГОСТЕВОМ ПОИСКЕ ==================== */
+.gsearch-pin-row {
+  padding: 0 !important;
+  gap: 0 !important;
+}
+
+.gsearch-pin-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 12px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gsearch-pin-btn {
+  width: 38px;
+  height: 38px;
+  margin-right: 6px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.gsearch-pin-btn.is-pinned,
+.guest-icon-circle-btn.is-pinned {
+  color: var(--color-accent-primary);
+  background: var(--color-accent-active);
+}
+
+/* ==================== КОМПАКТНЫЙ РЕЖИМ (compactMode) ==================== */
+[data-compact='on'] .tt-days-stack,
+[data-compact='on'] .reborn-main {
+  gap: 10px;
+}
+
+[data-compact='on'] .day-header {
+  padding: 10px 16px;
+}
+
+[data-compact='on'] .pair-row,
+[data-compact='on'] .dayoff-row {
+  padding: 6px 0;
+}
+
+[data-compact='on'] .pair-subject {
+  margin-bottom: 4px;
+  font-size: 0.9rem;
+}
+
+[data-compact='on'] .pair-meta-line {
+  font-size: 0.83rem;
+  gap: 10px;
+}
+
+[data-compact='on'] .grades-row {
+  padding: 9px 16px;
+}
+
+[data-compact='on'] .evolved-table tbody td {
+  padding: 9px 14px;
+}
+
+[data-compact='on'] .announce-card {
+  padding: 14px 16px;
+}
+
+/* ==================== ЦЕНТР УВЕДОМЛЕНИЙ (1-в-1 С ЕТИС REBORN) ==================== */
+.notif-modal-panel {
+  width: 100%;
+  max-width: 560px;
+  padding: 0 !important;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--color-body);
+}
+
+.notif-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 18px 22px;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--color-card);
+}
+
+.notif-unread-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--color-accent-primary);
+  color: #ffffff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.notif-modal-body {
+  padding: 16px 20px 26px;
+  max-height: 70vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.notif-empty-state {
+  text-align: center;
+  padding: 40px 14px;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.notif-empty-title {
+  font-size: 1.04rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.notif-empty-sub {
+  font-size: 0.85rem;
+  max-width: 310px;
+  line-height: 1.5;
+}
+
+.notif-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.notif-history-item {
+  background: var(--color-card);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-large);
+  padding: 14px 16px;
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  box-shadow: var(--shadow-main);
+  transition: transform 0.18s ease, opacity 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.notif-history-item.is-unread {
+  border: 1.5px solid var(--color-accent-primary);
+  opacity: 1;
+}
+
+.notif-history-item.is-read {
+  opacity: 0.58;
+}
+
+.notif-history-item.is-clickable {
+  cursor: pointer;
+}
+
+.notif-icon-box {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.notif-item-content {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.notif-item-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.notif-item-category {
+  font-size: 0.74rem;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.notif-item-time {
+  font-size: 0.74rem;
+  color: var(--color-text-secondary);
+  white-space: nowrap;
+}
+
+.notif-item-subject {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  margin-bottom: 2px;
+  line-height: 1.32;
+}
+
+.notif-item-body {
+  font-size: 0.84rem;
+  color: var(--color-text-secondary);
+  line-height: 1.42;
+  word-break: break-word;
+}
+
+@media (max-width: 860px) {
+  .notif-modal-panel {
+    max-width: 100%;
+    padding: 8px 0 0 !important;
+  }
+
+  .notif-modal-header {
+    padding: 8px 16px 14px;
+    background: transparent;
+  }
+
+  .notif-modal-body {
+    padding: 12px 16px max(26px, env(safe-area-inset-bottom));
+    max-height: 76dvh;
+  }
+}
+
+/* ==================== ДНЕВНИК 1-В-1 С REBORN (ЗАДАНИЯ + ДЕДЛАЙНЫ) ==================== */
+.diary-week-bar {
+  margin-bottom: -4px;
+}
+
+.diary-days-inner {
+  justify-content: space-between;
+  gap: 0;
+}
+
+.diary-day-slot {
+  flex: 1 1 0;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+}
+
+.diary-day-btn {
+  flex: 1;
+  min-width: 0;
+  justify-content: center;
+  gap: 5px;
+  padding-inline: 8px !important;
+}
+
+.diary-day-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  font-weight: 800;
+  line-height: 1;
+  background: var(--color-accent-primary);
+  color: #ffffff;
+}
+
+.diary-day-badge.is-active {
+  background: rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+}
+
+.diary-plus-btn {
+  background: var(--accent-gradient) !important;
+  color: #ffffff !important;
+  width: 36px;
+  height: 36px;
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.diary-cards-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.diary-task-card {
+  background: var(--color-card);
+  border: 1px solid var(--color-divider);
+  border-radius: var(--radius-large);
+  padding: 16px 18px;
+  box-shadow: var(--shadow-main);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+  transition: transform 0.2s ease, opacity 0.2s ease, border-color 0.2s ease;
+}
+
+.diary-task-card.is-completed {
+  opacity: 0.55;
+}
+
+.diary-task-card.is-completed .diary-task-title {
+  text-decoration: line-through;
+}
+
+.diary-task-title {
+  font-size: 1.02rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+  margin-top: 8px;
+  line-height: 1.32;
+  word-break: break-word;
+}
+
+.diary-task-details {
+  font-size: 0.88rem;
+  color: var(--color-text-primary);
+  line-height: 1.48;
+  white-space: pre-wrap;
+  background: var(--color-highlight);
+  padding: 10px 14px;
+  border-radius: 12px;
+}
+
+.diary-task-deadline-info {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--color-text-secondary);
+  font-size: 0.84rem;
+}
+
+.diary-task-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.diary-done-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 700;
+  font-size: 0.86rem;
+  color: var(--color-text-primary);
+  user-select: none;
+}
+
+.diary-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-radius: 5px;
+  border: 1.5px solid var(--color-text-muted);
+  background: transparent;
+  cursor: pointer;
+  position: relative;
+  transition: background 0.16s ease, border-color 0.16s ease;
+}
+
+.diary-checkbox:checked {
+  background: var(--color-accent-primary);
+  border-color: var(--color-accent-primary);
+}
+
+.diary-checkbox:checked::after {
+  content: '';
+  position: absolute;
+  left: 5px;
+  top: 2px;
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg);
+}
+
+.diary-icon-btn {
+  border: none;
+  background: transparent;
+  color: var(--color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  border-radius: 50%;
+  cursor: pointer;
+  transition: opacity 0.18s ease, transform 0.15s ease, color 0.15s ease;
+}
+
+.diary-icon-btn.danger {
+  color: var(--color-red);
+}
+
+.diary-empty-state {
+  text-align: center;
+  padding: 40px 18px;
+  color: var(--color-text-secondary);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.diary-empty-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--color-text-primary);
+}
+
+.diary-empty-sub {
+  font-size: 0.85rem;
+  max-width: 300px;
+  line-height: 1.48;
+}
+
+/* ==================== ХОВЕР-ВЗАИМОДЕЙСТВИЯ ИЗ ЕТИС REBORN (ТОЛЬКО ПК) ==================== */
+@media (hover: hover) and (pointer: fine) {
+  /* Капсула поиска/уведомлений в сайдбаре: плавно скрываем разделитель при наведении */
+  .sidebar-header-pill button:hover {
+    background: var(--color-highlight);
+    color: var(--color-accent-primary);
+  }
+
+  .sidebar-header-pill:has(button:hover) .sidebar-pill-sep {
+    opacity: 0;
+  }
+
+  /* Вкладки сайдбара и модалок */
+  .sidebar-nav-item:not(.active):hover,
+  .sidebar-sub-item:not(.active):hover,
+  .modal-nav-btn:not(.active):hover {
+    background: var(--color-highlight);
+  }
+
+  /* Недели, дни и сегментные вкладки: скрываем соседние разделители при hover */
+  .week-btn:not(.active):hover,
+  .segment-btn:not(.active):hover,
+  .semester-seg-btn:not(.active):hover,
+  .absence-term-btn:not(.active):hover {
+    background: var(--color-card);
+    color: var(--color-text-primary);
+  }
+
+  .week-capsule-inner:has(.week-btn:hover) .week-sep,
+  .segmented-capsule:has(.segment-btn:hover) .tab-sep,
+  .semester-capsule-track:has(.semester-seg-btn:hover) .tab-sep {
+    opacity: 0.25;
+  }
+
+  /* Активные капсулы и кнопки: мягкое свечение при hover */
+  .week-btn.active:hover,
+  .segment-btn.active:hover,
+  .semester-seg-btn.active:hover,
+  .absence-term-btn.active:hover,
+  .diary-plus-btn:hover,
+  .btn-gradient:hover,
+  .login-pill-submit:hover {
+    filter: brightness(1.06);
+  }
+
+  .diary-plus-btn:hover {
+    transform: scale(1.06);
+  }
+
+  /* Строки пар: без появления фона при наведении — только возврат яркости прошедших пар */
+  .pair-row {
+    transition: opacity 0.22s ease;
+  }
+
+  .pair-row.is-past:hover {
+    opacity: 0.92;
+  }
+
+  .pair-row .pair-note-icon:not(.has-note),
+  .pair-row .pair-important-btn:not(.is-important),
+  .pair-row .pair-eval-btn {
+    opacity: 0;
+    transform: scale(0.86);
+    transition: opacity 0.18s ease, transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275), color 0.15s ease;
+  }
+
+  .pair-row:hover .pair-note-icon,
+  .pair-row:hover .pair-important-btn,
+  .pair-row:hover .pair-eval-btn {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .pair-note-icon:hover,
+  .pair-important-btn:hover,
+  .pair-eval-btn:hover {
+    transform: scale(1.15) !important;
+    color: var(--color-accent-primary);
+  }
+
+  /* Карточки дневника, уведомлений, оценок, преподавателей и поиска */
+  .diary-task-card:hover {
+    transform: translateY(-2px);
+    border-color: var(--color-accent-active);
+  }
+
+  .diary-icon-btn:hover {
+    opacity: 0.82;
+    transform: scale(1.12);
+  }
+
+  .notif-history-item.is-clickable:hover {
+    transform: translateY(-1px);
+    opacity: 1;
+    border-color: var(--color-accent-primary);
+  }
+
+  .gsearch-card-item:hover {
+    background: var(--color-highlight);
+    transform: translateY(-1px);
+  }
+
+  .grades-row:hover {
+    background: rgba(128, 128, 140, 0.05);
+  }
+
+  .reborn-card.teacher-card {
+    transition: transform 0.18s ease, box-shadow 0.18s ease;
+  }
+
+  .reborn-card.teacher-card:hover {
+    transform: translateY(-2px);
+  }
+
+  .leaderboard-row {
+    transition: transform 0.16s ease, background 0.16s ease;
+  }
+
+  .leaderboard-row:hover {
+    transform: translateY(-1px);
   }
 }

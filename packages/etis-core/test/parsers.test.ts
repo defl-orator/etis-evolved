@@ -1,0 +1,316 @@
+import { describe, it } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  calculateEstimatedGpa,
+  encodeWindows1251Form,
+  estimateGrade,
+  parseBlankFormsPage,
+  parseEduStandardPage,
+  parseFeedbackPage,
+  parseMarksDiplomaPage,
+  parseMarksRatingPage,
+  parsePortfolioPage,
+  parsePublicTimetableHtml,
+  parseSessionHistory,
+  parseSessionMarks,
+  parseSpecialSurveysPage,
+  parseTeachPlan,
+  parseTimeTable,
+} from '../src/index.ts';
+
+describe('@etis-pwa/core parsers & helpers', () => {
+  it('parses timetable HTML with pairs, week info and day off', () => {
+    const html = `
+      <html><body>
+        <div class="span9">
+          <div class="week-select">
+            <div class="weeks">
+              <span class="week"><a href="stu.timetable?p_week=1">1</a></span>
+              <span class="week current">2</span>
+              <span class="week"><a href="stu.timetable?p_week=3">3</a></span>
+            </div>
+            <div>с 09.09.2026 по 15.09.2026</div>
+          </div>
+          <div class="day">
+            <h3>Понедельник, 9 сентября</h3>
+            <table class="common">
+              <tr>
+                <td class="pair_num">1 пара<span class="eval">08:00</span></td>
+                <td class="pair_info">
+                  <div>
+                    <span class="dis"><a href="stu.subject?id=1">Алгоритмы и структуры данных (лек)</a></span>
+                    <span class="aud">ауд. 514/2</span>
+                    <span class="teacher"><a href="#">Иванов И. И.</a></span>
+                  </div>
+                </td>
+              </tr>
+              <tr>
+                <td class="pair_num">2 пара<span class="eval">09:45</span></td>
+                <td class="pair_info">
+                  <div>
+                    <span class="dis">Математический анализ (практ)</span>
+                    <span class="aud">ауд. 312/1</span>
+                    <span class="teacher">Петрова А. С.</span>
+                  </div>
+                </td>
+              </tr>
+            </table>
+          </div>
+          <div class="day">
+            <h3>Вторник, 10 сентября</h3>
+            <div class="no_pairs">Пар нет</div>
+          </div>
+        </div>
+      </body></html>
+    `;
+
+    const tt = parseTimeTable(html);
+    assert.equal(tt.weekInfo.selected, 2);
+    assert.equal(tt.weekInfo.first, 1);
+    assert.equal(tt.weekInfo.last, 3);
+    assert.equal(tt.dateRange, '09.09 - 15.09');
+    assert.equal(tt.days.length, 2);
+    assert.equal(tt.days[0].weekday, 'Понедельник');
+    assert.equal(tt.days[0].pairs.length, 2);
+    assert.equal(tt.days[0].pairs[0].type, 'lecture');
+    assert.equal(tt.days[0].pairs[0].timeStart, '08:00');
+    assert.equal(tt.days[0].pairs[0].teacher, 'Иванов И. И.');
+    assert.equal(tt.days[0].pairs[1].type, 'practice');
+    assert.equal(tt.days[1].pairs.length, 0);
+  });
+
+  it('parses session marks and computes estimated GPA', () => {
+    const html = `
+      <html><body>
+        <div class="span9">
+          <div class="submenu">
+            <span class="submenu-item"><a href="stu.signs?p_term=1">1 семестр</a></span>
+            <span class="submenu-item">2 семестр</span>
+          </div>
+          <h3>Линейная алгебра</h3>
+          <table class="common">
+            <tr><th>Тема</th><th>Вид работы</th><th>Вид контроля</th><th>Оценка</th><th>Проходной</th><th>Текущий</th><th>Макс.</th><th>Дата</th><th>Преподаватель</th></tr>
+            <tr><td>Матрицы</td><td>практ</td><td>КМ</td><td>45</td><td>20</td><td>45</td><td>50</td><td>10.10.2026</td><td>Смирнов А. А.</td></tr>
+            <tr><td>Определители</td><td>практ</td><td>КМ</td><td>42</td><td>20</td><td>42</td><td>50</td><td>25.10.2026</td><td>Смирнов А. А.</td></tr>
+          </table>
+          <h3>Философия</h3>
+          <table class="common">
+            <tr><th>Тема</th><th>Вид работы</th><th>Вид контроля</th><th>Оценка</th><th>Проходной</th><th>Текущий</th><th>Макс.</th><th>Дата</th><th>Преподаватель</th></tr>
+            <tr><td>Эссе</td><td>практ</td><td>КМ</td><td>70</td><td>41</td><td>70</td><td>100</td><td>12.11.2026</td><td>Орлова Е. В.</td></tr>
+          </table>
+        </div>
+      </body></html>
+    `;
+
+    const marks = parseSessionMarks(html);
+    assert.equal(marks.currentSession, 2);
+    assert.equal(marks.latestSession, 2);
+    assert.equal(marks.subjects.length, 2);
+    assert.equal(marks.subjects[0].name, 'Линейная алгебра');
+    assert.equal(marks.subjects[0].totalPoints, 87);
+    assert.equal(estimateGrade(87, false), 'Отлично (5)');
+    assert.equal(estimateGrade(70, false), 'Хорошо (4)');
+    assert.equal(calculateEstimatedGpa(marks.subjects), 4.5);
+  });
+
+  it('parses session history with grades, pass and debts', () => {
+    const html = `
+      <html><body>
+        <div class="span9">
+          <table class="common">
+            <tr><th>Дисциплина</th><th>Оценка</th><th>Дата</th><th>Преподаватель</th></tr>
+            <tr><th colspan="4">1 семестр, 1 курс</th></tr>
+            <tr><td>Программирование</td><td>5</td><td>20.01.2026</td><td>Козлов П. П.</td></tr>
+            <tr><td>История России</td><td>4</td><td>22.01.2026</td><td>Сидорова М. И.</td></tr>
+            <tr><td>Физкультура</td><td>зачет</td><td>15.01.2026</td><td>Волков Д. В.</td></tr>
+          </table>
+        </div>
+      </body></html>
+    `;
+
+    const history = parseSessionHistory(html);
+    assert.equal(history.length, 1);
+    assert.equal(history[0].semester, 1);
+    assert.equal(history[0].grades.length, 3);
+    assert.equal(history[0].gpa, 4.5);
+  });
+
+  it('parses rating and diploma pages with stats and debts', () => {
+    const ratingHtml = `
+      <html><body>
+        <div class="span9">
+          <table class="common">
+            <tr><th>Совокупность студентов</th><th>Место в рейтинге</th></tr>
+            <tr><td>Группа ПМИ-1</td><td>1 из 25</td></tr>
+            <tr><td>Курс</td><td>12 из 100</td></tr>
+          </table>
+        </div>
+      </body></html>
+    `;
+    const rating = parseMarksRatingPage(ratingHtml);
+    assert.equal(rating.rows.length, 2);
+    assert.equal(rating.rows[0].group, 'Группа ПМИ-1');
+    assert.equal(rating.rows[0].currentRank, 1);
+    assert.equal(rating.rows[0].totalCount, 25);
+
+    const diplomaHtml = `
+      <html><body>
+        <div class="span9">
+          <table class="common">
+            <tr><th>Дисциплина</th><th>Оценка</th></tr>
+            <tr><td>Математический анализ</td><td>отлично</td></tr>
+            <tr><td>Алгебра</td><td>отлично</td></tr>
+            <tr><td>Физика</td><td>отлично</td></tr>
+            <tr><td>Информатика</td><td>хорошо</td></tr>
+            <tr><td>Правоведение</td><td>зачет</td></tr>
+          </table>
+        </div>
+      </body></html>
+    `;
+    const diploma = parseMarksDiplomaPage(diplomaHtml);
+    assert.equal(diploma.rows.length, 5);
+    assert.equal(diploma.fiveCount, 3);
+    assert.equal(diploma.fourCount, 1);
+    assert.equal(diploma.passCount, 1);
+    assert.equal(diploma.hasDebts, false);
+    assert.equal(diploma.gpa, 4.75);
+    assert.equal(diploma.redDiplomaEligible, true);
+  });
+
+  it('parses blank forms, edu standard, portfolio, feedback, special surveys and teach plan', () => {
+    const blanks = parseBlankFormsPage(`
+      <div class="span9">
+        <h3>Учебные заявления</h3>
+        <ul>
+          <li><a href="files/transfer.docx">Заявление на перевод</a></li>
+          <li><a href="files/retake.pdf">График пересдач</a></li>
+        </ul>
+      </div>
+    `);
+    assert.equal(blanks.sections.length, 1);
+    assert.equal(blanks.sections[0].items.length, 2);
+    assert.equal(blanks.sections[0].items[0].fileType, 'word');
+    assert.equal(blanks.sections[0].items[1].fileType, 'pdf');
+
+    const standard = parseEduStandardPage(`
+      <div class="span9">
+        <h2>01.03.02 Прикладная математика и информатика</h2>
+        <p>Текст стандарта: <a href="files/fgos_010302.pdf">Скачать ФГОС ВО (PDF)</a></p>
+        <h3>Универсальные компетенции</h3>
+        <ul>
+          <li>УК-1 — Способен осуществлять критический анализ проблемных ситуаций</li>
+        </ul>
+      </div>
+    `);
+    assert.ok(standard.pdfHref);
+    assert.equal(standard.groups.length, 1);
+    assert.ok(standard.groups[0].items[0].includes('УК-1'));
+
+    const portfolio = parsePortfolioPage(`
+      <div class="span9">
+        <h3><a class="dashed" onclick="show('pub')">Научная деятельность <span id="pub_cnt">(1)</span></a></h3>
+        <div id="pub">
+          <table class="common">
+            <tr><th>Название</th><th>Год</th><th>Документ</th></tr>
+            <tr><td>Статья в журнале</td><td>2026</td><td><a href="load_doc?id=5">Скачать</a></td></tr>
+          </table>
+        </div>
+      </div>
+    `);
+    assert.equal(portfolio.sections.length, 1);
+    assert.equal(portfolio.sections[0].rows.length, 1);
+
+    const feedback = parseFeedbackPage(`
+      <div class="span9">
+        <div class="submenu">
+          <span class="submenu-item"><b>Комментарии</b></span>
+          <span class="submenu-item"><a href="est_pkg.show_list?p_mode=rating">Рейтинг</a></span>
+        </div>
+        <div class="msg">
+          <div class="msg-title">Иванов И. И. · Алгоритмы</div>
+          <div class="msg-date">12.05.2026</div>
+          <p>Отличные лекции и понятные примеры!</p>
+        </div>
+      </div>
+    `);
+    assert.equal(feedback.activeTab, 'comments');
+    assert.equal(feedback.tabs.length, 2);
+
+    const surveys = parseSpecialSurveysPage(`
+      <div class="span9">
+        <div class="warning">Пожалуйста, пройдите опрос</div>
+        <ul class="nav answ">
+          <li>Опрос качества обучения</li>
+          <li>
+            <form name="estimate_1" action="stu.special_est_action" method="post">
+              <input type="hidden" name="p_id" value="42" />
+              <div class="question">
+                <p>Оцените качество курса</p>
+                <label><input type="radio" name="q1" value="5" /> Отлично</label>
+                <label><input type="radio" name="q1" value="4" /> Хорошо</label>
+              </div>
+            </form>
+          </li>
+        </ul>
+      </div>
+    `);
+    assert.equal(surveys.warnings[0], 'Пожалуйста, пройдите опрос');
+    assert.equal(surveys.surveys.length, 1);
+    assert.equal(surveys.surveys[0].meta?.p_id, '42');
+
+    const tp = parseTeachPlan(`
+      <div class="span9">
+        <h3>1 семестр</h3>
+        <table class="common">
+          <tr><th>Дисциплина</th><th>Отчетность</th><th>Аудиторных</th><th>Всего</th></tr>
+          <tr><td>Информатика</td><td>экзамен</td><td>72</td><td>144</td></tr>
+        </table>
+      </div>
+    `);
+    assert.equal(tp.length, 1);
+    assert.equal(tp[0].sections[0].rows[0].subject, 'Информатика');
+  });
+
+  it('parses public PSU slimtab_nice teacher timetable matrix', () => {
+    const html = `
+      <html><body>
+        <table class="slimtab_nice">
+          <tr>
+            <th>Преподаватель</th><th>Время</th>
+            <th>ПН</th><th>ВТ</th><th>СР</th><th>ЧТ</th><th>ПТ</th><th>СБ</th>
+          </tr>
+          <tr>
+            <td rowspan="2"><b>Иванов И. И.</b></td>
+            <td>09:45</td>
+            <td></td>
+            <td>
+              <p><i>Методы анализа текстов (лек)</i><br/>
+              <a href="ctl_chk.diagram_list?p_twb_id=1&p_fullname=ПТ-1-2024">ПТ-1-2024</a><br/>
+              14 н. ауд.310/5</p>
+            </td>
+            <td></td><td></td><td></td><td></td>
+          </tr>
+          <tr>
+            <td>11:30</td>
+            <td></td><td></td><td></td><td></td><td></td><td></td>
+          </tr>
+        </table>
+      </body></html>
+    `;
+    const tt = parsePublicTimetableHtml(html, 14);
+    assert.equal(tt.week, 14);
+    const tuesday = tt.days.find((d) => d.weekday === 'Вторник');
+    assert.ok(tuesday);
+    assert.equal(tuesday.pairs.length, 1);
+    assert.equal(tuesday.pairs[0].subject, 'Методы анализа текстов');
+    assert.equal(tuesday.pairs[0].type, 'lecture');
+    assert.equal(tuesday.pairs[0].timeStart, '09:45');
+    assert.ok(tuesday.pairs[0].audience.includes('310/5'));
+    assert.ok(tuesday.pairs[0].teacher.includes('ПТ-1-2024'));
+  });
+
+  it('encodes Windows-1251 form payloads properly for Cyrillic strings', () => {
+    const encoded = encodeWindows1251Form({ p_txt: 'Привет' });
+    assert.equal(encoded, 'p_txt=%CF%F0%E8%E2%E5%F2');
+  });
+});

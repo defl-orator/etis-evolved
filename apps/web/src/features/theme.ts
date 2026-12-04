@@ -58,7 +58,7 @@ export function resolveTheme(
   mode: ThemeMode,
   options?: ThemeResolveOptions,
 ): 'light' | 'dark' | 'night' {
-  const oled = options?.oledNight ?? true;
+  const oled = options?.oledNight ?? false;
   const switchMode = options?.themeSwitchMode;
 
   if (switchMode === 'system') {

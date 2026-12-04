@@ -6,6 +6,7 @@ import {
   ArrowLeft,
   ArrowSquareOut,
   CalendarBlank,
+  CaretRight,
   CheckCircle,
   DeviceMobile,
   DotsThree,
@@ -13,10 +14,70 @@ import {
   Eye,
   EyeSlash,
   Sparkle,
+  UserCircle,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
 import { recoverPassword } from '../api/client';
+
+const SAVED_ACCOUNTS_KEY = 'etis_evolved_saved_accounts_v1';
+
+interface SavedAccountItem {
+  email: string;
+  lastUsed: number;
+}
+
+function readSavedAccounts(): SavedAccountItem[] {
+  try {
+    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        return parsed.filter(
+          (a): a is SavedAccountItem => Boolean(a && typeof a.email === 'string' && a.email.trim()),
+        );
+      }
+    }
+    const last = localStorage.getItem('etis_evolved_last_login');
+    if (last && last.trim()) {
+      return [{ email: last.trim(), lastUsed: Date.now() }];
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+function saveAccountEmail(email: string): SavedAccountItem[] {
+  const clean = email.trim();
+  if (!clean) return readSavedAccounts();
+  const next: SavedAccountItem[] = [
+    { email: clean, lastUsed: Date.now() },
+    ...readSavedAccounts().filter((a) => a.email.toLowerCase() !== clean.toLowerCase()),
+  ].slice(0, 5);
+  try {
+    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+    localStorage.setItem('etis_evolved_last_login', clean);
+  } catch {
+    // ignore
+  }
+  return next;
+}
+
+function removeSavedAccount(email: string): SavedAccountItem[] {
+  const next = readSavedAccounts().filter((a) => a.email.toLowerCase() !== email.toLowerCase());
+  try {
+    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
+    if (next.length === 0) {
+      localStorage.removeItem('etis_evolved_last_login');
+    } else {
+      localStorage.setItem('etis_evolved_last_login', next[0].email);
+    }
+  } catch {
+    // ignore
+  }
+  return next;
+}
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -27,6 +88,7 @@ interface LoginPageProps {
   onLogin: (username: string, password: string) => Promise<void>;
   onEnterDemo: () => void;
   onOpenGuestSearch: () => void;
+  quickLoginEnabled?: boolean;
   sessionNotice?: string | null;
 }
 
@@ -57,15 +119,20 @@ export function LoginPage({
   onLogin,
   onEnterDemo,
   onOpenGuestSearch,
+  quickLoginEnabled = true,
   sessionNotice,
 }: LoginPageProps) {
   const [mode, setMode] = useState<'login' | 'recover'>('login');
-  const [username, setUsername] = useState(
-    () => localStorage.getItem('etis_evolved_last_login') ?? '',
+  const [savedAccounts, setSavedAccounts] = useState<SavedAccountItem[]>(() =>
+    quickLoginEnabled ? readSavedAccounts() : [],
+  );
+  const [username, setUsername] = useState(() =>
+    quickLoginEnabled ? (readSavedAccounts()[0]?.email ?? '') : '',
   );
   const [password, setPassword] = useState('');
-  const [recoverEmail, setRecoverEmail] = useState(
-    () => localStorage.getItem('etis_evolved_last_login') ?? '',
+  const passwordInputRef = useRef<HTMLInputElement | null>(null);
+  const [recoverEmail, setRecoverEmail] = useState(() =>
+    quickLoginEnabled ? (readSavedAccounts()[0]?.email ?? '') : '',
   );
   const [showPassword, setShowPassword] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -140,7 +207,9 @@ export function LoginPage({
     setError(null);
     setSuccessMsg(null);
     try {
-      localStorage.setItem('etis_evolved_last_login', username.trim());
+      if (quickLoginEnabled) {
+        setSavedAccounts(saveAccountEmail(username.trim()));
+      }
       await onLogin(username.trim(), password);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось войти в ЕТИС');
@@ -220,7 +289,8 @@ export function LoginPage({
               </span>
             </button>
 
-            {!isStandalone && (
+            {/* На ПК кнопка установки остаётся в меню, на телефоне перенесена под карточку входа */}
+            {!isStandalone && !isMobile && (
               <button
                 type="button"
                 className="login-menu-item"
@@ -230,19 +300,11 @@ export function LoginPage({
                 }}
               >
                 <span className="login-menu-icon">
-                  {isMobile ? (
-                    <DownloadSimple size={18} weight="bold" />
-                  ) : (
-                    <DeviceMobile size={18} weight="bold" />
-                  )}
+                  <DeviceMobile size={18} weight="bold" />
                 </span>
                 <span className="login-menu-text">
-                  <strong>{isMobile ? 'Установить' : 'Установить на телефон'}</strong>
-                  <span>
-                    {isMobile
-                      ? 'Инструкция для iOS и Android'
-                      : 'QR-код и установка на телефон'}
-                  </span>
+                  <strong>Установить на телефон</strong>
+                  <span>QR-код и установка на телефон</span>
                 </span>
               </button>
             )}
@@ -296,6 +358,45 @@ export function LoginPage({
         {mode === 'login' ? (
           <form onSubmit={handleSubmit} className="login-right-col">
             <div className="login-inputs-stack">
+              {quickLoginEnabled && savedAccounts.length > 0 && (
+                <div className="login-quick-accounts">
+                  {savedAccounts.map((acc) => {
+                    const selected = acc.email.toLowerCase() === username.trim().toLowerCase();
+                    return (
+                      <div
+                        key={acc.email}
+                        className={`login-quick-chip ${selected ? 'active' : ''}`}
+                      >
+                        <button
+                          type="button"
+                          className="login-quick-chip-btn"
+                          onClick={() => {
+                            setUsername(acc.email);
+                            window.setTimeout(() => passwordInputRef.current?.focus(), 20);
+                          }}
+                          title="Быстрый выбор аккаунта"
+                        >
+                          <UserCircle size={15} weight="duotone" />
+                          <span>{acc.email}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="login-quick-chip-del"
+                          onClick={() => {
+                            const updated = removeSavedAccount(acc.email);
+                            setSavedAccounts(updated);
+                            if (selected) setUsername(updated[0]?.email ?? '');
+                          }}
+                          title="Удалить сохранённый логин"
+                        >
+                          <X size={12} />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
               <div className="login-underline-field">
                 <input
                   type="text"
@@ -311,6 +412,7 @@ export function LoginPage({
 
               <div className="login-underline-field">
                 <input
+                  ref={passwordInputRef}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
                   placeholder="Пароль"
@@ -420,6 +522,30 @@ export function LoginPage({
           </form>
         )}
       </div>
+
+      {/* Кнопка установки PWA на телефонах (если открыто в браузере, а не как PWA) — снизу карточки */}
+      {isMobile && !isStandalone && (
+        <button
+          type="button"
+          className="login-mobile-install-btn"
+          onClick={() => {
+            if (deferredPrompt) {
+              void handleNativeInstall();
+            } else {
+              setInstallOpen(true);
+            }
+          }}
+        >
+          <span className="login-mobile-install-icon">
+            <DownloadSimple size={20} weight="bold" />
+          </span>
+          <span className="login-mobile-install-text">
+            <strong>Установить приложение</strong>
+            <span>Открывать на весь экран и без браузера</span>
+          </span>
+          <CaretRight size={17} color="var(--color-text-secondary)" />
+        </button>
+      )}
 
       {/* Модалка / шторка с инструкцией установки PWA (и QR-кодом на ПК) */}
       {installOpen && (

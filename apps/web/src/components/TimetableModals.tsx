@@ -24,11 +24,13 @@ import {
   UserPlus,
   X,
 } from '@phosphor-icons/react';
-import type { ITimeTable } from '@etis-pwa/core';
+import type { IPair, ITimeTable, ITimeTableDay } from '@etis-pwa/core';
 import { fetchExternalIcs } from '../api/client';
 import type {
   ConsultationItem,
+  CustomPairItem,
   ExternalCalendarSource,
+  PairOverride,
   RebornSettings,
 } from '../features/store';
 import {
@@ -40,13 +42,22 @@ import { parseConsultationsDocx } from '../features/docx';
 import { BELL_SCHEDULES } from '../features/bellSchedule';
 import { renderScheduleToPngBlob } from '../features/scheduleImage';
 import { resolveTheme } from '../features/theme';
+import { useCenterActiveTab } from '../features/centerActiveTab';
 
 function IosSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
   return (
-    <label className="ios-switch" onClick={(e) => e.stopPropagation()}>
-      <input type="checkbox" checked={checked} onChange={(e) => onChange(e.target.checked)} />
-      <span className="ios-slider" />
-    </label>
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      className={`ios-toggle ${checked ? 'on' : ''}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        onChange(!checked);
+      }}
+    >
+      <span className="ios-toggle-knob" />
+    </button>
   );
 }
 
@@ -1104,6 +1115,17 @@ export function WeeklySummaryModal({ timetable, onClose }: WeeklySummaryModalPro
         onClick={(e) => e.stopPropagation()}
       >
         <div className="drawer-handle modal-sheet-handle" />
+        <div className="modal-header" style={{ marginBottom: 4 }}>
+          <h3 className="modal-pane-title">Итоги недели</h3>
+          <button
+            type="button"
+            className="modal-sheet-close-btn modal-mobile-close"
+            onClick={onClose}
+            title="Закрыть"
+          >
+            <X size={20} />
+          </button>
+        </div>
 
         <div className="summary-section-head">
           <span className="summary-section-label">ЗА ТЕКУЩУЮ НЕДЕЛЮ</span>
@@ -1174,6 +1196,9 @@ interface ShareScheduleModalProps {
   timetable: ITimeTable;
   initialScope?: string;
   settings: RebornSettings;
+  customPairs?: CustomPairItem[];
+  icsEvents?: ImportedCalendarEvent[];
+  pairOverrides?: Record<string, PairOverride>;
   onClose: () => void;
 }
 
@@ -1181,17 +1206,52 @@ export function ShareScheduleModal({
   timetable,
   initialScope,
   settings,
+  customPairs = [],
+  icsEvents = [],
+  pairOverrides = {},
   onClose,
 }: ShareScheduleModalProps) {
   const [scope, setScope] = useState<'week' | string>(initialScope || 'week');
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
   const [previewBlob, setPreviewBlob] = useState<Blob | null>(null);
   const [rendering, setRendering] = useState(true);
+  const [renderError, setRenderError] = useState<string | null>(null);
   const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
+  const enrichedDays = useMemo<ITimeTableDay[]>(() => {
+    const toM = (t?: string) => {
+      if (!t) return -1;
+      const m = t.match(/(\d{1,2}):(\d{2})/);
+      return m ? Number(m[1]) * 60 + Number(m[2]) : -1;
+    };
+    return timetable.days
+      .filter((day) => settings.showSunday || !day.weekday.toLowerCase().includes('воскрес'))
+      .map((day) => {
+        const extraCustom: IPair[] = customPairs
+          .filter((c) => c.weekday === day.weekday)
+          .map((c) => c.pair);
+        const extraIcs: IPair[] = icsEvents
+          .filter((e) => e.weekday === day.weekday)
+          .map((e) => e.pair);
+
+        const merged = [...day.pairs, ...extraCustom, ...extraIcs]
+          .map((p) => {
+            const ov = pairOverrides[p.id];
+            return ov ? { ...p, ...ov } : p;
+          })
+          .sort((a, b) => {
+            const ma = toM(a.timeStart);
+            const mb = toM(b.timeStart);
+            if (ma >= 0 && mb >= 0 && ma !== mb) return ma - mb;
+            return (a.position || 99) - (b.position || 99);
+          });
+        return { ...day, pairs: merged };
+      });
+  }, [timetable.days, settings.showSunday, customPairs, icsEvents, pairOverrides]);
+
   const selectedDays = useMemo(
-    () => (scope === 'week' ? timetable.days : timetable.days.filter((d) => d.weekday === scope)),
-    [timetable, scope],
+    () => (scope === 'week' ? enrichedDays : enrichedDays.filter((d) => d.weekday === scope)),
+    [enrichedDays, scope],
   );
 
   const formattedText = useMemo(() => {
@@ -1202,7 +1262,7 @@ export function ShareScheduleModal({
         const rows = d.pairs
           .map(
             (p) =>
-              `  • ${p.timeStart} [${p.shortType}] ${p.subject} — ${p.audience} (${p.teacher})`,
+              `  • ${p.timeStart} [${p.shortType}] ${p.subject}${p.audience ? ` — ${p.audience}` : ''}${p.teacher ? ` (${p.teacher})` : ''}`,
           )
           .join('\n');
         return `\n${d.weekday} (${d.dateLabel}):\n${rows}`;
@@ -1215,6 +1275,7 @@ export function ShareScheduleModal({
     let active = true;
     let createdUrl: string | null = null;
     setRendering(true);
+    setRenderError(null);
 
     const resolved = resolveTheme(settings.theme, {
       themeSwitchMode: settings.themeSwitchMode,
@@ -1224,6 +1285,7 @@ export function ShareScheduleModal({
       scheduleEnd: settings.themeScheduleEnd,
     });
     const isDark = resolved !== 'light';
+    const isOled = resolved === 'night';
     const palette =
       settings.accent.separateThemeColors && isDark
         ? settings.accent.darkColors
@@ -1232,9 +1294,11 @@ export function ShareScheduleModal({
     renderScheduleToPngBlob({
       timetable,
       days: selectedDays,
+      scopeLabel: scope === 'week' ? undefined : scope,
       watermark: settings.screenshotWatermark,
       includeOnlineQrNote: settings.generateQrCode,
       isDark,
+      isOled,
       accentPrimary: palette[0],
       accentSecondary: settings.accent.useGradient ? palette[1] : palette[0],
     })
@@ -1245,15 +1309,17 @@ export function ShareScheduleModal({
         setPreviewUrl(createdUrl);
         setRendering(false);
       })
-      .catch(() => {
-        if (active) setRendering(false);
+      .catch((err) => {
+        if (!active) return;
+        setRenderError(err instanceof Error ? err.message : 'Не удалось создать скриншот');
+        setRendering(false);
       });
 
     return () => {
       active = false;
       if (createdUrl) URL.revokeObjectURL(createdUrl);
     };
-  }, [timetable, selectedDays, settings]);
+  }, [timetable, selectedDays, settings, scope]);
 
   const fileName = `etis-week-${timetable.week}-${scope === 'week' ? 'all' : scope.toLowerCase()}.png`;
 
@@ -1319,7 +1385,7 @@ export function ShareScheduleModal({
               onChange={(e) => setScope(e.target.value)}
             >
               <option value="week">Вся неделя</option>
-              {timetable.days.map((d) => (
+              {enrichedDays.map((d) => (
                 <option key={d.weekday} value={d.weekday}>
                   {d.weekday}
                 </option>
@@ -1338,9 +1404,13 @@ export function ShareScheduleModal({
 
         <div className="share-preview-body">
           <div className="share-preview-frame">
-            {rendering || !previewUrl ? (
+            {rendering ? (
               <div className="muted" style={{ padding: 48, textAlign: 'center' }}>
                 Готовим предпросмотр…
+              </div>
+            ) : renderError || !previewUrl ? (
+              <div className="muted" style={{ padding: 36, textAlign: 'center', color: 'var(--color-red)' }}>
+                {renderError ?? 'Не удалось построить скриншот'}
               </div>
             ) : (
               <img
@@ -1464,6 +1534,7 @@ function formatBellRemaining(mins: number): string {
 
 export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
   const [groupId, setGroupId] = useState<'university' | 'lyceum' | 'skibase'>('university');
+  const bellTabsRef = useCenterActiveTab([groupId]);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const activeGroup = BELL_SCHEDULES.find((g) => g.id === groupId) ?? BELL_SCHEDULES[0];
 
@@ -1530,7 +1601,7 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div className="modal-panel bell-schedule-modal" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-handle modal-sheet-handle" />
         <div className="modal-header" style={{ marginBottom: 0 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -1543,7 +1614,7 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
           <button className="modal-sheet-close-btn modal-mobile-close" onClick={onClose}><X size={20} /></button>
         </div>
 
-        <div className="segmented-capsule" style={{ padding: 4 }}>
+        <div className="segmented-capsule bell-segmented-capsule" ref={bellTabsRef} style={{ padding: 4 }}>
           {BELL_SCHEDULES.map((g, idx) => {
             const active = g.id === groupId;
             const showSep = idx > 0 && !active && BELL_SCHEDULES[idx - 1].id !== groupId;

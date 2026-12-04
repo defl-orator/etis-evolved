@@ -507,6 +507,183 @@ function detectType(raw: string): { type: IPair['type']; label: string; shortTyp
 export function parsePublicTimetableHtml(html: string, requestedWeek = 1): ITimeTable {
   const $ = cheerio.load(html);
 
+  // 1. Формат матрицы преподавателей `tt_pkg.show_prep` (<table class="slimtab_nice">)
+  const slimTable = $('table.slimtab_nice').first();
+  if (slimTable.length) {
+    const weekNums: number[] = [];
+    $('span[onclick*="set_param"], a[href*="P_WEEK="]').each((_, el) => {
+      const n = Number.parseInt(clean($(el).text()), 10);
+      if (Number.isFinite(n) && n >= 1 && n <= 47 && !weekNums.includes(n)) {
+        weekNums.push(n);
+      }
+    });
+    weekNums.sort((a, b) => a - b);
+    const first = weekNums[0] ?? 1;
+    const last = weekNums[weekNums.length - 1] ?? Math.max(18, requestedWeek);
+
+    const colDays = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'];
+    const daysMap = new Map<string, ITimeTableDay>();
+    for (const w of colDays) {
+      daysMap.set(w, { weekday: w, dateLabel: '', pairs: [] });
+    }
+
+    const TIME_TO_POS: Record<string, number> = {
+      '8:00': 1,
+      '08:00': 1,
+      '9:45': 2,
+      '09:45': 2,
+      '11:30': 3,
+      '13:30': 4,
+      '15:15': 5,
+      '17:00': 6,
+      '18:45': 7,
+      '20:25': 8,
+    };
+
+    let pairCounter = 0;
+    let firstDate = '';
+    let lastDate = '';
+
+    slimTable.find('tr').each((_, trEl) => {
+      const tds = $(trEl).children('td');
+      if (tds.length < 7) return;
+
+      // Первая строка преподавателя имеет <td rowspan="16">ФИО</td> перед колонкой времени
+      let timeColIdx = 0;
+      const t0 = clean(tds.eq(0).text());
+      const t1 = clean(tds.eq(1).text());
+      if (!/^\d{1,2}:\d{2}$/.test(t0) && /^\d{1,2}:\d{2}$/.test(t1)) {
+        timeColIdx = 1;
+      }
+      const timeText = clean(tds.eq(timeColIdx).text());
+      if (!/^\d{1,2}:\d{2}$/.test(timeText)) return;
+
+      const position = TIME_TO_POS[timeText] ?? 0;
+      const [defStart, defEnd] = PAIR_TIMES[position] ?? [timeText.padStart(5, '0'), ''];
+
+      for (let dIdx = 0; dIdx < 6; dIdx++) {
+        const cell = tds.eq(timeColIdx + 1 + dIdx);
+        if (!cell.length) continue;
+        const cellText = clean(cell.text());
+        if (!cellText || cellText.length < 3 || /^нет\s+занятий$/i.test(cellText)) continue;
+
+        const dayObj = daysMap.get(colDays[dIdx]);
+        if (!dayObj) continue;
+
+        // Разбираем все блоки предметов в ячейке (по <div><font><b>Предмет</b></font></div> или <i>Предмет</i>)
+        const boldTitles = cell.find('font > b, b, i').toArray();
+        const groupsAll = cell
+          .find('a[href*="p_fullname="], a[href*="diagram_list"]')
+          .map((__, aEl) => clean($(aEl).text()))
+          .get()
+          .filter(Boolean);
+
+        // Ищем аудиторию и дату на нужную неделю в tooltip или тексте .fp
+        const fpText = clean(cell.find('.fp').text());
+        const tooltipTitle = cell.find('.fp font.tooltip').attr('title') ?? '';
+
+        // Проверяем, идёт ли пара на запрашиваемой неделе (если указаны номера недель)
+        let audience = '';
+        let building = '';
+        let dateForWeek = '';
+        if (tooltipTitle) {
+          const lines = tooltipTitle.split(/<br\s*\/?>/i).map((l) => clean(l));
+          for (const ln of lines) {
+            const dm = ln.match(/(\d{2}\.\d{2})\.\d{4}\s*-\s*(.*)/);
+            if (dm) {
+              if (!firstDate) firstDate = dm[1];
+              lastDate = dm[1];
+            }
+          }
+        }
+
+        // Парсим строки вида "2, 3, 4 - 5 к. ауд.302/5"
+        const fpLines = (cell.find('.fp').html() ?? '')
+          .split(/<br\s*\/?>/i)
+          .map((l) => clean(cheerio.load(`<div>${l}</div>`)('div').text()));
+
+        let matchesWeek = fpLines.length === 0;
+        for (const fl of fpLines) {
+          const wm = fl.match(/^([\d,\s]+)\s*[-–—]\s*(.*)$/);
+          if (wm) {
+            const nums = wm[1]
+              .split(',')
+              .map((s) => Number.parseInt(s.trim(), 10))
+              .filter(Number.isFinite);
+            if (nums.length === 0 || nums.includes(requestedWeek)) {
+              matchesWeek = true;
+              const loc = wm[2];
+              const am = loc.match(/ауд\.?\s*([^\s(,]+)/i);
+              if (am) {
+                audience = am[1];
+                const bm = audience.match(/\/(\d+)$/);
+                if (bm) {
+                  building = bm[1];
+                  audience = audience.replace(/\/\d+$/, '');
+                }
+              } else if (/online|дистанц/i.test(loc)) {
+                audience = 'Дистанционно';
+              }
+              break;
+            }
+          } else if (fl) {
+            matchesWeek = true;
+            const am = fl.match(/ауд\.?\s*([^\s(,]+)/i);
+            if (am) audience = am[1];
+          }
+        }
+        if (!matchesWeek && requestedWeek > 0 && fpText) {
+          // Если в ответе только одна неделя (например, P_WEEK уже отфильтрован на сервере), оставляем пару
+          const allMentionedWeeks = [...fpText.matchAll(/\b(\d{1,2})\b/g)].map((m) => Number(m[1]));
+          if (allMentionedWeeks.length > 0 && !allMentionedWeeks.includes(requestedWeek)) {
+            continue;
+          }
+        }
+
+        if (!audience) {
+          const fallbackAud = cellText.match(/ауд\.?\s*([^\s(,]+)/i);
+          if (fallbackAud) audience = fallbackAud[1];
+        }
+
+        const rawTitle = boldTitles.length > 0 ? clean($(boldTitles[0]).text()) : cellText.slice(0, 80);
+        if (!rawTitle) continue;
+        const { type, label, shortType } = detectType(rawTitle);
+        const cleanSubject = rawTitle.replace(/\s*\((лек|практ|лаб|сем|конс|экз|зач)[^)]*\)\s*$/i, '').trim();
+
+        if (dateForWeek && !dayObj.dateLabel) dayObj.dateLabel = dateForWeek;
+
+        pairCounter += 1;
+        dayObj.pairs.push({
+          id: `prep-${requestedWeek}-${dIdx}-${position}-${pairCounter}`,
+          position,
+          timeStart: defStart,
+          timeEnd: defEnd,
+          subject: cleanSubject || rawTitle,
+          type,
+          typeLabel: label,
+          shortType,
+          teacher: groupsAll.join(', '),
+          audience: audience || (/онлайн|online|дистанц/i.test(fpText) ? 'Дистанционно' : ''),
+          building,
+          source: 'etis',
+        });
+      }
+    });
+
+    const dateRange =
+      firstDate && lastDate && firstDate !== lastDate
+        ? `${firstDate} - ${lastDate}`
+        : `Неделя ${requestedWeek}`;
+
+    return {
+      week: requestedWeek,
+      dateRange,
+      weekInfo: { first, last, selected: requestedWeek },
+      days: Array.from(daysMap.values()),
+    };
+  }
+
+  // 2. Стандартный построчный формат публичного расписания группы
   const scriptDates = [...$('script').text().matchAll(/(\d{2}\.\d{2})\.\d{4}/g)].map((m) => m[1]);
   const dateRange =
     scriptDates.length >= 2

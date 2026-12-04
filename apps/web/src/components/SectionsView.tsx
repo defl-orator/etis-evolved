@@ -2,22 +2,32 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowSquareOut,
+  BookOpenText,
+  CalendarBlank,
+  CalendarPlus,
   Check,
   CheckCircle,
   ChatsCircle,
   CopySimple,
+  Export,
+  FilePdf,
+  Info,
+  LockSimple,
   MagnifyingGlass,
   Megaphone,
   Paperclip,
   PaperPlaneTilt,
   SpinnerGap,
+  Star,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
 import type {
+  DiaryNote,
   GenericPageBlock,
   IMessage,
   IMessagesPage,
+  ITeachPlanExtraData,
   StudentInfo,
 } from '@etis-pwa/core';
 import type { PageId } from './Sidebar';
@@ -29,6 +39,7 @@ import {
   fetchPersonalRecords,
   getEtisFileUrl,
   replyToTeacherMessage,
+  submitTeachPlanChoice,
   switchPersonalRecord,
 } from '../api/client';
 import {
@@ -36,9 +47,13 @@ import {
   DEMO_TEACH_PLAN,
 } from '../features/demoData';
 import { readOfflineCache, writeOfflineCache } from '../features/offlineCache';
+import { useCenterActiveTab } from '../features/centerActiveTab';
 import { emitPush } from '../features/push';
 import { parseConsultationsDocx } from '../features/docx';
-import type { ConsultationItem } from '../features/store';
+import { parseEventLinks, type ParsedEventMatch } from '../features/eventLinks';
+import { renderMessageToPngBlob } from '../features/scheduleImage';
+import { resolveTheme } from '../features/theme';
+import type { ConsultationItem, CustomPairItem, RebornSettings } from '../features/store';
 import {
   CertificatesSection,
   PeSlotsSection,
@@ -54,6 +69,13 @@ import {
   OrdersSection,
   VisitsJournalSection,
 } from './ExtraRebornSections';
+import {
+  BlankFormsSection,
+  EduStandardSection,
+  FeedbackSection,
+  PortfolioSection,
+  SpecialSurveysSection,
+} from './RemainingRebornSections';
 import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
 
 interface SectionsViewProps {
@@ -66,6 +88,11 @@ interface SectionsViewProps {
   onRefreshMessages: () => void;
   onPersonalRecordSwitched?: (student: StudentInfo | null) => void;
   onOpenSubject?: (href: string, title: string) => void;
+  onOpenEval?: (url: string, title: string, subtitle?: string) => void;
+  onOpenTeacherTimetable?: (teacherName: string) => void;
+  onAddCustomPair?: (item: CustomPairItem) => void;
+  onAddNote?: (note: Omit<DiaryNote, 'id' | 'done' | 'createdAt'>) => void;
+  settings?: RebornSettings;
   consultations?: ConsultationItem[];
   onImportConsultations?: (items: Omit<ConsultationItem, 'id'>[], tabTitle: string, sourceUrl: string) => void;
   demoMode?: boolean;
@@ -297,6 +324,11 @@ export function SectionsView({
   onRefreshMessages,
   onPersonalRecordSwitched,
   onOpenSubject,
+  onOpenEval,
+  onOpenTeacherTimetable,
+  onAddCustomPair,
+  onAddNote,
+  settings,
   consultations = [],
   onImportConsultations,
   demoMode,
@@ -307,12 +339,22 @@ export function SectionsView({
   const [tpSearchOpen, setTpSearchOpen] = useState(false);
   const [subHref, setSubHref] = useState<string | undefined>(undefined);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const tpTrackRef = useCenterActiveTab([tpMode, tpSearchOpen, page]);
+  const genericTabsRef = useCenterActiveTab([subHref, page]);
 
   // Ответ на сообщение преподавателя
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
   const [replySending, setReplySending] = useState<Record<string, boolean>>({});
   const [localDemoReplies, setLocalDemoReplies] = useState<Record<string, string[]>>({});
   const [importingConsUrl, setImportingConsUrl] = useState<Record<string, 'loading' | 'error'>>({});
+  const [sharingMsgId, setSharingMsgId] = useState<string | null>(null);
+  const [eventModal, setEventModal] = useState<{
+    event: ParsedEventMatch;
+    title: string;
+    author: string;
+  } | null>(null);
+  const feedContainerRef = useRef<HTMLDivElement | null>(null);
+  const feedItemsLookupRef = useRef<Map<string, IMessage>>(new Map());
 
   // Смена пароля / email
   const [oldPass, setOldPass] = useState('');
@@ -367,6 +409,9 @@ export function SectionsView({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [page, tpSearchOpen]);
 
+  const [tpChoiceValues, setTpChoiceValues] = useState<Record<string, string>>({});
+  const [tpSubmitting, setTpSubmitting] = useState(false);
+
   const isTeachPlan = page === 'teach-plan';
   const isFeed = page === 'announces' || page === 'messages';
   const isAttendance = page === 'attendance';
@@ -376,6 +421,11 @@ export function SectionsView({
   const isContracts = page === 'contracts';
   const isAdvice = page === 'advice';
   const isAbout = page === 'about';
+  const isFeedback = page === 'feedback';
+  const isBlankForms = page === 'blank-forms';
+  const isEduStandard = page === 'edu-standard';
+  const isPortfolio = page === 'portfolio';
+  const isSurveys = page === 'surveys';
   const isPersonalRecords = page === 'personal-records';
   const isChangePassword = page === 'change-password';
   const isChangeEmail = page === 'change-email';
@@ -394,6 +444,11 @@ export function SectionsView({
     !isContracts &&
     !isAdvice &&
     !isAbout &&
+    !isFeedback &&
+    !isBlankForms &&
+    !isEduStandard &&
+    !isPortfolio &&
+    !isSurveys &&
     !isPersonalRecords &&
     !isChangePassword &&
     !isChangeEmail &&
@@ -407,16 +462,64 @@ export function SectionsView({
     queryKey: ['live-teach-plan', tpMode],
     queryFn: async () => {
       if (demoMode) {
-        return { mode: tpMode, semesters: DEMO_TEACH_PLAN, generic: { title: 'Учебный план', submenu: [], blocks: [] } };
+        const demoExtra: ITeachPlanExtraData =
+          tpMode === 'advanced'
+            ? {
+                mode: 'advanced',
+                calendarTerms: [
+                  {
+                    title: 'ОСЕННИЙ СЕМЕСТР',
+                    events: [
+                      { dateRange: '01.09.2026 - 20.12.2026', desc: 'Теоретическое обучение' },
+                      { dateRange: '21.12.2026 - 17.01.2027', desc: 'Экзаменационная сессия' },
+                    ],
+                  },
+                  {
+                    title: 'ВЕСЕННИЙ СЕМЕСТР',
+                    events: [
+                      { dateRange: '08.02.2027 - 30.05.2027', desc: 'Теоретическое обучение' },
+                      { dateRange: '31.05.2027 - 27.06.2027', desc: 'Экзаменационная сессия' },
+                    ],
+                  },
+                ],
+              }
+            : tpMode === 'fcl'
+              ? {
+                  mode: 'fcl',
+                  fclTitle: 'Факультативы 2026/2027',
+                  fclRules: [
+                    '1.1. Факультативные дисциплины осваиваются сверх объёма образовательной программы.',
+                    '1.2. Запись осуществляется в установленные сроки голосования.',
+                  ],
+                  fclVotingStatus: 'Голосование закрыто',
+                  fclVotingClosed: true,
+                }
+              : tpMode === 'ebl'
+                ? {
+                    mode: 'ebl',
+                    eblNotice: 'Запись на элективные курсы для вашего курса сейчас не требуется.',
+                  }
+                : tpMode === 'choose_dis'
+                  ? {
+                      mode: 'choose_dis',
+                      planNumber: '2026-ПМИ',
+                    }
+                  : { mode: 'short' };
+        return {
+          mode: tpMode,
+          semesters: tpMode === 'short' ? DEMO_TEACH_PLAN : [],
+          extra: demoExtra,
+          generic: { title: 'Учебный план', submenu: [], blocks: [] },
+        };
       }
       const res = await fetchLiveTeachPlan(tpMode);
-      writeOfflineCache(`teach-plan-v2:${tpMode}`, res);
+      writeOfflineCache(`teach-plan-v3:${tpMode}`, res);
       return res;
     },
     initialData: () =>
       demoMode
         ? undefined
-        : readOfflineCache<Awaited<ReturnType<typeof fetchLiveTeachPlan>>>(`teach-plan-v2:${tpMode}`)?.data,
+        : readOfflineCache<Awaited<ReturnType<typeof fetchLiveTeachPlan>>>(`teach-plan-v3:${tpMode}`)?.data,
     enabled: isTeachPlan,
   });
 
@@ -493,7 +596,7 @@ export function SectionsView({
             </div>
           ) : (
             <>
-              <div className="semester-inner-track" style={{ overflowX: 'auto' }}>
+              <div className="semester-inner-track" ref={tpTrackRef} style={{ overflowX: 'auto' }}>
                 {TEACH_PLAN_MODES.map((m, idx) => {
                   const showSep =
                     idx > 0 && m.id !== tpMode && TEACH_PLAN_MODES[idx - 1].id !== tpMode;
@@ -584,15 +687,296 @@ export function SectionsView({
 
         {!teachPlanQuery.isLoading &&
           filteredSemesters.length === 0 &&
-          teachPlanQuery.data?.generic && (
-            <RenderGenericBlocks
-              blocks={teachPlanQuery.data.generic.blocks}
-              query={query}
-              onNavigateHref={(href, label) => {
-                onOpenSubject?.(href, label || 'Дисциплина');
-              }}
-            />
-          )}
+          (() => {
+            const extra = teachPlanQuery.data?.extra;
+            const hasStructuredExtra =
+              Boolean(extra?.calendarTerms && extra.calendarTerms.length > 0) ||
+              Boolean(extra?.fclRules && extra.fclRules.length > 0) ||
+              Boolean(extra?.fclVotingStatus) ||
+              Boolean(extra?.eblNotice) ||
+              Boolean(extra?.planNumber) ||
+              Boolean(extra?.tables && extra.tables.length > 0) ||
+              Boolean(extra?.formFields && extra.formFields.some((f) => f.type !== 'hidden'));
+
+            const handleChoiceSubmit = async (e: React.FormEvent) => {
+              e.preventDefault();
+              if (!extra?.formAction) return;
+              if (demoMode) {
+                emitPush('Выбор сохранён (демо)', 'Учебный план обновлён', 'success');
+                return;
+              }
+              setTpSubmitting(true);
+              try {
+                const payload: Record<string, string> = {};
+                for (const f of extra.formFields ?? []) {
+                  if (f.type === 'hidden') payload[f.name] = f.value;
+                  else if (f.name in tpChoiceValues) payload[f.name] = tpChoiceValues[f.name];
+                  else if (f.type === 'select') payload[f.name] = f.value;
+                  else if ((f.type === 'checkbox' || f.type === 'radio') && f.checked) {
+                    payload[f.name] = f.value;
+                  }
+                }
+                await submitTeachPlanChoice(extra.formAction, payload);
+                emitPush('Выбор сохранён', 'Данные отправлены в ЕТИС', 'success');
+                void teachPlanQuery.refetch();
+              } catch (err) {
+                emitPush(
+                  'Ошибка сохранения',
+                  err instanceof Error ? err.message : 'Не удалось сохранить выбор',
+                  'error',
+                );
+              } finally {
+                setTpSubmitting(false);
+              }
+            };
+
+            return (
+              <>
+                {extra?.evalPlanHref && onOpenEval && (
+                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn btn-soft"
+                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+                      onClick={() =>
+                        onOpenEval(extra.evalPlanHref!, 'Оценка учебного плана')
+                      }
+                    >
+                      <Star size={16} weight="duotone" color="var(--color-accent-primary)" />
+                      <span>Оценить учебный план</span>
+                    </button>
+                  </div>
+                )}
+
+                {extra?.planNumber && (
+                  <div className="tp-plan-head-row">
+                    <h2 className="section-page-h2" style={{ margin: 0 }}>
+                      Блоки дисциплин по выбору
+                    </h2>
+                    <span className="tp-plan-num-pill">
+                      <Info size={14} /> План №{extra.planNumber}
+                    </span>
+                  </div>
+                )}
+
+                {extra?.calendarTerms && extra.calendarTerms.length > 0 && (
+                  <section className="subject-block">
+                    <h2 className="section-page-h2">Календарный учебный график</h2>
+                    <div className="tp-calendar-grid">
+                      {extra.calendarTerms.map((term, ti) => (
+                        <div key={ti} className="reborn-card tp-calendar-card">
+                          <div className="tp-calendar-title">
+                            <CalendarBlank size={16} color="var(--color-accent-primary)" />
+                            <span>{term.title}</span>
+                          </div>
+                          <div className="tp-calendar-events">
+                            {term.events.map((ev, ei) => (
+                              <div key={ei} className="tp-calendar-event">
+                                {ev.dateRange && (
+                                  <span className="tp-calendar-date">{ev.dateRange}</span>
+                                )}
+                                <span className="tp-calendar-desc">{ev.desc}</span>
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </section>
+                )}
+
+                {(extra?.fclTitle || (extra?.fclRules && extra.fclRules.length > 0)) && (
+                  <div className="reborn-card tp-fcl-card">
+                    <div className="tp-fcl-head">
+                      <div>
+                        <div className="tp-fcl-title">{extra.fclTitle || 'Факультативы'}</div>
+                        <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+                          Порядок освоения факультативных дисциплин в ПГНИУ
+                        </div>
+                      </div>
+                      {extra.fclPdfHref && (
+                        <a
+                          href={getEtisFileUrl(extra.fclPdfHref)}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="attachment-pill"
+                        >
+                          <FilePdf size={15} color="var(--color-red)" />
+                          <span>Текст Положения</span>
+                        </a>
+                      )}
+                    </div>
+                    {extra.fclRules && extra.fclRules.length > 0 && (
+                      <div className="tp-fcl-rules">
+                        {extra.fclRules.map((rule, ri) => (
+                          <div key={ri} className="tp-fcl-rule-row">
+                            <span className="tp-fcl-bullet">•</span>
+                            <span>{rule}</span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {extra?.fclVotingStatus && (
+                  <div
+                    className={`reborn-card tp-status-banner ${extra.fclVotingClosed ? 'is-closed' : 'is-open'}`}
+                  >
+                    <span className="tp-status-icon">
+                      {extra.fclVotingClosed ? (
+                        <LockSimple size={20} />
+                      ) : (
+                        <CheckCircle size={20} color="var(--color-green)" />
+                      )}
+                    </span>
+                    <div>
+                      <div className="modal-row-title">{extra.fclVotingStatus}</div>
+                      <div className="modal-row-sub">
+                        {extra.fclVotingClosed
+                          ? 'Сроки подачи заявок на выбор факультативов истекли.'
+                          : 'Вы можете выбрать интересующие вас дисциплины из списка.'}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {extra?.eblNotice && (
+                  <div className="reborn-card tp-status-banner is-closed">
+                    <span className="tp-status-icon">
+                      <CalendarBlank size={20} />
+                    </span>
+                    <div>
+                      <div className="modal-row-title">{extra.eblNotice}</div>
+                      <div className="modal-row-sub">
+                        Запись на элективные курсы для вашего курса и направления сейчас не требуется.
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {extra?.formFields &&
+                  extra.formFields.some((f) => f.type !== 'hidden') &&
+                  extra.formAction && (
+                    <form
+                      className="reborn-card"
+                      onSubmit={handleChoiceSubmit}
+                      style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}
+                    >
+                      {extra.formFields
+                        .filter((f) => f.type !== 'hidden')
+                        .map((field, fi) => (
+                          <div key={`${field.name}-${fi}`} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                            {field.type === 'select' && field.options ? (
+                              <>
+                                <label className="pair-modal-label">{field.label}</label>
+                                <select
+                                  className="select"
+                                  value={tpChoiceValues[field.name] ?? field.value}
+                                  onChange={(e) =>
+                                    setTpChoiceValues((prev) => ({
+                                      ...prev,
+                                      [field.name]: e.target.value,
+                                    }))
+                                  }
+                                >
+                                  {field.options.map((opt) => (
+                                    <option key={opt.value} value={opt.value}>
+                                      {opt.label}
+                                    </option>
+                                  ))}
+                                </select>
+                              </>
+                            ) : (
+                              <label style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: 'pointer', fontSize: '0.9rem' }}>
+                                <input
+                                  type={field.type === 'radio' ? 'radio' : 'checkbox'}
+                                  name={field.name}
+                                  checked={
+                                    field.name in tpChoiceValues
+                                      ? tpChoiceValues[field.name] === field.value
+                                      : Boolean(field.checked)
+                                  }
+                                  onChange={(e) => {
+                                    setTpChoiceValues((prev) => {
+                                      const next = { ...prev };
+                                      if (e.target.checked) next[field.name] = field.value;
+                                      else delete next[field.name];
+                                      return next;
+                                    });
+                                  }}
+                                />
+                                <span>{field.label}</span>
+                              </label>
+                            )}
+                          </div>
+                        ))}
+                      <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                        <button type="submit" className="btn btn-gradient" disabled={tpSubmitting}>
+                          {tpSubmitting ? 'Сохраняем…' : extra.submitLabel || 'Сохранить выбор'}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                {extra?.tables && extra.tables.length > 0 ? (
+                  extra.tables.map((tbl, ti) => {
+                    const filteredRows = tbl.rows.filter(
+                      (r) => !q || r.some((cell) => cell.text.toLowerCase().includes(q)),
+                    );
+                    if (filteredRows.length === 0) return null;
+                    return (
+                      <section key={ti} className="subject-block">
+                        {tbl.title && <h3 className="section-page-h2" style={{ fontSize: '1.05rem' }}>{tbl.title}</h3>}
+                        <div className="reborn-card grades-table-card" style={{ overflowX: 'auto' }}>
+                          <table className="evolved-table">
+                            {tbl.headers.length > 0 && (
+                              <thead>
+                                <tr>
+                                  {tbl.headers.map((h, hi) => (
+                                    <th key={hi}>{h}</th>
+                                  ))}
+                                </tr>
+                              </thead>
+                            )}
+                            <tbody>
+                              {filteredRows.map((row, ri) => (
+                                <tr key={ri}>
+                                  {row.map((cell, ci) => (
+                                    <td key={ci} className={ci === 0 ? 'col-primary' : ''}>
+                                      {cell.href ? (
+                                        <button
+                                          type="button"
+                                          className="topic-link topic-link-btn"
+                                          onClick={() => onOpenSubject?.(cell.href!, cell.text)}
+                                        >
+                                          {renderHighlightedText(cell.text, query)}
+                                        </button>
+                                      ) : (
+                                        renderHighlightedText(cell.text, query)
+                                      )}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </section>
+                    );
+                  })
+                ) : !hasStructuredExtra && teachPlanQuery.data?.generic ? (
+                  <RenderGenericBlocks
+                    blocks={teachPlanQuery.data.generic.blocks}
+                    query={query}
+                    onNavigateHref={(href, label) => {
+                      onOpenSubject?.(href, label || 'Дисциплина');
+                    }}
+                  />
+                ) : null}
+              </>
+            );
+          })()}
       </div>
     );
   }
@@ -704,10 +1088,146 @@ export function SectionsView({
       }
     };
 
+    const handleShareMessagePng = async (msg: IMessage) => {
+      setSharingMsgId(msg.id);
+      try {
+        const resolved = settings
+          ? resolveTheme(settings.theme, {
+              themeSwitchMode: settings.themeSwitchMode,
+              oledNight: settings.oledNight,
+              manualTheme: settings.manualTheme,
+              scheduleStart: settings.themeScheduleStart,
+              scheduleEnd: settings.themeScheduleEnd,
+            })
+          : 'light';
+        const isDark = resolved !== 'light';
+        const isOled = resolved === 'night';
+        const palette =
+          settings && settings.accent.separateThemeColors && isDark
+            ? settings.accent.darkColors
+            : (settings?.accent.lightColors ?? ['#5856D6', '#8E8CF0']);
+
+        const bodyText = (msg.paragraphs?.length ? msg.paragraphs : [msg.text]).join('\n');
+        const blob = await renderMessageToPngBlob({
+          author: msg.author,
+          date: msg.date || '',
+          title: msg.subject && msg.subject !== 'Объявление' ? msg.subject : undefined,
+          body: bodyText,
+          watermark: settings?.screenshotWatermark ?? false,
+          isDark,
+          isOled,
+          accentPrimary: palette[0],
+        });
+
+        const fileName = `etis-message-${msg.id.slice(-6)}.png`;
+        const file = new File([blob], fileName, { type: 'image/png' });
+        if (window.innerWidth <= 960 && navigator.canShare && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: msg.subject || msg.author }).catch(() => {});
+        } else {
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = fileName;
+          a.click();
+          URL.revokeObjectURL(url);
+        }
+        emitPush('Карточка сохранена в PNG', msg.author, 'success');
+      } catch {
+        emitPush('Не удалось создать скриншот', undefined, 'error');
+      } finally {
+        setSharingMsgId(null);
+      }
+    };
+
+    const handleCopyMessageText = async (msg: IMessage) => {
+      const bodyText = (msg.paragraphs?.length ? msg.paragraphs : [msg.text]).join('\n');
+      const full = [
+        `${msg.author}${msg.date ? ` (${msg.date})` : ''}`,
+        msg.subject && msg.subject !== 'Объявление' ? msg.subject : '',
+        bodyText,
+      ]
+        .filter(Boolean)
+        .join('\n\n');
+      try {
+        await navigator.clipboard.writeText(full);
+        emitPush('Текст скопирован', msg.author, 'success');
+      } catch {
+        emitPush('Не удалось скопировать текст', undefined, 'error');
+      }
+    };
+
+    // Свайп-жесты для карточек объявлений/сообщений на мобильных (влево — PNG, вправо — копировать)
+    feedItemsLookupRef.current.clear();
+    for (const item of filteredFeed) feedItemsLookupRef.current.set(item.id, item);
+
+    const onCardTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+      if (window.innerWidth > 960 && !window.matchMedia('(pointer: coarse)').matches) return;
+      const raw = e.target as HTMLElement | null;
+      if (raw?.closest('button, a, input, textarea')) return;
+      const t = e.touches[0];
+      if (!t) return;
+      const el = e.currentTarget;
+      el.dataset.swipeSx = String(t.clientX);
+      el.dataset.swipeSy = String(t.clientY);
+      el.dataset.swipeLocked = '';
+      el.style.transition = 'none';
+    };
+
+    const onCardTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+      const el = e.currentTarget;
+      if (!el.dataset.swipeSx) return;
+      const t = e.touches[0];
+      if (!t) return;
+      const dx = t.clientX - Number(el.dataset.swipeSx);
+      const dy = t.clientY - Number(el.dataset.swipeSy);
+      if (!el.dataset.swipeLocked) {
+        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+        if (Math.abs(dy) >= Math.abs(dx)) {
+          delete el.dataset.swipeSx;
+          el.style.transition = '';
+          return;
+        }
+        el.dataset.swipeLocked = '1';
+      }
+      const clamped = Math.max(-92, Math.min(92, dx));
+      el.dataset.swipeDx = String(dx);
+      el.style.transform = `translateX(${clamped}px)`;
+    };
+
+    const onCardTouchEnd = (e: React.TouchEvent<HTMLElement>, msg: IMessage) => {
+      const el = e.currentTarget;
+      const locked = el.dataset.swipeLocked === '1';
+      const dx = Number(el.dataset.swipeDx || '0');
+      delete el.dataset.swipeSx;
+      delete el.dataset.swipeSy;
+      delete el.dataset.swipeLocked;
+      delete el.dataset.swipeDx;
+
+      if (!locked) return;
+      el.style.transition = 'transform 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+      el.style.transform = 'translateX(0px)';
+      window.setTimeout(() => {
+        el.style.transition = '';
+        el.style.transform = '';
+      }, 300);
+
+      if (dx <= -68) {
+        navigator.vibrate?.(15);
+        void handleShareMessagePng(msg);
+      } else if (dx >= 68) {
+        navigator.vibrate?.(15);
+        void handleCopyMessageText(msg);
+      }
+    };
+
     const totalPages = page === 'messages' ? (messagesPage?.lastPage ?? 1) : 1;
 
     return (
-      <div key={`feed-${page}-${messagesPageNum}`} className="reborn-main reborn-stagger">
+      <div
+        key={`feed-${page}-${messagesPageNum}`}
+        ref={feedContainerRef}
+        className="reborn-main reborn-stagger"
+      >
         <div className="pill-search-box">
           <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
           <input
@@ -768,18 +1288,43 @@ export function SectionsView({
           const hasSubject = Boolean(m.subject && m.subject !== 'Объявление');
 
           return (
-            <article key={m.id} className="reborn-card announce-card">
+            <article
+              key={m.id}
+              className="reborn-card announce-card"
+              onTouchStart={onCardTouchStart}
+              onTouchMove={onCardTouchMove}
+              onTouchEnd={(e) => onCardTouchEnd(e, m)}
+            >
               <div className={`announce-header-row ${!hasSubject ? 'has-bottom-border' : ''}`}>
                 <div className="announce-author">
                   {page === 'announces' ? <Megaphone size={19} /> : <ChatsCircle size={19} />}
                   <span>{renderHighlightedText(m.author, query)}</span>
                 </div>
-                {m.date && (
-                  <div className="announce-date-wrap">
-                    <span className="announce-date">{m.date}</span>
-                    {m.unread && <span className="msg-unread-dot" />}
-                  </div>
-                )}
+                <div className="announce-date-wrap">
+                  {m.date && <span className="announce-date">{m.date}</span>}
+                  {m.unread && <span className="msg-unread-dot" />}
+                  <button
+                    type="button"
+                    className="announce-action-icon-btn"
+                    onClick={() => void handleCopyMessageText(m)}
+                    title="Скопировать текст"
+                  >
+                    <CopySimple size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="announce-action-icon-btn"
+                    onClick={() => void handleShareMessagePng(m)}
+                    disabled={sharingMsgId === m.id}
+                    title="Поделиться карточкой (PNG)"
+                  >
+                    {sharingMsgId === m.id ? (
+                      <SpinnerGap size={15} className="spin-icon" />
+                    ) : (
+                      <Export size={15} />
+                    )}
+                  </button>
+                </div>
               </div>
 
               {hasSubject && (
@@ -792,11 +1337,38 @@ export function SectionsView({
               )}
 
               <div className="announce-body">
-                {(m.paragraphs?.length ? m.paragraphs : [m.text]).map((p, pi) => (
-                  <p key={pi} className="announce-paragraph">
-                    {renderHighlightedText(p, query)}
-                  </p>
-                ))}
+                {(m.paragraphs?.length ? m.paragraphs : [m.text]).map((p, pi) => {
+                  const segments = parseEventLinks(p);
+                  return (
+                    <p key={pi} className="announce-paragraph">
+                      {segments.map((seg, si) =>
+                        seg.type === 'text' ? (
+                          <span key={si}>{renderHighlightedText(seg.text, query)}</span>
+                        ) : (
+                          <button
+                            key={si}
+                            type="button"
+                            className="event-date-pill"
+                            onClick={() =>
+                              setEventModal({
+                                event: seg.event,
+                                title:
+                                  (hasSubject ? m.subject : '') ||
+                                  p.slice(0, 72).trim() ||
+                                  'Событие из объявления',
+                                author: m.author,
+                              })
+                            }
+                            title={`Добавить событие (${seg.event.dateLabel}, ${seg.event.timeStart})`}
+                          >
+                            <CalendarPlus size={13} weight="bold" />
+                            <span>{seg.text}</span>
+                          </button>
+                        ),
+                      )}
+                    </p>
+                  );
+                })}
               </div>
 
               {m.attachments && m.attachments.length > 0 && (
@@ -907,6 +1479,106 @@ export function SectionsView({
             </article>
           );
         })}
+
+        {eventModal && (
+          <div className="modal-backdrop" onClick={() => setEventModal(null)}>
+            <div
+              className="modal-panel"
+              style={{ maxWidth: 440, display: 'flex', flexDirection: 'column', gap: 14 }}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="drawer-handle modal-sheet-handle" />
+              <div className="modal-header" style={{ marginBottom: 0 }}>
+                <div>
+                  <h3 className="modal-pane-title">Добавить событие</h3>
+                  <div className="muted" style={{ fontSize: '0.84rem', marginTop: 2 }}>
+                    {eventModal.event.weekday}, {eventModal.event.dateLabel} · {eventModal.event.timeStart}
+                    {eventModal.event.audience ? ` · ${eventModal.event.audience}` : ''}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="modal-sheet-close-btn"
+                  onClick={() => setEventModal(null)}
+                >
+                  <X size={20} />
+                </button>
+              </div>
+
+              <div className="modal-group-card">
+                <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                  <div className="modal-row-title">{eventModal.title}</div>
+                  <div className="modal-row-sub">{eventModal.author}</div>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {onAddCustomPair && (
+                  <button
+                    type="button"
+                    className="btn btn-gradient"
+                    style={{ width: '100%', padding: '12px 16px' }}
+                    onClick={() => {
+                      onAddCustomPair({
+                        id: `ev-${Date.now()}`,
+                        weekday: eventModal.event.weekday,
+                        pair: {
+                          id: `ev-pair-${Date.now()}`,
+                          position: 0,
+                          timeStart: eventModal.event.timeStart,
+                          timeEnd: eventModal.event.timeEnd,
+                          subject: eventModal.title,
+                          type: 'custom',
+                          typeLabel: 'Событие',
+                          shortType: 'СОБ',
+                          audience: eventModal.event.audience,
+                          building: '',
+                          teacher: eventModal.author,
+                          source: 'custom',
+                        },
+                      });
+                      emitPush(
+                        'Событие добавлено в расписание',
+                        `${eventModal.event.weekday}, ${eventModal.event.timeStart}`,
+                        'success',
+                        { icon: 'calendar' },
+                      );
+                      setEventModal(null);
+                    }}
+                  >
+                    <CalendarPlus size={18} weight="bold" />
+                    <span>Добавить в расписание</span>
+                  </button>
+                )}
+
+                {onAddNote && (
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ width: '100%', padding: '12px 16px' }}
+                    onClick={() => {
+                      onAddNote({
+                        subject: eventModal.title,
+                        text: `Событие из объявления (${eventModal.author})`,
+                        dueDate: `${eventModal.event.isoDate} ${eventModal.event.timeStart}`,
+                        reminder: '1h',
+                      });
+                      emitPush(
+                        'Добавлено в дедлайны дневника',
+                        `${eventModal.event.dateLabel} · ${eventModal.event.timeStart}`,
+                        'success',
+                      );
+                      setEventModal(null);
+                    }}
+                  >
+                    <BookOpenText size={18} />
+                    <span>Добавить в дневник (дедлайн)</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }
@@ -932,6 +1604,21 @@ export function SectionsView({
   }
   if (isAbout) {
     return <AboutSection demoMode={demoMode} />;
+  }
+  if (isFeedback) {
+    return <FeedbackSection demoMode={demoMode} />;
+  }
+  if (isBlankForms) {
+    return <BlankFormsSection demoMode={demoMode} />;
+  }
+  if (isEduStandard) {
+    return <EduStandardSection demoMode={demoMode} />;
+  }
+  if (isPortfolio) {
+    return <PortfolioSection demoMode={demoMode} />;
+  }
+  if (isSurveys) {
+    return <SpecialSurveysSection demoMode={demoMode} />;
   }
 
   /* ==================== 4. СМЕНА ЛИЧНОЙ ЗАПИСИ (из ETIS-mobile) ==================== */
@@ -1124,7 +1811,12 @@ export function SectionsView({
 
   /* ==================== 6.1 ПРЕПОДАВАТЕЛИ, БИБЛИОТЕКА, СПРАВКИ, ФИЗКУЛЬТУРА, АНКЕТИРОВАНИЕ ==================== */
   if (isTeachers) {
-    return <TeachersSection demoMode={demoMode} />;
+    return (
+      <TeachersSection
+        demoMode={demoMode}
+        onOpenTeacherTimetable={onOpenTeacherTimetable}
+      />
+    );
   }
   if (isLibrary) {
     return <LibrarySection demoMode={demoMode} />;
@@ -1153,7 +1845,7 @@ export function SectionsView({
   return (
     <div className="reborn-main">
       {genericQuery.data && genericQuery.data.submenu.length > 1 && (
-        <div className="segmented-capsule">
+        <div className="segmented-capsule" ref={genericTabsRef}>
           {genericQuery.data.submenu.map((item, idx) => {
             const isActive = item.active;
             const prevActive = idx > 0 && genericQuery.data.submenu[idx - 1].active;

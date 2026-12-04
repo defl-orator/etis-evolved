@@ -20,13 +20,13 @@ import {
   PlusCircle,
   ShareNetwork,
   SpinnerGap,
-  Star,
   User,
   VideoCamera,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair, ITimeTable, ITimeTableDay } from '@etis-pwa/core';
 import type { CustomPairItem, PairOverride, RebornSettings } from '../features/store';
 import type { ImportedCalendarEvent } from '../features/ics';
+import { useCenterActiveTab } from '../features/centerActiveTab';
 
 export type TimetableModalType =
   | 'consultations'
@@ -55,6 +55,7 @@ interface TimetableViewProps {
   onOpenTimetableModal: (modal: TimetableModalType, shareWeekday?: string) => void;
   onOpenPairModal: (pair: IPair, dayIso?: string) => void;
   onOpenSubjectInfo: (pair: IPair) => void;
+  onOpenTeacherTimetable?: (teacherName: string) => void;
   onOpenEval?: (url: string, title: string, subtitle?: string) => void;
 }
 
@@ -185,6 +186,7 @@ export function TimetableView({
   onOpenTimetableModal,
   onOpenPairModal,
   onOpenSubjectInfo,
+  onOpenTeacherTimetable,
   onOpenEval,
 }: TimetableViewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -197,9 +199,21 @@ export function TimetableView({
   const prevFetchingRef = useRef(false);
   const weekCapsuleRef = useRef<HTMLDivElement | null>(null);
   const hasCenteredWeekRef = useRef(false);
-  const touchStartX = useRef<number | null>(null);
-  const dayHeaderSwipeRef = useRef<{ x: number; y: number; weekday: string } | null>(null);
-  const pairSwipeRef = useRef<{ x: number; y: number; pair: IPair; dayIso?: string; isPast: boolean } | null>(null);
+  const daysContainerRef = useRef<HTMLDivElement | null>(null);
+  const dayTabsRef = useCenterActiveTab([selectedDayIndex, settings.scheduleViewMode]);
+  const pairLookupRef = useRef<Map<string, { pair: IPair; dayIso?: string }>>(new Map());
+  const callbacksRef = useRef({
+    onOpenPairModal,
+    onToggleImportantPair,
+    onOpenTimetableModal,
+    onOpenEval,
+  });
+  callbacksRef.current = {
+    onOpenPairModal,
+    onToggleImportantPair,
+    onOpenTimetableModal,
+    onOpenEval,
+  };
 
   useEffect(() => {
     const id = window.setInterval(() => setNow(new Date()), 30_000);
@@ -261,7 +275,53 @@ export function TimetableView({
   }, [selectedWeek, weeks.length]);
 
   const enrichedDays = useMemo<ITimeTableDay[]>(() => {
-    return timetable.days
+    const baseDays = [...timetable.days];
+    const hasSunday = baseDays.some((d) => d.weekday.toLowerCase().includes('воскрес'));
+
+    if (settings.showSunday && !hasSunday) {
+      // Синтезируем карточку воскресенья на основе субботы (или последнего дня недели + 1 день)
+      const MONTHS_GEN = [
+        'января',
+        'февраля',
+        'марта',
+        'апреля',
+        'мая',
+        'июня',
+        'июля',
+        'августа',
+        'сентября',
+        'октября',
+        'ноября',
+        'декабря',
+      ];
+      let sundayIso: string | undefined;
+      let sundayDateLabel = '';
+      const lastWithIso = [...baseDays].reverse().find((d) => d.isoDate);
+      if (lastWithIso?.isoDate) {
+        const m = lastWithIso.isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) {
+          const baseDate = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+          const dayOfWeek = baseDate.getDay(); // 0=Sun..6=Sat
+          const addDays = dayOfWeek === 0 ? 0 : 7 - dayOfWeek;
+          const sun = new Date(
+            baseDate.getFullYear(),
+            baseDate.getMonth(),
+            baseDate.getDate() + addDays,
+          );
+          sundayIso = `${sun.getFullYear()}-${String(sun.getMonth() + 1).padStart(2, '0')}-${String(sun.getDate()).padStart(2, '0')}`;
+          sundayDateLabel = `${sun.getDate()} ${MONTHS_GEN[sun.getMonth()]}`;
+        }
+      }
+      baseDays.push({
+        weekday: 'Воскресенье',
+        dateLabel: sundayDateLabel,
+        isoDate: sundayIso,
+        isToday: Boolean(sundayIso && sundayIso === todayIso),
+        pairs: [],
+      });
+    }
+
+    return baseDays
       .filter((day) => settings.showSunday || !day.weekday.toLowerCase().includes('воскрес'))
       .map((day) => {
         const extraCustom = customPairs
@@ -286,7 +346,7 @@ export function TimetableView({
 
         return { ...day, pairs: merged };
       });
-  }, [timetable.days, customPairs, icsEvents, pairOverrides, settings.showSunday]);
+  }, [timetable.days, customPairs, icsEvents, pairOverrides, settings.showSunday, todayIso]);
 
   const displayDays = useMemo<DisplayDayGroup[]>(() => {
     if (settings.scheduleViewMode === 'day') {
@@ -347,47 +407,263 @@ export function TimetableView({
     settings.hideDaysOff,
   ]);
 
-  const onTouchStart = (e: React.TouchEvent) => {
-    touchStartX.current = e.touches[0]?.clientX ?? null;
-  };
+  // Интерактивные свайпы карточек дней и строк пар на мобильных (как в ЕТИС REBORN: сдвиг за пальцем + пузырь + отдача)
+  useEffect(() => {
+    const container = daysContainerRef.current;
+    if (!container) return;
 
-  const onTouchEnd = (e: React.TouchEvent) => {
-    if (touchStartX.current === null) return;
-    const dx = (e.changedTouches[0]?.clientX ?? 0) - touchStartX.current;
-    touchStartX.current = null;
-    if (Math.abs(dx) < 85) return;
-    if (dx < 0 && selectedWeek < timetable.weekInfo.last) onSelectWeek(selectedWeek + 1);
-    if (dx > 0 && selectedWeek > timetable.weekInfo.first) onSelectWeek(selectedWeek - 1);
-  };
+    const SWIPE_ICONS: Record<string, string> = {
+      note: '<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor"><path d="M227.31,73.37,182.63,28.68a16,16,0,0,0-22.63,0L36.69,152A15.86,15.86,0,0,0,32,163.31V208a16,16,0,0,0,16,16H92.69A15.86,15.86,0,0,0,104,219.31L227.31,96a16,16,0,0,0,0-22.63ZM92.69,208H48V163.31l88-88L180.69,120ZM192,108.68,147.31,64l24-24L216,84.68Z"/></svg>',
+      important: '<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor"><path d="M221.8,175.94C216.25,166.38,208,139.33,208,104a80,80,0,1,0-160,0c0,35.34-8.26,62.38-13.81,71.94A16,16,0,0,0,48,200H88.81a40,40,0,0,0,78.38,0H208a16,16,0,0,0,13.8-24.06ZM128,216a24,24,0,0,1-22.62-16h45.24A24,24,0,0,1,128,216ZM48,184c7.7-13.24,16-43.92,16-80a64,64,0,1,1,128,0c0,36.05,8.28,66.73,16,80Z"/></svg>',
+      eval: '<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor"><path d="M234.29,114.85l-45,38.83L203,211.75a16.4,16.4,0,0,1-24.5,17.82L128,198.49,77.47,229.57A16.4,16.4,0,0,1,53,211.75l13.76-58.07-45-38.83A16.46,16.46,0,0,1,31.08,86l59-4.76,22.76-55.08a16.36,16.36,0,0,1,30.27,0l22.75,55.08,59,4.76a16.46,16.46,0,0,1,9.37,28.86Z"/></svg>',
+      share: '<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor"><path d="M216,112v96a16,16,0,0,1-16,16H56a16,16,0,0,1-16-16V112A16,16,0,0,1,56,96H80a8,8,0,0,1,0,16H56v96H200V112H176a8,8,0,0,1,0-16h24A16,16,0,0,1,216,112ZM93.66,69.66,120,43.31V136a8,8,0,0,0,16,0V43.31l26.34,26.35a8,8,0,0,0,11.32-11.32l-40-40a8,8,0,0,0-11.32,0l-40,40A8,8,0,0,0,93.66,69.66Z"/></svg>',
+      add: '<svg viewBox="0 0 256 256" width="24" height="24" fill="currentColor"><path d="M224,128a8,8,0,0,1-8,8H136v80a8,8,0,0,1-16,0V136H40a8,8,0,0,1,0-16h80V40a8,8,0,0,1,16,0v80h80A8,8,0,0,1,224,128Z"/></svg>',
+    };
 
-  const onPairTouchStart = (e: React.TouchEvent, pair: IPair, dayIso: string | undefined, isPast: boolean) => {
-    const t = e.touches[0];
-    if (!t) return;
-    pairSwipeRef.current = { x: t.clientX, y: t.clientY, pair, dayIso, isPast };
-  };
-
-  const onPairTouchEnd = (e: React.TouchEvent) => {
-    const start = pairSwipeRef.current;
-    pairSwipeRef.current = null;
-    if (!start) return;
-    const t = e.changedTouches[0];
-    if (!t) return;
-    const dx = t.clientX - start.x;
-    const dy = Math.abs(t.clientY - start.y);
-    if (dy > 45 || Math.abs(dx) < 60) return;
-    touchStartX.current = null;
-    if (dx < -60) {
-      // Свайп влево — открыть заметку/настройки пары
-      onOpenPairModal(start.pair, start.dayIso);
-    } else if (dx > 60) {
-      // Свайп вправо: для прошедшей пары с оценкой — открыть оценку внутри приложения, иначе — переключить «Важное»
-      if (start.isPast && start.pair.evalLink && onOpenEval) {
-        onOpenEval(start.pair.evalLink, start.pair.subject, start.pair.teacher);
-      } else {
-        onToggleImportantPair(start.pair.id);
-      }
+    let bubble = document.getElementById('swipe-action-bubble');
+    if (!bubble) {
+      bubble = document.createElement('div');
+      bubble.id = 'swipe-action-bubble';
+      document.body.appendChild(bubble);
     }
-  };
+
+    let startX = 0;
+    let startY = 0;
+    let currentTarget: HTMLElement | null = null;
+    let originalRect: { top: number; left: number; right: number; height: number } | null = null;
+    let targetType: '' | 'row' | 'day' = '';
+    let isSwiping = false;
+    let isScrollDetermined = false;
+    let swipeAction: '' | 'note' | 'important' | 'eval' | 'share' | 'add' = '';
+    let lastDiffX = 0;
+    let clickPrevented = false;
+    let vibrated = false;
+    const THRESHOLD = 65;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth > 960 && !window.matchMedia('(pointer: coarse)').matches) return;
+      const rawTarget = e.target as HTMLElement | null;
+      if (!rawTarget) return;
+      if (rawTarget.closest('button, input, textarea, select, a')) return;
+
+      const touch = e.touches[0];
+      if (!touch) return;
+      startX = touch.clientX;
+      startY = touch.clientY;
+      isSwiping = false;
+      isScrollDetermined = false;
+      swipeAction = '';
+      lastDiffX = 0;
+      clickPrevented = false;
+      vibrated = false;
+      currentTarget = null;
+      originalRect = null;
+      targetType = '';
+
+      const row = rawTarget.closest('.pair-row') as HTMLElement | null;
+      const dayCard = rawTarget.closest('.day-card') as HTMLElement | null;
+
+      if (row) {
+        currentTarget = row;
+        targetType = 'row';
+        const r = row.getBoundingClientRect();
+        originalRect = { top: r.top, left: r.left, right: r.right, height: r.height };
+      } else if (dayCard) {
+        currentTarget = dayCard;
+        targetType = 'day';
+        const r = dayCard.getBoundingClientRect();
+        originalRect = { top: r.top, left: r.left, right: r.right, height: r.height };
+      }
+
+      if (currentTarget) {
+        currentTarget.style.transition = 'none';
+        currentTarget.style.animation = 'none';
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!currentTarget || !originalRect) return;
+      const touch = e.touches[0];
+      if (!touch) return;
+      const diffX = touch.clientX - startX;
+      const diffY = touch.clientY - startY;
+      lastDiffX = diffX;
+
+      if (!isScrollDetermined) {
+        if (Math.abs(diffX) < 8 && Math.abs(diffY) < 8) return;
+        isScrollDetermined = true;
+        if (Math.abs(diffY) >= Math.abs(diffX)) {
+          currentTarget.style.transition = '';
+          currentTarget.style.animation = '';
+          currentTarget = null;
+          return;
+        }
+        isSwiping = true;
+        clickPrevented = true;
+        bubble!.className = '';
+      }
+
+      if (!isSwiping) return;
+      if (e.cancelable) e.preventDefault();
+
+      let nextAction: '' | 'note' | 'important' | 'eval' | 'share' | 'add' = '';
+      if (targetType === 'day') {
+        const isDayOff = currentTarget.dataset.dayOff === '1';
+        if (diffX < 0) {
+          nextAction = isDayOff ? '' : 'share';
+        } else if (diffX > 0) {
+          nextAction = 'add';
+        }
+      } else if (targetType === 'row') {
+        if (diffX < 0) {
+          nextAction = 'note';
+        } else if (diffX > 0) {
+          const isPassed = currentTarget.dataset.pairPassed === '1';
+          const canEval = currentTarget.dataset.pairEval === '1';
+          if (!isPassed) nextAction = 'important';
+          else if (canEval) nextAction = 'eval';
+          else nextAction = '';
+        }
+      }
+
+      if (!nextAction) {
+        currentTarget.style.transform = 'translateX(0px)';
+        bubble!.style.opacity = '0';
+        swipeAction = '';
+        return;
+      }
+
+      if (swipeAction !== nextAction) {
+        swipeAction = nextAction;
+        bubble!.innerHTML = SWIPE_ICONS[nextAction] ?? '';
+      }
+
+      let moveX = diffX;
+      if (Math.abs(moveX) > THRESHOLD) {
+        moveX = (moveX > 0 ? 1 : -1) * (THRESHOLD + (Math.abs(moveX) - THRESHOLD) * 0.25);
+      }
+      currentTarget.style.transform = `translateX(${moveX}px)`;
+
+      const rect = currentTarget.getBoundingClientRect();
+      bubble!.style.top = `${rect.top + rect.height / 2 - 15}px`;
+      if (diffX < 0) {
+        bubble!.style.left = `${originalRect.right + moveX / 2 - 15}px`;
+      } else {
+        bubble!.style.left = `${originalRect.left + moveX / 2 - 15}px`;
+      }
+
+      const absDiff = Math.abs(diffX);
+      bubble!.style.opacity = absDiff < 18 ? '0' : String(Math.min((absDiff - 18) / 36, 1));
+
+      if (absDiff >= THRESHOLD) {
+        bubble!.className = `active-threshold action-${nextAction}`;
+        if (!vibrated) {
+          vibrated = true;
+          navigator.vibrate?.(15);
+        }
+      } else {
+        bubble!.className = '';
+        vibrated = false;
+      }
+    };
+
+    const resetSwipe = (e: TouchEvent) => {
+      if (!currentTarget || !isSwiping) {
+        if (currentTarget) {
+          currentTarget.style.transition = '';
+          currentTarget.style.animation = '';
+        }
+        currentTarget = null;
+        isSwiping = false;
+        return;
+      }
+
+      const endTouch = e.changedTouches && e.changedTouches[0];
+      const endDiffX = endTouch ? endTouch.clientX - startX : lastDiffX;
+      const finalDiff = Math.abs(endDiffX) > Math.abs(lastDiffX) ? endDiffX : lastDiffX;
+      const target = currentTarget;
+      const tType = targetType;
+      const action = swipeAction;
+
+      target.style.transition = 'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+      target.style.transform = 'translateX(0px)';
+      window.setTimeout(() => {
+        target.style.transition = '';
+        target.style.transform = '';
+        target.style.animation = '';
+      }, 320);
+
+      bubble!.style.opacity = '0';
+      bubble!.className = '';
+
+      if (clickPrevented) {
+        const preventClick = (ev: MouseEvent) => {
+          ev.preventDefault();
+          ev.stopPropagation();
+        };
+        window.addEventListener('click', preventClick, true);
+        window.setTimeout(() => window.removeEventListener('click', preventClick, true), 200);
+      }
+
+      if (Math.abs(finalDiff) >= THRESHOLD && action) {
+        const cbs = callbacksRef.current;
+        window.setTimeout(() => {
+          if (tType === 'day') {
+            if (action === 'share') {
+              const wd = target.dataset.dayWeekday;
+              if (wd) cbs.onOpenTimetableModal('share', wd);
+            } else if (action === 'add') {
+              cbs.onOpenTimetableModal('custom-pair');
+            }
+          } else if (tType === 'row') {
+            const pairId = target.dataset.pairId;
+            const entry = pairId ? pairLookupRef.current.get(pairId) : undefined;
+            if (!entry) return;
+            if (action === 'note') {
+              cbs.onOpenPairModal(entry.pair, entry.dayIso);
+            } else if (action === 'important') {
+              cbs.onToggleImportantPair(entry.pair.id);
+            } else if (action === 'eval' && entry.pair.evalLink) {
+              if (cbs.onOpenEval) {
+                cbs.onOpenEval(entry.pair.evalLink, entry.pair.subject, entry.pair.teacher);
+              } else {
+                window.open(resolveEvalUrl(entry.pair.evalLink), '_blank', 'noopener,noreferrer');
+              }
+            }
+          }
+        }, 45);
+      }
+
+      currentTarget = null;
+      isSwiping = false;
+      clickPrevented = false;
+      swipeAction = '';
+    };
+
+    container.addEventListener('touchstart', onTouchStart, { passive: true });
+    container.addEventListener('touchmove', onTouchMove, { passive: false });
+    container.addEventListener('touchend', resetSwipe, { passive: true });
+    container.addEventListener('touchcancel', resetSwipe, { passive: true });
+
+    return () => {
+      container.removeEventListener('touchstart', onTouchStart);
+      container.removeEventListener('touchmove', onTouchMove);
+      container.removeEventListener('touchend', resetSwipe);
+      container.removeEventListener('touchcancel', resetSwipe);
+      if (bubble) {
+        bubble.style.opacity = '0';
+        bubble.className = '';
+      }
+    };
+  }, []);
+
+  // Обновляем карту пар для обработчика свайпов
+  pairLookupRef.current.clear();
+  for (const d of displayDays) {
+    for (const p of d.pairs) {
+      pairLookupRef.current.set(p.id, { pair: p, dayIso: d.isoDate });
+    }
+  }
 
   const triggerMenu = (modal: TimetableModalType) => {
     setMenuOpen(false);
@@ -407,7 +683,7 @@ export function TimetableView({
   };
 
   return (
-    <div className="reborn-main" onTouchStart={onTouchStart} onTouchEnd={onTouchEnd}>
+    <div className="reborn-main">
       <div className="week-bar-unified">
         <div className="week-capsule-inner" ref={weekCapsuleRef}>
           {weeks.map((w, idx) => {
@@ -508,7 +784,7 @@ export function TimetableView({
 
       {/* Режим «По дням» */}
       {settings.scheduleViewMode === 'day' && enrichedDays.length > 0 && (
-        <div className="segmented-capsule" style={{ padding: 4 }}>
+        <div className="segmented-capsule" ref={dayTabsRef} style={{ padding: 4 }}>
           {enrichedDays.map((d, idx) => {
             const shortName = d.weekday.slice(0, 2);
             const active = idx === selectedDayIndex;
@@ -532,6 +808,7 @@ export function TimetableView({
         </div>
       )}
 
+      <div ref={daysContainerRef} className="tt-swipe-zone">
       <div key={`tt-week-${timetable.week}-${settings.scheduleViewMode}`} className="reborn-stagger tt-days-stack">
       {displayDays.map((day) => {
         const isTodayReal = day.isoDate
@@ -549,28 +826,13 @@ export function TimetableView({
         let sequentialPairNum = 0;
 
         return (
-          <article key={day.key} className="reborn-card day-card">
-            <header
-              className="day-header"
-              onTouchStart={(e) => {
-                if (day.isDaysOff) return;
-                const t = e.touches[0];
-                if (t) dayHeaderSwipeRef.current = { x: t.clientX, y: t.clientY, weekday: day.weekday };
-              }}
-              onTouchEnd={(e) => {
-                const start = dayHeaderSwipeRef.current;
-                dayHeaderSwipeRef.current = null;
-                if (!start) return;
-                const t = e.changedTouches[0];
-                if (!t) return;
-                const dx = t.clientX - start.x;
-                const dy = Math.abs(t.clientY - start.y);
-                if (dy < 40 && dx < -55) {
-                  touchStartX.current = null;
-                  onOpenTimetableModal('share', start.weekday);
-                }
-              }}
-            >
+          <article
+            key={day.key}
+            className="reborn-card day-card"
+            data-day-weekday={day.weekday}
+            data-day-off={day.isDaysOff ? '1' : '0'}
+          >
+            <header className="day-header">
               <div className="day-title-group">
                 <span>{day.title}</span>
                 {settings.datesOnLeft && (
@@ -718,8 +980,9 @@ export function TimetableView({
 
                       <div
                         className={`pair-row ${isPastDimmed ? 'is-past' : ''} ${isImportant ? 'is-important' : ''} ${isNowActive ? 'is-live' : ''}`}
-                        onTouchStart={(e) => onPairTouchStart(e, pair, day.isoDate, pairHasPassed)}
-                        onTouchEnd={onPairTouchEnd}
+                        data-pair-id={pair.id}
+                        data-pair-passed={pairHasPassed ? '1' : '0'}
+                        data-pair-eval={canEvaluate ? '1' : '0'}
                       >
                         <div className="pair-left">
                           <div className="pair-tag-wrap">
@@ -792,12 +1055,26 @@ export function TimetableView({
                                 <VideoCamera size={14} weight="fill" /> Онлайн
                               </a>
                             )}
-                            {pair.teacher && (
-                              <span className="pair-meta-item">
-                                <User size={18} weight="regular" />
-                                {pair.teacher}
-                              </span>
-                            )}
+                            {pair.teacher &&
+                              (onOpenTeacherTimetable ? (
+                                <button
+                                  type="button"
+                                  className="pair-meta-item pair-teacher-btn"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenTeacherTimetable(pair.teacher);
+                                  }}
+                                  title="Открыть расписание преподавателя"
+                                >
+                                  <User size={18} weight="regular" />
+                                  {pair.teacher}
+                                </button>
+                              ) : (
+                                <span className="pair-meta-item">
+                                  <User size={18} weight="regular" />
+                                  {pair.teacher}
+                                </span>
+                              ))}
                             <button
                               type="button"
                               className={`pair-edit-pencil-btn ${hasNote ? 'has-note' : ''}`}
@@ -823,7 +1100,7 @@ export function TimetableView({
                                 }}
                                 title="Оценить занятие"
                               >
-                                <Star size={12} weight="fill" /> Оценить
+                                Оценить
                               </button>
                             )}
                           </div>
@@ -839,6 +1116,7 @@ export function TimetableView({
           </article>
         );
       })}
+      </div>
       </div>
     </div>
   );

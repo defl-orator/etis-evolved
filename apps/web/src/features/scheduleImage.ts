@@ -1,14 +1,45 @@
 import type { ITimeTable, ITimeTableDay } from '@etis-pwa/core';
 
-interface ScheduleExportOptions {
+export interface ScheduleExportOptions {
   timetable: ITimeTable;
   days: ITimeTableDay[];
+  scopeLabel?: string;
   watermark: boolean;
   includeOnlineQrNote: boolean;
   isDark: boolean;
+  isOled?: boolean;
   accentPrimary: string;
   accentSecondary: string;
 }
+
+export interface TopSubjectExportItem {
+  name: string;
+  current: number;
+  max: number;
+  percent: number;
+}
+
+export interface AnalyticsBentoExportOptions {
+  terms: { num: number; avg: number }[];
+  termWord: string;
+  bestTermsText: string;
+  bestAvg: number;
+  worstTermsText: string;
+  worstAvg: number;
+  counts: {
+    excellent: number;
+    pass: number;
+    good: number;
+    satisfactory: number;
+    debts: number;
+  };
+  watermark: boolean;
+  isDark: boolean;
+  isOled?: boolean;
+  accentPrimary: string;
+}
+
+const FONT_FAMILY = '-apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif';
 
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -18,30 +49,63 @@ function drawRoundedRect(
   h: number,
   r: number,
 ) {
+  const rad = Math.min(r, w / 2, h / 2);
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
   ctx.closePath();
 }
 
-function wrapText(
+function drawTopRoundedRect(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  const rad = Math.min(r, w / 2, h);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h);
+  ctx.lineTo(x, y + h);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function wrapTextLines(
   ctx: CanvasRenderingContext2D,
   text: string,
   maxWidth: number,
-  maxLines = 2,
+  maxLines = 3,
 ): string[] {
-  const words = text.split(/\s+/);
+  const clean = text.replace(/\s+/g, ' ').trim();
+  if (!clean) return [];
+  const words = clean.split(' ');
   const lines: string[] = [];
   let line = '';
-  for (const w of words) {
-    const test = line ? `${line} ${w}` : w;
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const test = line ? `${line} ${word}` : word;
     if (ctx.measureText(test).width > maxWidth && line) {
       lines.push(line);
-      line = w;
-      if (lines.length === maxLines - 1) break;
+      line = word;
+      if (lines.length === maxLines - 1) {
+        const rest = words.slice(i).join(' ');
+        let clipped = rest;
+        while (clipped.length > 3 && ctx.measureText(`${clipped}…`).width > maxWidth) {
+          clipped = clipped.slice(0, -1);
+        }
+        line = clipped === rest ? rest : `${clipped.trimEnd()}…`;
+        break;
+      }
     } else {
       line = test;
     }
@@ -50,53 +114,152 @@ function wrapText(
   return lines;
 }
 
-const PAIR_TAG_COLORS: Record<string, { bg: string; fg: string }> = {
-  lecture: { bg: 'rgba(59, 130, 246, 0.16)', fg: '#2563EB' },
-  practice: { bg: 'rgba(34, 197, 94, 0.16)', fg: '#16A34A' },
-  lab: { bg: 'rgba(139, 92, 246, 0.16)', fg: '#7C3AED' },
-  consultation: { bg: 'rgba(245, 158, 11, 0.18)', fg: '#D97706' },
-  custom: { bg: 'rgba(236, 72, 153, 0.16)', fg: '#DB2777' },
-  external: { bg: 'rgba(14, 165, 233, 0.16)', fg: '#0284C7' },
-  other: { bg: 'rgba(148, 163, 184, 0.18)', fg: '#64748B' },
+function computeSafeScale(width: number, height: number, desired = 2): number {
+  const maxDim = 4096;
+  const maxArea = 12_000_000;
+  const byDim = Math.min(maxDim / width, maxDim / height);
+  const byArea = Math.sqrt(maxArea / Math.max(1, width * height));
+  return Math.max(1, Math.min(desired, byDim, byArea));
+}
+
+function canvasToPngBlob(canvas: HTMLCanvasElement): Promise<Blob> {
+  return new Promise<Blob>((resolve, reject) => {
+    try {
+      canvas.toBlob((blob) => {
+        if (blob && blob.size > 0) {
+          resolve(blob);
+          return;
+        }
+        try {
+          const dataUrl = canvas.toDataURL('image/png');
+          const bin = atob(dataUrl.split(',')[1] || '');
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          resolve(new Blob([bytes], { type: 'image/png' }));
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('Не удалось сформировать PNG'));
+        }
+      }, 'image/png');
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error('Не удалось сформировать PNG'));
+    }
+  });
+}
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return `rgba(88, 86, 214, ${alpha})`;
+  const r = Number.parseInt(clean.slice(0, 2), 16);
+  const g = Number.parseInt(clean.slice(2, 4), 16);
+  const b = Number.parseInt(clean.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return `rgba(88, 86, 214, ${alpha})`;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+const PAIR_TYPE_TEXT_COLORS: Record<string, string> = {
+  lecture: '#007AFF',
+  practice: '#34C759',
+  lab: '#AF52DE',
+  consultation: '#8E8E93',
+  custom: '#FF9500',
+  external: '#FF9500',
+  other: '#8E8E93',
 };
 
 /**
  * Генерирует аккуратную PNG-карточку расписания (дня или недели) в стиле ЕТИС REBORN.
+ * Автоматически рассчитывает высоту каждой строки без наложений и безопасно масштабирует
+ * canvas под ограничения мобильного Safari.
  */
 export async function renderScheduleToPngBlob(options: ScheduleExportOptions): Promise<Blob> {
-  const { timetable, days, watermark, includeOnlineQrNote, isDark, accentPrimary, accentSecondary } = options;
+  const { timetable, days, scopeLabel, watermark, includeOnlineQrNote, isDark, isOled, accentPrimary } = options;
 
-  const width = 920;
-  const pad = 42;
+  const width = 760;
+  const pad = 32;
   const cardW = width - pad * 2;
-  const headerH = 88;
-  const footerH = watermark ? 54 : 24;
+  const leftColW = 86;
+  const rightX = pad + 18 + leftColW + 14;
+  const rightMaxW = pad + cardW - 22 - rightX;
 
-  // Подсчитываем точную высоту полотна
-  let totalHeight = pad + headerH + 18;
   const activeDays = days.length > 0 ? days : timetable.days;
-  for (const day of activeDays) {
-    totalHeight += 54; // заголовок дня
-    if (day.pairs.length === 0) {
-      totalHeight += 64;
-    } else {
-      totalHeight += day.pairs.length * 86 + 10;
-    }
-    totalHeight += 18;
-  }
-  totalHeight += footerH + pad;
 
-  const scale = 2;
+  // Измерительный контекст для точного подсчёта высот
+  const measureCanvas = document.createElement('canvas');
+  const mctx = measureCanvas.getContext('2d');
+  if (!mctx) throw new Error('Canvas 2D недоступен');
+
+  interface MeasuredPairLayout {
+    subjLines: string[];
+    metaLines: string[];
+    rowH: number;
+    seqNum: number;
+  }
+
+  interface MeasuredDayLayout {
+    day: ITimeTableDay;
+    pairs: MeasuredPairLayout[];
+    cardH: number;
+  }
+
+  const dayLayouts: MeasuredDayLayout[] = [];
+  const dayHeaderH = 50;
+
+  for (const day of activeDays) {
+    if (day.pairs.length === 0) {
+      dayLayouts.push({ day, pairs: [], cardH: dayHeaderH + 62 });
+      continue;
+    }
+
+    let seq = 0;
+    const measuredPairs: MeasuredPairLayout[] = [];
+    let bodyH = 12;
+
+    for (const pair of day.pairs) {
+      const isConsOrExt = pair.type === 'consultation' || pair.type === 'external';
+      const seqNum = isConsOrExt ? 0 : ++seq;
+
+      mctx.font = `600 17px ${FONT_FAMILY}`;
+      const subjLines = wrapTextLines(mctx, pair.subject || 'Без названия', rightMaxW, 3);
+
+      const metaParts = [
+        pair.audience ? `${pair.audience}${pair.building ? `/${pair.building}` : ''}` : '',
+        pair.teacher || '',
+        includeOnlineQrNote && pair.onlineLink ? 'Онлайн' : '',
+      ].filter(Boolean);
+      mctx.font = `400 14.5px ${FONT_FAMILY}`;
+      const metaLines = metaParts.length > 0 ? wrapTextLines(mctx, metaParts.join('  •  '), rightMaxW, 2) : [];
+
+      const textH = subjLines.length * 22 + (metaLines.length > 0 ? 7 + metaLines.length * 19 : 0);
+      const rowH = Math.max(76, textH + 28);
+      measuredPairs.push({ subjLines, metaLines, rowH, seqNum });
+      bodyH += rowH;
+    }
+
+    dayLayouts.push({ day, pairs: measuredPairs, cardH: dayHeaderH + bodyH + 4 });
+  }
+
+  const titleH = 44;
+  const footerH = watermark ? 34 : 0;
+  const totalHeight =
+    pad +
+    titleH +
+    14 +
+    dayLayouts.reduce((acc, dl) => acc + dl.cardH + 16, 0) -
+    (dayLayouts.length > 0 ? 16 : 0) +
+    footerH +
+    pad;
+
+  const scale = computeSafeScale(width, totalHeight, 2);
   const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = totalHeight * scale;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(totalHeight * scale);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D недоступен');
   ctx.scale(scale, scale);
 
-  const bg = isDark ? '#0B0C0E' : '#F2F2F6';
-  const cardBg = isDark ? '#1A1C20' : '#FFFFFF';
-  const cardHeaderBg = isDark ? '#141619' : '#F8F9FB';
+  const bg = isDark ? (isOled ? '#000000' : '#141416') : '#F2F2F6';
+  const cardBg = isDark ? (isOled ? '#121316' : '#1E1F23') : '#FFFFFF';
+  const cardHeaderBg = isDark ? (isOled ? '#191B1F' : '#24262B') : '#F8F9FB';
   const textPrimary = isDark ? '#F3F5F8' : '#1C1C1E';
   const textSecondary = isDark ? '#8E949B' : '#71717A';
   const divider = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
@@ -104,154 +267,313 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, totalHeight);
 
-  // Шапка-баннер с градиентом
-  const grad = ctx.createLinearGradient(pad, pad, pad + cardW, pad + headerH);
-  grad.addColorStop(0, accentPrimary);
-  grad.addColorStop(1, accentSecondary);
-  drawRoundedRect(ctx, pad, pad, cardW, headerH, 24);
-  ctx.fillStyle = grad;
-  ctx.fill();
+  // Заголовок в стиле ЕТИС REBORN (без громоздкого баннера)
+  const headingText =
+    scopeLabel && activeDays.length === 1
+      ? `${activeDays[0].weekday} · ${activeDays[0].dateLabel}`
+      : `Расписание: ${timetable.dateRange || `${timetable.week} неделя`}`;
+  ctx.fillStyle = textPrimary;
+  ctx.font = `800 22px ${FONT_FAMILY}`;
+  const headW = ctx.measureText(headingText).width;
+  ctx.fillText(headingText, (width - headW) / 2, pad + 26);
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 28px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(`Расписание · ${timetable.week} неделя`, pad + 28, pad + 42);
-  ctx.font = '500 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillStyle = 'rgba(255,255,255,0.88)';
-  ctx.fillText(timetable.dateRange, pad + 28, pad + 69);
+  let y = pad + titleH + 14;
 
-  let y = pad + headerH + 18;
+  for (const layout of dayLayouts) {
+    const { day, pairs, cardH } = layout;
 
-  for (const day of activeDays) {
-    const bodyH = day.pairs.length === 0 ? 64 : day.pairs.length * 86 + 10;
-    const cardH = 54 + bodyH;
-
+    // Тень + карточка дня
+    ctx.save();
+    ctx.shadowColor = isDark ? 'rgba(0,0,0,0.35)' : 'rgba(15, 23, 42, 0.06)';
+    ctx.shadowBlur = 16;
+    ctx.shadowOffsetY = 4;
     drawRoundedRect(ctx, pad, y, cardW, cardH, 22);
     ctx.fillStyle = cardBg;
     ctx.fill();
+    ctx.restore();
+
+    // Шапка карточки дня (скруглены только верхние углы!)
+    drawTopRoundedRect(ctx, pad, y, cardW, dayHeaderH, 22);
+    ctx.fillStyle = cardHeaderBg;
+    ctx.fill();
+
+    // Тонкая обводка карточки
+    drawRoundedRect(ctx, pad, y, cardW, cardH, 22);
     ctx.strokeStyle = divider;
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    // Шапка карточки дня
-    ctx.save();
-    drawRoundedRect(ctx, pad, y, cardW, 54, 22);
-    ctx.clip();
-    ctx.fillStyle = cardHeaderBg;
-    ctx.fillRect(pad, y, cardW, 54);
-    ctx.restore();
-
+    // Заголовок дня и дата
     ctx.fillStyle = textPrimary;
-    ctx.font = '700 19px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(day.weekday, pad + 24, y + 34);
+    ctx.font = `700 17px ${FONT_FAMILY}`;
+    ctx.fillText(day.weekday, pad + 22, y + 31);
 
     ctx.fillStyle = textSecondary;
-    ctx.font = '500 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.font = `500 15px ${FONT_FAMILY}`;
     const dateW = ctx.measureText(day.dateLabel).width;
-    ctx.fillText(day.dateLabel, pad + cardW - 24 - dateW, y + 34);
+    ctx.fillText(day.dateLabel, pad + cardW - 22 - dateW, y + 31);
 
     // Разделитель под шапкой
     ctx.fillStyle = divider;
-    ctx.fillRect(pad, y + 54, cardW, 1);
+    ctx.fillRect(pad, y + dayHeaderH, cardW, 1);
 
-    let rowY = y + 54;
-    if (day.pairs.length === 0) {
+    let rowY = y + dayHeaderH + 6;
+    if (pairs.length === 0) {
+      // Выходной
+      const tagX = pad + 18 + leftColW / 2;
+      ctx.fillStyle = '#34C759';
+      ctx.font = `800 11.5px ${FONT_FAMILY}`;
+      const wOff = ctx.measureText('ВЫХ').width;
+      ctx.fillText('ВЫХ', tagX - wOff / 2, rowY + 22);
+
       ctx.fillStyle = textSecondary;
-      ctx.font = '600 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillText('Выходной · 0 пар', pad + 24, rowY + 38);
+      ctx.font = `500 13px ${FONT_FAMILY}`;
+      const wZero = ctx.measureText('0 пар').width;
+      ctx.fillText('0 пар', tagX - wZero / 2, rowY + 41);
+
+      drawRoundedRect(ctx, rightX, rowY + 12, 118, 32, 16);
+      ctx.fillStyle = 'rgba(52, 199, 89, 0.14)';
+      ctx.fill();
+      ctx.fillStyle = '#34C759';
+      ctx.font = `700 14.5px ${FONT_FAMILY}`;
+      const offLbl = 'Выходной';
+      ctx.fillText(offLbl, rightX + (118 - ctx.measureText(offLbl).width) / 2, rowY + 33);
     } else {
-      day.pairs.forEach((pair, idx) => {
-        const colors = PAIR_TAG_COLORS[pair.type] ?? PAIR_TAG_COLORS.other;
+      pairs.forEach((pl, idx) => {
+        const pair = day.pairs[idx];
+        const rowMidY = rowY + pl.rowH / 2;
+        const leftCenterX = pad + 18 + leftColW / 2;
 
-        // Тег типа пары
-        drawRoundedRect(ctx, pad + 22, rowY + 14, 72, 24, 8);
-        ctx.fillStyle = colors.bg;
-        ctx.fill();
-        ctx.fillStyle = colors.fg;
-        ctx.font = '700 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        const tagW = ctx.measureText(pair.shortType).width;
-        ctx.fillText(pair.shortType, pad + 22 + (72 - tagW) / 2, rowY + 30);
+        // Левая колонка: тип пары, номер, время (как в интерфейсе)
+        const typeColor = PAIR_TYPE_TEXT_COLORS[pair.type] ?? accentPrimary;
+        const shortType = (pair.shortType || 'ПАРА').toUpperCase();
+        ctx.fillStyle = typeColor;
+        ctx.font = `800 11px ${FONT_FAMILY}`;
+        const tw = ctx.measureText(shortType).width;
+        ctx.fillText(shortType, leftCenterX - tw / 2, rowMidY - 12);
 
-        // Время
-        ctx.fillStyle = textSecondary;
-        ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        ctx.fillText(`${pair.timeStart}–${pair.timeEnd}`, pad + 22, rowY + 57);
-        if (pair.position > 0) {
-          ctx.font = '500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-          ctx.fillText(`${pair.position} пара`, pad + 22, rowY + 74);
+        if (pl.seqNum > 0) {
+          const posTxt = `${pl.seqNum} пара`;
+          ctx.fillStyle = textPrimary;
+          ctx.font = `500 13px ${FONT_FAMILY}`;
+          ctx.fillText(posTxt, leftCenterX - ctx.measureText(posTxt).width / 2, rowMidY + 5);
         }
 
-        // Предмет
+        const timeTxt = pair.timeStart || '';
+        ctx.fillStyle = textSecondary;
+        ctx.font = `500 12.5px ${FONT_FAMILY}`;
+        ctx.fillText(
+          timeTxt,
+          leftCenterX - ctx.measureText(timeTxt).width / 2,
+          pl.seqNum > 0 ? rowMidY + 21 : rowMidY + 9,
+        );
+
+        // Правая колонка: предмет + метаданные
+        const contentH =
+          pl.subjLines.length * 22 + (pl.metaLines.length > 0 ? 7 + pl.metaLines.length * 19 : 0);
+        let textY = rowY + (pl.rowH - contentH) / 2 + 16;
+
         ctx.fillStyle = textPrimary;
-        ctx.font = '700 17px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        const subjLines = wrapText(ctx, pair.subject, cardW - 150, 2);
-        subjLines.forEach((ln, li) => {
-          ctx.fillText(ln, pad + 118, rowY + 32 + li * 21);
+        ctx.font = `600 17px ${FONT_FAMILY}`;
+        pl.subjLines.forEach((ln) => {
+          ctx.fillText(ln, rightX, textY);
+          textY += 22;
         });
 
-        // Аудитория и преподаватель
-        const metaParts = [
-          pair.audience ? `📍 ${pair.audience}${pair.building ? '/' + pair.building : ''}` : '',
-          pair.teacher ? `👤 ${pair.teacher}` : '',
-          includeOnlineQrNote && pair.onlineLink ? `🔗 Онлайн` : '',
-        ].filter(Boolean);
-        ctx.fillStyle = textSecondary;
-        ctx.font = '500 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-        ctx.fillText(metaParts.join('   ·   ').slice(0, 76), pad + 118, rowY + 73);
+        if (pl.metaLines.length > 0) {
+          textY += 4;
+          ctx.fillStyle = textSecondary;
+          ctx.font = `400 14.5px ${FONT_FAMILY}`;
+          pl.metaLines.forEach((ln) => {
+            ctx.fillText(ln, rightX, textY);
+            textY += 19;
+          });
+        }
 
-        rowY += 86;
-        if (idx < day.pairs.length - 1) {
+        rowY += pl.rowH;
+        if (idx < pairs.length - 1) {
           ctx.fillStyle = divider;
-          ctx.fillRect(pad + 118, rowY, cardW - 142, 1);
+          ctx.fillRect(rightX, rowY, pad + cardW - 22 - rightX, 1);
         }
       });
     }
 
-    y += cardH + 18;
+    y += cardH + 16;
   }
 
   if (watermark) {
-    ctx.fillStyle = textSecondary;
-    ctx.font = '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    const wm = 'Сделано в ЕТИС EVOLVED · etisevolved.ru';
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.28)';
+    ctx.font = `700 13px ${FONT_FAMILY}`;
+    const wm = 'etisevolved.ru';
     const wmW = ctx.measureText(wm).width;
-    ctx.fillText(wm, (width - wmW) / 2, totalHeight - pad + 6);
+    ctx.fillText(wm, width - pad - wmW, totalHeight - pad + 4);
   }
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error('Не удалось сформировать PNG'));
-    }, 'image/png');
-  });
+  return canvasToPngBlob(canvas);
 }
 
 /**
- * Генерирует PNG-карточку аналитики успеваемости GPA (как в ETIS Reborn session.js).
+ * Генерирует PNG-карточку «Топ предметов» 1-в-1 с ЕТИС REBORN.
  */
-export async function renderAnalyticsToPngBlob(options: {
-  overallGpa: number;
-  currentGpa: number;
-  counts: { five: number; four: number; three: number; pass: number };
-  points: { label: string; value: number }[];
+export async function renderTopSubjectsToPngBlob(options: {
+  items: TopSubjectExportItem[];
+  title: string;
   watermark: boolean;
   isDark: boolean;
-  accentPrimary: string;
-  accentSecondary: string;
+  isOled?: boolean;
 }): Promise<Blob> {
-  const { overallGpa, currentGpa, counts, points, watermark, isDark, accentPrimary, accentSecondary } = options;
-  const width = 820;
-  const height = watermark ? 540 : 500;
-  const scale = 2;
+  const { items, title, watermark, isDark, isOled } = options;
+  const width = 760;
+  const pad = 28;
+  const cardW = width - pad * 2;
+  const itemH = 74;
+  const gap = 10;
+  const headerH = 44;
+  const footerH = watermark ? 30 : 0;
+  const height =
+    pad + headerH + items.length * itemH + Math.max(0, items.length - 1) * gap + footerH + pad;
 
+  const scale = computeSafeScale(width, height, 2);
   const canvas = document.createElement('canvas');
-  canvas.width = width * scale;
-  canvas.height = height * scale;
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas 2D недоступен');
   ctx.scale(scale, scale);
 
-  const bg = isDark ? '#0B0C0E' : '#F2F2F6';
-  const cardBg = isDark ? '#1A1C20' : '#FFFFFF';
+  const bg = isDark ? (isOled ? '#000000' : '#141416') : '#F2F2F6';
+  const cardBg = isDark ? (isOled ? '#121316' : '#1E1F23') : '#FFFFFF';
+  const circleBg = isDark ? '#25272C' : '#EFEFF4';
+  const textPrimary = isDark ? '#F3F5F8' : '#1C1C1E';
+  const textSecondary = isDark ? '#8E949B' : '#71717A';
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, height);
+
+  ctx.fillStyle = textPrimary;
+  ctx.font = `800 20px ${FONT_FAMILY}`;
+  ctx.fillText(title, pad + 4, pad + 26);
+
+  let y = pad + headerH;
+  items.forEach((item, idx) => {
+    drawRoundedRect(ctx, pad, y, cardW, itemH, 18);
+    ctx.fillStyle = cardBg;
+    ctx.fill();
+
+    // Номер в кружке
+    const cx = pad + 34;
+    const cy = y + itemH / 2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+    if (idx === 0) {
+      const g = ctx.createLinearGradient(cx - 20, cy - 20, cx + 20, cy + 20);
+      g.addColorStop(0, '#FFD700');
+      g.addColorStop(1, '#FDB931');
+      ctx.fillStyle = g;
+    } else if (idx === 1) {
+      const g = ctx.createLinearGradient(cx - 20, cy - 20, cx + 20, cy + 20);
+      g.addColorStop(0, '#E0E0E0');
+      g.addColorStop(1, '#BDBDBD');
+      ctx.fillStyle = g;
+    } else if (idx === 2) {
+      const g = ctx.createLinearGradient(cx - 20, cy - 20, cx + 20, cy + 20);
+      g.addColorStop(0, '#FFB870');
+      g.addColorStop(1, '#CD7F32');
+      ctx.fillStyle = g;
+    } else {
+      ctx.fillStyle = circleBg;
+    }
+    ctx.fill();
+
+    ctx.fillStyle = idx < 3 ? '#FFFFFF' : textPrimary;
+    ctx.font = `800 16px ${FONT_FAMILY}`;
+    const numStr = String(idx + 1);
+    ctx.fillText(numStr, cx - ctx.measureText(numStr).width / 2, cy + 6);
+
+    // Процентная капсула справа
+    const pillW = 68;
+    const pillH = 34;
+    const pillX = pad + cardW - 18 - pillW;
+    const pillY = cy - pillH / 2;
+    const pillBg =
+      item.percent < 41
+        ? '#FF3B30'
+        : item.percent < 61
+          ? '#FFCC00'
+          : item.percent < 81
+            ? '#8BC34A'
+            : '#34C759';
+    const pillFg = item.percent >= 41 && item.percent < 61 ? '#111111' : '#FFFFFF';
+    drawRoundedRect(ctx, pillX, pillY, pillW, pillH, 17);
+    ctx.fillStyle = pillBg;
+    ctx.fill();
+
+    const pctStr = `${item.percent}%`;
+    ctx.fillStyle = pillFg;
+    ctx.font = `800 14.5px ${FONT_FAMILY}`;
+    ctx.fillText(pctStr, pillX + (pillW - ctx.measureText(pctStr).width) / 2, cy + 5);
+
+    // Название и мета
+    const textX = pad + 68;
+    const maxW = pillX - textX - 16;
+    ctx.fillStyle = textPrimary;
+    ctx.font = `700 15px ${FONT_FAMILY}`;
+    const titleLines = wrapTextLines(ctx, item.name, maxW, 1);
+    ctx.fillText(titleLines[0] || item.name, textX, cy - 4);
+
+    ctx.fillStyle = textSecondary;
+    ctx.font = `500 13px ${FONT_FAMILY}`;
+    ctx.fillText(`Набрано: ${item.current} из ${item.max}`, textX, cy + 17);
+
+    y += itemH + gap;
+  });
+
+  if (watermark) {
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.28)';
+    ctx.font = `700 13px ${FONT_FAMILY}`;
+    const wm = 'etisevolved.ru';
+    ctx.fillText(wm, width - pad - ctx.measureText(wm).width, height - pad + 4);
+  }
+
+  return canvasToPngBlob(canvas);
+}
+
+/**
+ * Генерирует PNG-карточку «Аналитика успеваемости» 1-в-1 с бенто-карточкой ЕТИС REBORN.
+ */
+export async function renderAnalyticsToPngBlob(
+  options: AnalyticsBentoExportOptions,
+): Promise<Blob> {
+  const {
+    terms,
+    termWord,
+    bestTermsText,
+    bestAvg,
+    worstTermsText,
+    worstAvg,
+    counts,
+    watermark,
+    isDark,
+    isOled,
+    accentPrimary,
+  } = options;
+
+  const width = 760;
+  const pad = 28;
+  const bentoW = width - pad * 2;
+  const height = watermark ? 560 : 532;
+  const scale = computeSafeScale(width, height, 2);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D недоступен');
+  ctx.scale(scale, scale);
+
+  const bg = isDark ? (isOled ? '#000000' : '#141416') : '#F2F2F6';
+  const bentoBg = isDark ? (isOled ? '#121316' : '#1C1D21') : '#FFFFFF';
+  const tileBg = isDark ? (isOled ? '#1B1C21' : '#26282E') : '#F3F4F7';
   const textPrimary = isDark ? '#F3F5F8' : '#1C1C1E';
   const textSecondary = isDark ? '#8E949B' : '#71717A';
   const divider = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
@@ -259,127 +581,328 @@ export async function renderAnalyticsToPngBlob(options: {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, height);
 
-  // Header gradient
-  const grad = ctx.createLinearGradient(36, 36, width - 36, 110);
-  grad.addColorStop(0, accentPrimary);
-  grad.addColorStop(1, accentSecondary);
-  drawRoundedRect(ctx, 36, 36, width - 72, 76, 22);
-  ctx.fillStyle = grad;
+  // Внешняя бенто-карточка
+  const bentoH = height - pad * 2 - (watermark ? 26 : 0);
+  drawRoundedRect(ctx, pad, pad, bentoW, bentoH, 22);
+  ctx.fillStyle = bentoBg;
+  ctx.fill();
+  ctx.strokeStyle = divider;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  const innerX = pad + 16;
+  const innerW = bentoW - 32;
+
+  // 1. Блок графика: ДИНАМИКА СРЕДНЕГО БАЛЛА
+  const chartBoxY = pad + 16;
+  const chartBoxH = 240;
+  drawRoundedRect(ctx, innerX, chartBoxY, innerW, chartBoxH, 16);
+  ctx.fillStyle = tileBg;
   ctx.fill();
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.font = '700 24px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Аналитика успеваемости ЕТИС', 62, 82);
-
-  // 2 Bento cards
-  const boxW = (width - 88) / 2;
-  drawRoundedRect(ctx, 36, 128, boxW, 102, 20);
-  ctx.fillStyle = cardBg;
-  ctx.fill();
   ctx.fillStyle = textSecondary;
-  ctx.font = '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Общий средний балл (GPA)', 58, 158);
-  ctx.fillStyle = '#27B853';
-  ctx.font = '800 42px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(overallGpa.toFixed(2), 58, 208);
+  ctx.font = `800 12px ${FONT_FAMILY}`;
+  ctx.fillText('ДИНАМИКА СРЕДНЕГО БАЛЛА', innerX + 18, chartBoxY + 26);
 
-  drawRoundedRect(ctx, 52 + boxW, 128, boxW, 102, 20);
-  ctx.fillStyle = cardBg;
-  ctx.fill();
-  ctx.fillStyle = textSecondary;
-  ctx.font = '600 14px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText('Прогноз текущего семестра', 74 + boxW, 158);
-  ctx.fillStyle = accentPrimary;
-  ctx.font = '800 42px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  ctx.fillText(currentGpa.toFixed(2), 74 + boxW, 208);
+  const plotX = innerX + 42;
+  const plotY = chartBoxY + 46;
+  const plotW = innerW - 64;
+  const plotH = 148;
 
-  // Grade counts strip
-  drawRoundedRect(ctx, 36, 246, width - 72, 62, 18);
-  ctx.fillStyle = cardBg;
-  ctx.fill();
-  ctx.font = '700 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-  const statItems = [
-    { label: `Отлично (5): ${counts.five}`, color: '#27B853' },
-    { label: `Хорошо (4): ${counts.four}`, color: '#3B82F6' },
-    { label: `Удовл. (3): ${counts.three}`, color: '#F59E0B' },
-    { label: `Зачётов: ${counts.pass}`, color: textSecondary },
-  ];
-  statItems.forEach((s, i) => {
-    ctx.fillStyle = s.color;
-    ctx.fillText(s.label, 58 + i * 185, 282);
-  });
-
-  // Chart card
-  drawRoundedRect(ctx, 36, 324, width - 72, 156, 20);
-  ctx.fillStyle = cardBg;
-  ctx.fill();
-
-  const chartX = 80;
-  const chartY = 348;
-  const chartW = width - 160;
-  const chartH = 92;
-
-  [3, 4, 5].forEach((lvl) => {
-    const gy = chartY + chartH - ((lvl - 2) / 3) * chartH;
+  // Сетка 2..5
+  [2, 3, 4, 5].forEach((lvl) => {
+    const gy = plotY + plotH - ((lvl - 2) / 3) * plotH;
     ctx.strokeStyle = divider;
     ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.moveTo(chartX, gy);
-    ctx.lineTo(chartX + chartW, gy);
+    ctx.moveTo(plotX, gy);
+    ctx.lineTo(plotX + plotW, gy);
     ctx.stroke();
+
     ctx.fillStyle = textSecondary;
-    ctx.font = '500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    ctx.fillText(String(lvl), chartX - 24, gy + 4);
+    ctx.font = `700 11.5px ${FONT_FAMILY}`;
+    ctx.fillText(String(lvl), plotX - 20, gy + 4);
   });
 
-  if (points.length > 0) {
-    const coords = points.map((p, i) => ({
-      x: chartX + (points.length === 1 ? chartW / 2 : (i * chartW) / (points.length - 1)),
-      y: chartY + chartH - ((Math.max(2, Math.min(5, p.value)) - 2) / 3) * chartH,
-      ...p,
+  if (terms.length > 0) {
+    const pts = terms.map((t, i) => ({
+      x: plotX + (terms.length === 1 ? plotW / 2 : (i * plotW) / (terms.length - 1)),
+      y: plotY + plotH - ((Math.max(2, Math.min(5, t.avg)) - 2) / 3) * plotH,
+      label: String(t.num),
     }));
 
-    if (coords.length > 1) {
-      ctx.strokeStyle = accentPrimary;
-      ctx.lineWidth = 3.5;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
+    // Градиентная заливка под сглаженной кривой
+    if (pts.length > 1) {
+      ctx.save();
       ctx.beginPath();
-      coords.forEach((pt, idx) => {
-        if (idx === 0) ctx.moveTo(pt.x, pt.y);
-        else ctx.lineTo(pt.x, pt.y);
-      });
-      ctx.stroke();
-    }
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = p1.y + (p2.y - p0.y) / 6;
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = p2.y - (p3.y - p1.y) / 6;
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+      }
+      ctx.lineTo(pts[pts.length - 1].x, plotY + plotH);
+      ctx.lineTo(pts[0].x, plotY + plotH);
+      ctx.closePath();
 
-    coords.forEach((pt) => {
-      ctx.beginPath();
-      ctx.arc(pt.x, pt.y, 6, 0, Math.PI * 2);
-      ctx.fillStyle = '#27B853';
+      const areaGrad = ctx.createLinearGradient(0, plotY, 0, plotY + plotH);
+      areaGrad.addColorStop(0, hexToRgba(accentPrimary, 0.32));
+      areaGrad.addColorStop(1, hexToRgba(accentPrimary, 0.02));
+      ctx.fillStyle = areaGrad;
       ctx.fill();
 
-      ctx.fillStyle = textPrimary;
-      ctx.font = '700 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      const valTxt = pt.value.toFixed(2);
-      ctx.fillText(valTxt, pt.x - ctx.measureText(valTxt).width / 2, pt.y - 12);
+      // Кривая
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = p1.y + (p2.y - p0.y) / 6;
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = p2.y - (p3.y - p1.y) / 6;
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+      }
+      ctx.strokeStyle = accentPrimary;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Точки и подписи оси X
+    pts.forEach((pt) => {
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 5, 0, Math.PI * 2);
+      ctx.fillStyle = accentPrimary;
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.stroke();
 
       ctx.fillStyle = textSecondary;
-      ctx.font = '500 12px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-      ctx.fillText(pt.label, pt.x - ctx.measureText(pt.label).width / 2, chartY + chartH + 22);
+      ctx.font = `700 11.5px ${FONT_FAMILY}`;
+      ctx.fillText(pt.label, pt.x - ctx.measureText(pt.label).width / 2, plotY + plotH + 22);
+    });
+  }
+
+  // 2. Лучший и Худший семестр
+  const row2Y = chartBoxY + chartBoxH + 12;
+  const halfW = (innerW - 12) / 2;
+  const row2H = 82;
+
+  const drawTermBox = (
+    bx: number,
+    title: string,
+    termStr: string,
+    gpaVal: number,
+    pillColor: string,
+  ) => {
+    drawRoundedRect(ctx, bx, row2Y, halfW, row2H, 16);
+    ctx.fillStyle = tileBg;
+    ctx.fill();
+
+    ctx.fillStyle = textSecondary;
+    ctx.font = `800 11.5px ${FONT_FAMILY}`;
+    ctx.fillText(title.toUpperCase(), bx + 18, row2Y + 26);
+
+    ctx.fillStyle = textPrimary;
+    ctx.font = `800 22px ${FONT_FAMILY}`;
+    ctx.fillText(termStr || '—', bx + 18, row2Y + 62);
+
+    const pillTxt = gpaVal.toFixed(1);
+    const pw = 52;
+    const ph = 28;
+    const px = bx + halfW - 18 - pw;
+    const py = row2Y + 40;
+    drawRoundedRect(ctx, px, py, pw, ph, 14);
+    ctx.fillStyle = pillColor;
+    ctx.fill();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.font = `800 13.5px ${FONT_FAMILY}`;
+    ctx.fillText(pillTxt, px + (pw - ctx.measureText(pillTxt).width) / 2, py + 19);
+  };
+
+  drawTermBox(innerX, `ЛУЧШИЙ ${termWord}`, bestTermsText, bestAvg, '#34C759');
+  drawTermBox(innerX + halfW + 12, `ХУДШИЙ ${termWord}`, worstTermsText, worstAvg, '#FF3B30');
+
+  // 3. Всего оценок (5 плиток)
+  const row3Y = row2Y + row2H + 12;
+  const row3H = bentoH - (row3Y - pad) - 16;
+  drawRoundedRect(ctx, innerX, row3Y, innerW, row3H, 16);
+  ctx.fillStyle = tileBg;
+  ctx.fill();
+
+  ctx.fillStyle = textSecondary;
+  ctx.font = `800 11.5px ${FONT_FAMILY}`;
+  ctx.fillText('ВСЕГО ОЦЕНОК', innerX + 18, row3Y + 26);
+
+  const pills = [
+    { count: counts.excellent, label: 'ОТЛИЧНО', bg: 'rgba(52,199,89,0.12)', bd: 'rgba(52,199,89,0.28)', fg: '#34C759' },
+    { count: counts.pass, label: 'ЗАЧЕТ', bg: 'rgba(0,191,165,0.12)', bd: 'rgba(0,191,165,0.28)', fg: '#00BFA5' },
+    { count: counts.good, label: 'ХОРОШО', bg: 'rgba(0,122,255,0.12)', bd: 'rgba(0,122,255,0.28)', fg: '#007AFF' },
+    { count: counts.satisfactory, label: 'УДОВЛ.', bg: 'rgba(255,149,0,0.12)', bd: 'rgba(255,149,0,0.28)', fg: '#FF9500' },
+    { count: counts.debts, label: 'ДОЛГИ', bg: 'rgba(255,59,48,0.12)', bd: 'rgba(255,59,48,0.28)', fg: '#FF3B30' },
+  ].filter((p) => p.count > 0);
+
+  if (pills.length > 0) {
+    const pGap = 10;
+    const pW = (innerW - 36 - pGap * (pills.length - 1)) / pills.length;
+    const pH = 66;
+    const pY = row3Y + 38;
+    pills.forEach((p, idx) => {
+      const px = innerX + 18 + idx * (pW + pGap);
+      drawRoundedRect(ctx, px, pY, pW, pH, 12);
+      ctx.fillStyle = p.bg;
+      ctx.fill();
+      ctx.strokeStyle = p.bd;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = p.fg;
+      ctx.font = `800 22px ${FONT_FAMILY}`;
+      ctx.fillText(String(p.count), px + 14, pY + 34);
+      ctx.font = `700 10.5px ${FONT_FAMILY}`;
+      ctx.fillText(p.label, px + 14, pY + 54);
     });
   }
 
   if (watermark) {
-    ctx.fillStyle = textSecondary;
-    ctx.font = '600 13px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
-    const wm = 'ЕТИС EVOLVED · etisevolved.ru';
-    ctx.fillText(wm, (width - ctx.measureText(wm).width) / 2, height - 20);
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.28)';
+    ctx.font = `700 13px ${FONT_FAMILY}`;
+    const wm = 'etisevolved.ru';
+    ctx.fillText(wm, width - pad - ctx.measureText(wm).width, height - pad + 4);
   }
 
-  return new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((blob) => {
-      if (blob) resolve(blob);
-      else reject(new Error('Не удалось сформировать PNG'));
-    }, 'image/png');
-  });
+  return canvasToPngBlob(canvas);
+}
+
+/**
+ * Генерирует PNG-карточку объявления или сообщения (аналог Reborn message-share.js).
+ */
+export async function renderMessageToPngBlob(options: {
+  author: string;
+  date: string;
+  title?: string;
+  body: string;
+  watermark: boolean;
+  isDark: boolean;
+  isOled?: boolean;
+  accentPrimary: string;
+}): Promise<Blob> {
+  const { author, date, title, body, watermark, isDark, isOled, accentPrimary } = options;
+  const width = 760;
+  const pad = 32;
+  const cardW = width - pad * 2;
+  const innerW = cardW - 44;
+
+  const mCanvas = document.createElement('canvas');
+  const mctx = mCanvas.getContext('2d');
+  if (!mctx) throw new Error('Canvas 2D недоступен');
+
+  mctx.font = `700 18px ${FONT_FAMILY}`;
+  const titleLines = title ? wrapTextLines(mctx, title, innerW, 3) : [];
+
+  mctx.font = `400 15.5px ${FONT_FAMILY}`;
+  const bodyLines: string[] = [];
+  for (const para of body.split(/\n+/)) {
+    const clean = para.trim();
+    if (!clean) continue;
+    const wrapped = wrapTextLines(mctx, clean, innerW, 18);
+    bodyLines.push(...wrapped, '');
+  }
+  while (bodyLines.length > 0 && bodyLines[bodyLines.length - 1] === '') {
+    bodyLines.pop();
+  }
+  const clippedBody = bodyLines.slice(0, 32);
+
+  const headerH = 56;
+  const titleH = titleLines.length > 0 ? titleLines.length * 24 + 12 : 0;
+  const bodyH = Math.max(40, clippedBody.reduce((acc, ln) => acc + (ln === '' ? 10 : 22), 0));
+  const cardH = headerH + 22 + titleH + bodyH + 26;
+  const footerH = watermark ? 30 : 0;
+  const totalHeight = pad + cardH + footerH + pad;
+
+  const scale = computeSafeScale(width, totalHeight, 2);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(totalHeight * scale);
+  const ctx = canvas.getContext('2d');
+  if (!ctx) throw new Error('Canvas 2D недоступен');
+  ctx.scale(scale, scale);
+
+  const bg = isDark ? (isOled ? '#000000' : '#141416') : '#F2F2F6';
+  const cardBg = isDark ? (isOled ? '#121316' : '#1E1F23') : '#FFFFFF';
+  const cardHeaderBg = isDark ? (isOled ? '#191B1F' : '#24262B') : '#F8F9FB';
+  const textPrimary = isDark ? '#F3F5F8' : '#1C1C1E';
+  const textSecondary = isDark ? '#8E949B' : '#71717A';
+  const divider = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, width, totalHeight);
+
+  drawRoundedRect(ctx, pad, pad, cardW, cardH, 22);
+  ctx.fillStyle = cardBg;
+  ctx.fill();
+
+  drawTopRoundedRect(ctx, pad, pad, cardW, headerH, 22);
+  ctx.fillStyle = cardHeaderBg;
+  ctx.fill();
+
+  drawRoundedRect(ctx, pad, pad, cardW, cardH, 22);
+  ctx.strokeStyle = divider;
+  ctx.lineWidth = 1;
+  ctx.stroke();
+
+  ctx.fillStyle = divider;
+  ctx.fillRect(pad, pad + headerH, cardW, 1);
+
+  ctx.fillStyle = accentPrimary;
+  ctx.font = `700 16px ${FONT_FAMILY}`;
+  const authorLines = wrapTextLines(ctx, author || 'ЕТИС ПГНИУ', innerW - 140, 1);
+  ctx.fillText(authorLines[0] || author, pad + 22, pad + 34);
+
+  ctx.fillStyle = textSecondary;
+  ctx.font = `500 13.5px ${FONT_FAMILY}`;
+  const dateW = ctx.measureText(date).width;
+  ctx.fillText(date, pad + cardW - 22 - dateW, pad + 34);
+
+  let y = pad + headerH + 28;
+  if (titleLines.length > 0) {
+    ctx.fillStyle = textPrimary;
+    ctx.font = `700 18px ${FONT_FAMILY}`;
+    for (const ln of titleLines) {
+      ctx.fillText(ln, pad + 22, y);
+      y += 24;
+    }
+    y += 10;
+  }
+
+  ctx.fillStyle = textPrimary;
+  ctx.font = `400 15.5px ${FONT_FAMILY}`;
+  for (const ln of clippedBody) {
+    if (ln === '') {
+      y += 10;
+    } else {
+      ctx.fillText(ln, pad + 22, y);
+      y += 22;
+    }
+  }
+
+  if (watermark) {
+    ctx.fillStyle = isDark ? 'rgba(255,255,255,0.28)' : 'rgba(0,0,0,0.28)';
+    ctx.font = `700 13px ${FONT_FAMILY}`;
+    const wm = 'etisevolved.ru';
+    ctx.fillText(wm, width - pad - ctx.measureText(wm).width, totalHeight - pad + 4);
+  }
+
+  return canvasToPngBlob(canvas);
 }

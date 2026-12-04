@@ -1,8 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  DownloadSimple,
+  ChartLineUp,
+  Export,
+  Hourglass,
+  Info,
   MagnifyingGlass,
+  SpinnerGap,
   Trophy,
   X,
 } from '@phosphor-icons/react';
@@ -23,7 +27,11 @@ import {
 } from '../api/client';
 import type { RebornSettings } from '../features/store';
 import { resolveTheme } from '../features/theme';
-import { renderAnalyticsToPngBlob } from '../features/scheduleImage';
+import {
+  renderAnalyticsToPngBlob,
+  renderTopSubjectsToPngBlob,
+} from '../features/scheduleImage';
+import { useCenterActiveTab } from '../features/centerActiveTab';
 import { MarksSkeletonList } from './Skeletons';
 
 interface MarksViewProps {
@@ -34,6 +42,7 @@ interface MarksViewProps {
   selectedTerm?: number;
   onSelectTerm?: (term: number) => void;
   onOpenTheme?: (href: string, title: string) => void;
+  onDiplomaGpaLoaded?: (val: string) => void;
   settings: RebornSettings;
   demoMode?: boolean;
 }
@@ -209,6 +218,32 @@ function GenericMarksBlocks({ blocks, query }: { blocks: GenericPageBlock[]; que
   );
 }
 
+function getRatingPercentileStyle(percentile?: number): { bg: string; color: string } {
+  if (percentile === undefined) {
+    return { bg: 'rgba(142, 142, 147, 0.15)', color: 'var(--color-text-secondary)' };
+  }
+  if (percentile < 30) return { bg: 'rgba(255, 59, 48, 0.15)', color: 'var(--color-red)' };
+  if (percentile < 60) return { bg: 'rgba(255, 149, 0, 0.15)', color: 'var(--color-warning)' };
+  if (percentile < 85) return { bg: 'rgba(139, 195, 74, 0.15)', color: '#8BC34A' };
+  return { bg: 'rgba(52, 199, 89, 0.15)', color: 'var(--color-green)' };
+}
+
+function getDiplomaPillStyle(tone: string): { bg: string; color: string } {
+  switch (tone) {
+    case 'g5':
+    case 'pass':
+      return { bg: 'rgba(52, 199, 89, 0.15)', color: 'var(--color-green)' };
+    case 'g4':
+      return { bg: 'rgba(0, 122, 255, 0.15)', color: 'var(--color-blue)' };
+    case 'g3':
+      return { bg: 'rgba(255, 149, 0, 0.15)', color: 'var(--color-warning)' };
+    case 'g2':
+      return { bg: 'rgba(255, 59, 48, 0.15)', color: 'var(--color-red)' };
+    default:
+      return { bg: 'rgba(142, 142, 147, 0.15)', color: 'var(--color-text-secondary)' };
+  }
+}
+
 export function MarksView({
   marks,
   history,
@@ -217,6 +252,7 @@ export function MarksView({
   selectedTerm,
   onSelectTerm,
   onOpenTheme,
+  onDiplomaGpaLoaded,
   settings,
   demoMode,
 }: MarksViewProps) {
@@ -230,19 +266,30 @@ export function MarksView({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const topTabsRef = useCenterActiveTab([subTab]);
+  const semTrackRef = useCenterActiveTab([selectedSem, subTab, searchOpen, marks.latestSession]);
+  const [topSubjectsOpen, setTopSubjectsOpen] = useState(false);
   const [analyticsOpen, setAnalyticsOpen] = useState(false);
+  const [hoveredTermIdx, setHoveredTermIdx] = useState<number | null>(null);
+
+  useEffect(() => {
+    setSearchOpen(false);
+    setQuery('');
+  }, [subTab]);
 
   // Перехват Ctrl+F / Cmd+F для открытия встроенного поиска Reborn
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
-        e.preventDefault();
-        setSearchOpen(true);
-        window.setTimeout(() => {
-          searchInputRef.current?.focus();
-          searchInputRef.current?.select();
-        }, 10);
-      } else if (e.key === 'Escape' && searchOpen) {
+        if (subTab === 'semester' || subTab === 'sessions') {
+          e.preventDefault();
+          if (subTab === 'semester') setSearchOpen(true);
+          window.setTimeout(() => {
+            searchInputRef.current?.focus();
+            searchInputRef.current?.select();
+          }, 10);
+        }
+      } else if (e.key === 'Escape' && (searchOpen || query)) {
         e.preventDefault();
         e.stopPropagation();
         setSearchOpen(false);
@@ -251,7 +298,7 @@ export function MarksView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [searchOpen]);
+  }, [searchOpen, query, subTab]);
   const [exportingPng, setExportingPng] = useState(false);
   const [updatesModal, setUpdatesModal] = useState<{
     subject: string;
@@ -272,6 +319,17 @@ export function MarksView({
     queryFn: fetchLiveMarksDiploma,
     enabled: subTab === 'diploma' && !demoMode,
   });
+
+  useEffect(() => {
+    if (!diplomaQuery.data || demoMode || !onDiplomaGpaLoaded) return;
+    if (diplomaQuery.data.hasDebts) {
+      onDiplomaGpaLoaded('debts');
+    } else if (diplomaQuery.data.gradedCount > 0) {
+      onDiplomaGpaLoaded(diplomaQuery.data.gpa.toFixed(2));
+    } else {
+      onDiplomaGpaLoaded('none');
+    }
+  }, [diplomaQuery.data, demoMode, onDiplomaGpaLoaded]);
 
   const q = query.trim().toLowerCase();
 
@@ -310,23 +368,104 @@ export function MarksView({
     [marks.subjects, q],
   );
 
-  const currentGpa = useMemo(() => calculateEstimatedGpa(marks.subjects), [marks.subjects]);
-
-  const gradeCounts = useMemo(() => {
-    let five = 0;
-    let four = 0;
-    let three = 0;
-    let pass = 0;
-    for (const s of history) {
-      for (const g of s.grades) {
-        if (g.numericValue === 5) five += 1;
-        else if (g.numericValue === 4) four += 1;
-        else if (g.numericValue === 3) three += 1;
-        else if (g.grade.toLowerCase().includes('зач')) pass += 1;
+  // Данные для модалки «Топ предметов» (1-в-1 с ЕТИС REBORN current.js)
+  const topSubjects = useMemo(() => {
+    const list: { id: string; name: string; current: number; max: number; percent: number }[] = [];
+    for (const subject of marks.subjects) {
+      const ratingGraded = subject.checkpoints.filter(
+        (cp) =>
+          !/^(всего|итого)(?:[\s:–—-]|$)/i.test(cp.theme.trim()) &&
+          !cp.isUnknown &&
+          cp.maxScore > 0 &&
+          !/входн/i.test(cp.controlType ?? ''),
+      );
+      const current =
+        Math.round(
+          ratingGraded.reduce((acc, cp) => acc + (cp.isAbsent ? 0 : cp.points), 0) * 10,
+        ) / 10;
+      const max =
+        Math.round(ratingGraded.reduce((acc, cp) => acc + cp.maxScore, 0) * 10) / 10;
+      if (max > 0) {
+        const cleanName = subject.name.replace(/\[.*?\]/g, '').trim();
+        list.push({
+          id: subject.id,
+          name: cleanName,
+          current,
+          max,
+          percent: Math.round((current / max) * 100),
+        });
       }
     }
-    return { five, four, three, pass };
+    return list.sort((a, b) => b.percent - a.percent || b.current - a.current);
+  }, [marks.subjects]);
+
+  // Данные для модалки «Аналитика успеваемости» (1-в-1 с ЕТИС REBORN session.js)
+  const sessionAnalytics = useMemo(() => {
+    let excellent = 0;
+    let pass = 0;
+    let good = 0;
+    let satisfactory = 0;
+    let debts = 0;
+    let termWord = 'семестр';
+
+    const terms: { num: number; avg: number; title: string }[] = [];
+
+    for (const sem of history) {
+      if (sem.title.toLowerCase().includes('триместр')) termWord = 'триместр';
+      let sum = 0;
+      let count = 0;
+
+      for (const g of sem.grades) {
+        const gt = g.grade.trim().toLowerCase();
+        if (!gt || gt === 'н' || gt === '-' || gt === '—' || gt.includes('неизвестно')) continue;
+
+        if (gt.includes('незач') || gt.includes('неуд') || gt === '2' || g.numericValue === 2) {
+          debts += 1;
+          sum += 2;
+          count += 1;
+        } else if (gt.includes('зач')) {
+          pass += 1;
+          sum += 5;
+          count += 1;
+        } else if (g.numericValue === 5 || gt.includes('отл') || gt === '5') {
+          excellent += 1;
+          sum += 5;
+          count += 1;
+        } else if (g.numericValue === 4 || gt.includes('хор') || gt === '4') {
+          good += 1;
+          sum += 4;
+          count += 1;
+        } else if (g.numericValue === 3 || gt.includes('удовл') || gt === '3') {
+          satisfactory += 1;
+          sum += 3;
+          count += 1;
+        }
+      }
+
+      const avg = count > 0 ? Math.round((sum / count) * 100) / 100 : sem.gpa || 0;
+      if (avg > 0) {
+        terms.push({ num: sem.semester, avg, title: sem.title });
+      }
+    }
+
+    terms.sort((a, b) => a.num - b.num);
+    const maxAvg = terms.length > 0 ? Math.max(...terms.map((t) => t.avg)) : 0;
+    const minAvg = terms.length > 0 ? Math.min(...terms.map((t) => t.avg)) : 0;
+    const bestTermsText = terms.filter((t) => t.avg === maxAvg).map((t) => t.num).join(', ');
+    const worstTermsText = terms.filter((t) => t.avg === minAvg).map((t) => t.num).join(', ');
+
+    return {
+      terms,
+      termWord,
+      maxAvg,
+      minAvg,
+      bestTermsText,
+      worstTermsText,
+      counts: { excellent, pass, good, satisfactory, debts },
+    };
   }, [history]);
+
+  const currentGpa = useMemo(() => calculateEstimatedGpa(marks.subjects), [marks.subjects]);
 
   const overallGpa = useMemo(() => {
     const nums = history.flatMap((s) =>
@@ -335,14 +474,6 @@ export function MarksView({
     if (nums.length === 0) return currentGpa;
     return Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100;
   }, [history, currentGpa]);
-
-  const gpaPoints = useMemo(
-    () => [
-      ...history.map((h) => ({ label: `${h.semester} сем`, value: h.gpa })),
-      ...(currentGpa > 0 ? [{ label: `${marks.currentSession} сем*`, value: currentGpa }] : []),
-    ],
-    [history, marks.currentSession, currentGpa],
-  );
 
   const diplomaStats = useMemo(
     () => (diplomaQuery.data ? computeDiplomaStats(diplomaQuery.data.blocks) : null),
@@ -382,7 +513,26 @@ export function MarksView({
     }
   };
 
+  const shareOrDownloadPng = async (blob: Blob, fileName: string, title: string) => {
+    const file = new File([blob], fileName, { type: 'image/png' });
+    if (window.innerWidth <= 960 && navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file], title });
+        return;
+      } catch {
+        // fallback к скачиванию
+      }
+    }
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
   const handleDownloadAnalyticsPng = async () => {
+    if (sessionAnalytics.terms.length === 0) return;
     setExportingPng(true);
     try {
       const resolved = resolveTheme(settings.theme, {
@@ -393,39 +543,102 @@ export function MarksView({
         scheduleEnd: settings.themeScheduleEnd,
       });
       const isDark = resolved !== 'light';
+      const isOled = resolved === 'night';
       const palette =
         settings.accent.separateThemeColors && isDark
           ? settings.accent.darkColors
           : settings.accent.lightColors;
 
       const blob = await renderAnalyticsToPngBlob({
-        overallGpa,
-        currentGpa,
-        counts: gradeCounts,
-        points: gpaPoints,
+        terms: sessionAnalytics.terms,
+        termWord: sessionAnalytics.termWord,
+        bestTermsText: sessionAnalytics.bestTermsText,
+        bestAvg: sessionAnalytics.maxAvg,
+        worstTermsText: sessionAnalytics.worstTermsText,
+        worstAvg: sessionAnalytics.minAvg,
+        counts: sessionAnalytics.counts,
         watermark: settings.screenshotWatermark,
         isDark,
+        isOled,
         accentPrimary: palette[0],
-        accentSecondary: settings.accent.useGradient ? palette[1] : palette[0],
       });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `etis-gpa-analytics.png`;
-      a.click();
-      URL.revokeObjectURL(url);
+      await shareOrDownloadPng(blob, 'EtisAnalytics.png', 'Аналитика успеваемости');
     } finally {
       setExportingPng(false);
     }
   };
 
-  const gradedTotal = gradeCounts.five + gradeCounts.four + gradeCounts.three;
-  const fivePct = gradedTotal > 0 ? Math.round((gradeCounts.five / gradedTotal) * 100) : 0;
+  const handleDownloadTopSubjectsPng = async () => {
+    if (topSubjects.length === 0) return;
+    setExportingPng(true);
+    try {
+      const resolved = resolveTheme(settings.theme, {
+        themeSwitchMode: settings.themeSwitchMode,
+        oledNight: settings.oledNight,
+        manualTheme: settings.manualTheme,
+        scheduleStart: settings.themeScheduleStart,
+        scheduleEnd: settings.themeScheduleEnd,
+      });
+      const isDark = resolved !== 'light';
+      const isOled = resolved === 'night';
+      const blob = await renderTopSubjectsToPngBlob({
+        items: topSubjects,
+        title: `Топ предметов ${selectedSem} семестра`,
+        watermark: settings.screenshotWatermark,
+        isDark,
+        isOled,
+      });
+      await shareOrDownloadPng(blob, 'EtisTopSubjects.png', 'Топ предметов');
+    } finally {
+      setExportingPng(false);
+    }
+  };
+
+  // Координаты кривой для SVG-графика «Динамика среднего балла»
+  const chartGeometry = useMemo(() => {
+    const terms = sessionAnalytics.terms;
+    const plotX = 34;
+    const plotY = 16;
+    const plotW = 508;
+    const plotH = 142;
+
+    const pts = terms.map((t, i) => ({
+      x: plotX + (terms.length === 1 ? plotW / 2 : (i * plotW) / (terms.length - 1)),
+      y: plotY + plotH - ((Math.max(2, Math.min(5, t.avg)) - 2) / 3) * plotH,
+      num: t.num,
+      avg: t.avg,
+    }));
+
+    let linePath = '';
+    if (pts.length === 1) {
+      linePath = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+    } else if (pts.length > 1) {
+      linePath = `M ${pts[0].x.toFixed(1)} ${pts[0].y.toFixed(1)}`;
+      for (let i = 0; i < pts.length - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(pts.length - 1, i + 2)];
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = p1.y + (p2.y - p0.y) / 6;
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = p2.y - (p3.y - p1.y) / 6;
+        linePath += ` C ${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${p2.x.toFixed(1)} ${p2.y.toFixed(1)}`;
+      }
+    }
+
+    const areaPath =
+      pts.length > 1
+        ? `${linePath} L ${pts[pts.length - 1].x.toFixed(1)} ${(plotY + plotH).toFixed(1)} L ${pts[0].x.toFixed(1)} ${(plotY + plotH).toFixed(1)} Z`
+        : '';
+
+    return { plotX, plotY, plotW, plotH, pts, linePath, areaPath };
+  }, [sessionAnalytics.terms]);
 
   return (
     <div className="reborn-main">
       {/* 1-я капсула: 4 вкладки */}
-      <div className="segmented-capsule">
+      <div className="segmented-capsule" ref={topTabsRef}>
         {GRADES_TABS.map((t, idx) => {
           const showSep =
             idx > 0 && t.id !== subTab && GRADES_TABS[idx - 1].id !== subTab;
@@ -443,72 +656,136 @@ export function MarksView({
         })}
       </div>
 
-      {/* 2-я строка: Единая внешняя капсула, внутри неё капсула семестров + капсула [🔍 | 🏆]; при поиске (или Ctrl+F) серая пилюля + отдельный круглый X */}
-      <div className={`semester-unified-bar ${searchOpen ? 'is-searching' : ''}`}>
-        {searchOpen ? (
-          <div className="reborn-toolbar-search-row">
-            <div className="toolbar-search-pill">
-              <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
-              <input
-                ref={searchInputRef}
-                autoFocus
-                placeholder="Поиск..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
+      {/* 2-я строка для «Оценки в семестре»: [ семестры 1..N ] + [ 🔍 | 🏆 Топ предметов ] */}
+      {subTab === 'semester' && (
+        <div className={`semester-unified-bar ${searchOpen ? 'is-searching' : ''}`}>
+          {searchOpen ? (
+            <div className="reborn-toolbar-search-row">
+              <div className="toolbar-search-pill">
+                <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
+                <input
+                  ref={searchInputRef}
+                  autoFocus
+                  placeholder="Поиск..."
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
+              <button
+                type="button"
+                className="toolbar-search-close-circle"
+                onClick={() => {
+                  setQuery('');
+                  setSearchOpen(false);
+                }}
+                title="Закрыть поиск (Esc)"
+              >
+                <X size={16} />
+              </button>
             </div>
+          ) : (
+            <>
+              <div className="semester-inner-track" ref={semTrackRef}>
+                {semestersList.map((semNum, idx) => {
+                  const showSep =
+                    idx > 0 && semNum !== selectedSem && semestersList[idx - 1] !== selectedSem;
+                  return (
+                    <div key={semNum} style={{ display: 'contents' }}>
+                      {showSep && <span className="tab-sep" />}
+                      <button
+                        className={`semester-seg-btn ${selectedSem === semNum ? 'active' : ''}`}
+                        onClick={() => handleSelectSem(semNum)}
+                      >
+                        {selectedSem === semNum ? `${semNum} семестр` : semNum}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className={`semester-actions-inner-pill ${topSubjects.length === 0 ? 'single' : ''}`}>
+                <button
+                  type="button"
+                  onClick={() => setSearchOpen(true)}
+                  title="Поиск по предметам и темам (Ctrl+F)"
+                >
+                  <MagnifyingGlass size={16} weight="regular" />
+                </button>
+                {topSubjects.length > 0 && (
+                  <>
+                    <span className="pill-sep" />
+                    <button
+                      type="button"
+                      onClick={() => setTopSubjectsOpen(true)}
+                      title="Топ предметов"
+                    >
+                      <Trophy size={16} weight="regular" />
+                    </button>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {/* 2-я строка для «Оценки за сессии»: ТОЛЬКО поиск + кнопка аналитики успеваемости (как на скрине Reborn) */}
+      {subTab === 'sessions' && (
+        <div className="sessions-controls-row">
+          <div className="pill-search-box sessions-search-input">
+            <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
+            <input
+              ref={searchInputRef}
+              placeholder="Поиск"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {query && (
+              <button
+                type="button"
+                className="sessions-search-clear"
+                onClick={() => setQuery('')}
+                title="Очистить"
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+          {sessionAnalytics.terms.length > 0 && (
             <button
               type="button"
-              className="toolbar-search-close-circle"
-              onClick={() => {
-                setQuery('');
-                setSearchOpen(false);
-              }}
-              title="Закрыть поиск (Esc)"
+              className="sessions-analytics-btn"
+              onClick={() => setAnalyticsOpen(true)}
+              title="Аналитика успеваемости"
             >
-              <X size={16} />
+              <ChartLineUp size={19} weight="bold" />
             </button>
-          </div>
-        ) : (
-          <>
-            <div className="semester-inner-track">
-              {semestersList.map((semNum, idx) => {
-                const showSep =
-                  idx > 0 && semNum !== selectedSem && semestersList[idx - 1] !== selectedSem;
-                return (
-                  <div key={semNum} style={{ display: 'contents' }}>
-                    {showSep && <span className="tab-sep" />}
-                    <button
-                      className={`semester-seg-btn ${selectedSem === semNum ? 'active' : ''}`}
-                      onClick={() => handleSelectSem(semNum)}
-                    >
-                      {selectedSem === semNum ? `${semNum} семестр` : semNum}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+          )}
+        </div>
+      )}
 
-            <div className="semester-actions-inner-pill">
-              <button
-                type="button"
-                onClick={() => setSearchOpen(true)}
-                title="Поиск по предметам и темам (Ctrl+F)"
-              >
-                <MagnifyingGlass size={16} weight="regular" />
-              </button>
-              <span className="pill-sep" />
-              <button
-                type="button"
-                onClick={() => setAnalyticsOpen(true)}
-                title="Топ / Аналитика GPA"
-              >
-                <Trophy size={16} weight="regular" />
-              </button>
-            </div>
-          </>
-        )}
-      </div>
+      {/* 2-я строка для «Итоговый рейтинг за семестр»: только выбор семестра (без поиска и топа) */}
+      {subTab === 'rating' && semestersList.length > 1 && (
+        <div className="semester-unified-bar">
+          <div className="semester-inner-track" ref={semTrackRef}>
+            {semestersList.map((semNum, idx) => {
+              const showSep =
+                idx > 0 && semNum !== selectedSem && semestersList[idx - 1] !== selectedSem;
+              return (
+                <div key={semNum} style={{ display: 'contents' }}>
+                  {showSep && <span className="tab-sep" />}
+                  <button
+                    className={`semester-seg-btn ${selectedSem === semNum ? 'active' : ''}`}
+                    onClick={() => handleSelectSem(semNum)}
+                  >
+                    {selectedSem === semNum ? `${semNum} семестр` : semNum}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* Вкладка 1: Оценки за сессии */}
       {subTab === 'sessions' && (
@@ -776,13 +1053,33 @@ export function MarksView({
         </div>
       )}
 
-      {/* Вкладка 3: Итоговый рейтинг за семестр */}
+      {/* Вкладка 3: Итоговый рейтинг за семестр (Reborn 1-в-1) */}
       {subTab === 'rating' && (
-        <>
+        <div key={`marks-rating-${selectedSem}`} className="reborn-stagger tt-days-stack">
           {demoMode ? (
-            <div className="reborn-card muted">
-              В демо-режиме итоговый рейтинг группы не загружается — войдите в ЕТИС для просмотра реальной позиции.
-            </div>
+            <>
+              <div className="reborn-card grades-table-card">
+                <div className="grades-table-head">
+                  <span>СОВОКУПНОСТЬ СТУДЕНТОВ</span>
+                  <span>РЕЙТИНГ</span>
+                </div>
+                {[
+                  { group: 'Группа ПМИ-3-2026', val: '3 из 28', p: 92 },
+                  { group: 'Курс направления «Прикладная математика и информатика»', val: '11 из 84', p: 88 },
+                  { group: 'Институт компьютерных наук и технологий (3 курс)', val: '38 из 240', p: 84 },
+                ].map((r, i) => {
+                  const st = getRatingPercentileStyle(r.p);
+                  return (
+                    <div key={i} className="grades-row">
+                      <span className="topic-link">{r.group}</span>
+                      <span className="cp-score-pill" style={{ background: st.bg, color: st.color }}>
+                        {r.val}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </>
           ) : (
             <>
               {ratingQuery.isLoading && <MarksSkeletonList />}
@@ -792,24 +1089,90 @@ export function MarksView({
                 </div>
               )}
               {ratingQuery.data && (
-                <GenericMarksBlocks blocks={ratingQuery.data.blocks} query={query} />
+                <>
+                  {ratingQuery.data.rows.length > 0 ? (
+                    <div className="reborn-card grades-table-card">
+                      <div className="grades-table-head">
+                        <span>СОВОКУПНОСТЬ СТУДЕНТОВ</span>
+                        <span>МЕСТО В РЕЙТИНГЕ</span>
+                      </div>
+                      {ratingQuery.data.rows
+                        .filter((r) => !q || r.group.toLowerCase().includes(q))
+                        .map((row, ri) => {
+                          const st = getRatingPercentileStyle(row.percentile);
+                          return (
+                            <div key={ri} className="grades-row">
+                              <span className="topic-link">{row.group}</span>
+                              <span
+                                className="cp-score-pill"
+                                style={{ background: st.bg, color: st.color }}
+                              >
+                                {row.valueText}
+                              </span>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  ) : ratingQuery.data.blocks.length > 0 ? (
+                    <GenericMarksBlocks blocks={ratingQuery.data.blocks} query={query} />
+                  ) : (
+                    <div className="reborn-card reborn-empty-state">
+                      <Hourglass size={36} color="var(--color-text-secondary)" weight="duotone" />
+                      <div className="reborn-empty-title">Данных пока нет</div>
+                    </div>
+                  )}
+
+                  {ratingQuery.data.noticeLines.length > 0 && (
+                    <div className="reborn-card marks-notice-card">
+                      <div className="marks-notice-head">
+                        <Info size={20} color="var(--color-accent-primary)" weight="duotone" />
+                        <span>Порядок уточнения оценок</span>
+                      </div>
+                      {ratingQuery.data.noticeLines.map((line, i) => (
+                        <p key={i} className="marks-notice-p">
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
-        </>
+        </div>
       )}
 
-      {/* Вкладка 4: Оценки в диплом */}
+      {/* Вкладка 4: Оценки в диплом (Reborn 1-в-1) */}
       {subTab === 'diploma' && (
-        <>
+        <div key="marks-diploma" className="reborn-stagger tt-days-stack">
           {demoMode ? (
-            <div className="reborn-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <div style={{ fontWeight: 700 }}>Средний балл диплома (демо)</div>
-                <div className="muted">Отлично: {gradeCounts.five} · Хорошо: {gradeCounts.four} · Удовл.: {gradeCounts.three}</div>
+            <>
+              <div className="subject-outer-header">
+                <span className="subject-outer-title">Выписка оценок к диплому</span>
+                <div
+                  className="score-total-pill"
+                  style={{
+                    background: 'var(--color-green)',
+                    color: '#ffffff',
+                    boxShadow: overallGpa >= 4.75 ? '0 0 0 2px #FFD700' : undefined,
+                  }}
+                >
+                  {overallGpa.toFixed(2)} / 5
+                </div>
               </div>
-              <span className="gpa-pill">{overallGpa.toFixed(2)} / 5</span>
-            </div>
+              <div className="reborn-card grades-table-card">
+                <div className="grades-table-head">
+                  <span>ДИСЦИПЛИНА</span>
+                  <span>ОЦЕНКА</span>
+                </div>
+                {history.flatMap((s) => s.grades).slice(0, 8).map((g) => (
+                  <div key={g.id} className="grades-row">
+                    <span className="topic-link">{g.subject}</span>
+                    <span className={`grade-badge ${getGradeBadgeClass(g.grade)}`}>{g.grade}</span>
+                  </div>
+                ))}
+              </div>
+            </>
           ) : (
             <>
               {diplomaQuery.isLoading && <MarksSkeletonList />}
@@ -818,26 +1181,116 @@ export function MarksView({
                   Ошибка загрузки оценок в диплом: {(diplomaQuery.error as Error).message}
                 </div>
               )}
-              {diplomaStats && diplomaStats.graded > 0 && (
-                <div className="reborn-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>
-                      Средний балл в диплом · {diplomaStats.fivePercent}% пятёрок
-                    </div>
-                    <div className="muted">
-                      5: {diplomaStats.five} · 4: {diplomaStats.four} · 3: {diplomaStats.three} · Зачётов: {diplomaStats.pass}
-                      {diplomaStats.redDiplomaEligible ? ' · Идёте на красный диплом!' : ''}
-                    </div>
-                  </div>
-                  <span className="gpa-pill">{diplomaStats.gpa.toFixed(2)} / 5</span>
-                </div>
-              )}
               {diplomaQuery.data && (
-                <GenericMarksBlocks blocks={diplomaQuery.data.blocks} query={query} />
+                <>
+                  <div className="subject-outer-header">
+                    <span className="subject-outer-title">Выписка оценок к диплому</span>
+                    {diplomaQuery.data.hasDebts ? (
+                      <div
+                        className="score-total-pill"
+                        style={{ background: 'var(--color-red)', color: '#ffffff' }}
+                      >
+                        ЕСТЬ ДОЛГИ
+                      </div>
+                    ) : diplomaQuery.data.gradedCount > 0 ? (
+                      <div
+                        className="score-total-pill"
+                        style={{
+                          background:
+                            diplomaQuery.data.gpa < 3.05
+                              ? '#FFCC00'
+                              : diplomaQuery.data.gpa < 4.05
+                                ? '#8BC34A'
+                                : 'var(--color-green)',
+                          color: diplomaQuery.data.gpa < 3.05 ? '#111111' : '#ffffff',
+                          boxShadow:
+                            diplomaQuery.data.gpa >= 4.75 ? '0 0 0 2px #FFD700' : undefined,
+                        }}
+                      >
+                        {diplomaQuery.data.gpa.toFixed(2)} / 5
+                      </div>
+                    ) : (
+                      <div
+                        className="score-total-pill"
+                        style={{
+                          background: 'var(--color-highlight)',
+                          color: 'var(--color-text-secondary)',
+                        }}
+                      >
+                        Нет оценок
+                      </div>
+                    )}
+                  </div>
+
+                  {diplomaQuery.data.gradedCount > 0 && (
+                    <div className="reborn-card" style={{ padding: '14px 18px', fontSize: '0.86rem' }}>
+                      <strong>{diplomaQuery.data.fivePercent}% пятёрок</strong>
+                      <span className="muted">
+                        {' '}
+                        · 5: {diplomaQuery.data.fiveCount} · 4: {diplomaQuery.data.fourCount} · 3:{' '}
+                        {diplomaQuery.data.threeCount} · Зачётов: {diplomaQuery.data.passCount}
+                        {diplomaQuery.data.redDiplomaEligible ? ' · Идёте на красный диплом!' : ''}
+                      </span>
+                    </div>
+                  )}
+
+                  {diplomaQuery.data.rows.length > 0 ? (
+                    <div className="reborn-card grades-table-card">
+                      <div className="grades-table-head">
+                        <span>ДИСЦИПЛИНА</span>
+                        <span>ОЦЕНКА</span>
+                      </div>
+                      {diplomaQuery.data.rows
+                        .filter((r) => !q || r.subject.toLowerCase().includes(q))
+                        .map((row, ri) => {
+                          const st = getDiplomaPillStyle(row.tone);
+                          return (
+                            <div key={ri} className="grades-row">
+                              <div>
+                                <div className="topic-link">{row.subject}</div>
+                                {row.hours && (
+                                  <div className="muted" style={{ fontSize: '0.78rem', marginTop: 2 }}>
+                                    {row.hours}
+                                  </div>
+                                )}
+                              </div>
+                              <span
+                                className="cp-score-pill"
+                                style={{ background: st.bg, color: st.color }}
+                              >
+                                {row.grade}
+                              </span>
+                            </div>
+                          );
+                        })}
+                    </div>
+                  ) : diplomaStats && diplomaQuery.data.blocks.length > 0 ? (
+                    <GenericMarksBlocks blocks={diplomaQuery.data.blocks} query={query} />
+                  ) : (
+                    <div className="reborn-card reborn-empty-state">
+                      <Hourglass size={36} color="var(--color-text-secondary)" weight="duotone" />
+                      <div className="reborn-empty-title">Данных пока нет</div>
+                    </div>
+                  )}
+
+                  {diplomaQuery.data.noticeLines.length > 0 && (
+                    <div className="reborn-card marks-notice-card">
+                      <div className="marks-notice-head">
+                        <Info size={20} color="var(--color-accent-primary)" weight="duotone" />
+                        <span>Правила расчёта</span>
+                      </div>
+                      {diplomaQuery.data.noticeLines.map((line, i) => (
+                        <p key={i} className="marks-notice-p">
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                  )}
+                </>
               )}
             </>
           )}
-        </>
+        </div>
       )}
 
       {/* Модалка истории изменений балла КТ */}
@@ -893,104 +1346,301 @@ export function MarksView({
         </div>
       )}
 
-      {/* Модалка Аналитики GPA + PNG-экспорт */}
+      {/* Модалка 1: «Топ предметов» (из вкладки «Оценки в семестре», Reborn 1-в-1 со скрином 1) */}
+      {topSubjectsOpen && (
+        <div className="modal-backdrop" onClick={() => setTopSubjectsOpen(false)}>
+          <div
+            className="modal-panel reborn-analytics-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="drawer-handle modal-sheet-handle" />
+            <div className="reborn-analytics-header">
+              <h3 className="modal-pane-title">Топ предметов семестра</h3>
+              <div className="reborn-analytics-header-actions">
+                {topSubjects.length > 0 && (
+                  <button
+                    type="button"
+                    className="modal-sheet-close-btn"
+                    onClick={handleDownloadTopSubjectsPng}
+                    disabled={exportingPng}
+                    title="Поделиться / сохранить PNG"
+                  >
+                    {exportingPng ? <SpinnerGap size={20} className="spin-icon" /> : <Export size={20} />}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="modal-sheet-close-btn"
+                  onClick={() => setTopSubjectsOpen(false)}
+                  title="Закрыть"
+                >
+                  <X size={21} />
+                </button>
+              </div>
+            </div>
+
+            <div className="reborn-analytics-body">
+              {topSubjects.length === 0 ? (
+                <div className="muted" style={{ textAlign: 'center', padding: '36px 12px' }}>
+                  Недостаточно данных (баллов) для построения рейтинга.
+                </div>
+              ) : (
+                <div className="reborn-leaderboard-list">
+                  {topSubjects.map((subj, idx) => {
+                    const rankClass =
+                      idx === 0
+                        ? 'rank-1'
+                        : idx === 1
+                          ? 'rank-2'
+                          : idx === 2
+                            ? 'rank-3'
+                            : '';
+                    const pill = getScoreCapsuleStyle(subj.percent, 100);
+                    return (
+                      <div key={subj.id} className="reborn-leaderboard-item">
+                        <div className={`reborn-leaderboard-rank ${rankClass}`}>{idx + 1}</div>
+                        <div className="reborn-leaderboard-info">
+                          <div className="reborn-leaderboard-name">{subj.name}</div>
+                          <div className="reborn-leaderboard-meta">
+                            Набрано: {subj.current} из {subj.max}
+                          </div>
+                        </div>
+                        <span
+                          className="reborn-leaderboard-pct"
+                          style={{ background: pill.bg, color: pill.color }}
+                        >
+                          {subj.percent}%
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Модалка 2: «Аналитика успеваемости» (из вкладки «Оценки за сессии», Reborn 1-в-1 со скрином 2) */}
       {analyticsOpen && (
         <div className="modal-backdrop" onClick={() => setAnalyticsOpen(false)}>
-          <div className="modal-panel" style={{ maxWidth: 600 }} onClick={(e) => e.stopPropagation()}>
-            <div className="modal-header">
-              <h3 className="modal-pane-title">Аналитика и рейтинг GPA</h3>
-              <div style={{ display: 'flex', gap: 8 }}>
+          <div
+            className="modal-panel reborn-analytics-modal"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="drawer-handle modal-sheet-handle" />
+            <div className="reborn-analytics-header">
+              <h3 className="modal-pane-title">Аналитика успеваемости</h3>
+              <div className="reborn-analytics-header-actions">
+                {sessionAnalytics.terms.length > 0 && (
+                  <button
+                    type="button"
+                    className="modal-sheet-close-btn"
+                    onClick={handleDownloadAnalyticsPng}
+                    disabled={exportingPng}
+                    title="Поделиться / сохранить PNG"
+                  >
+                    {exportingPng ? <SpinnerGap size={20} className="spin-icon" /> : <Export size={20} />}
+                  </button>
+                )}
                 <button
-                  className="btn btn-gradient"
-                  onClick={handleDownloadAnalyticsPng}
-                  disabled={exportingPng}
-                  title="Сохранить карточку аналитики в PNG"
+                  type="button"
+                  className="modal-sheet-close-btn"
+                  onClick={() => setAnalyticsOpen(false)}
+                  title="Закрыть"
                 >
-                  <DownloadSimple size={15} /> {exportingPng ? 'PNG…' : 'PNG'}
-                </button>
-                <button className="btn" onClick={() => setAnalyticsOpen(false)}>
-                  <X size={16} />
+                  <X size={21} />
                 </button>
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10, marginBottom: 12 }}>
-              <div className="reborn-card" style={{ padding: 14 }}>
-                <div className="muted">Общий GPA</div>
-                <div style={{ fontSize: '1.65rem', fontWeight: 800, color: 'var(--color-green)' }}>
-                  {overallGpa.toFixed(2)}
+            <div className="reborn-analytics-body">
+              {sessionAnalytics.terms.length === 0 ? (
+                <div className="muted" style={{ textAlign: 'center', padding: '36px 12px' }}>
+                  Недостаточно данных с оценками для построения аналитики.
                 </div>
-              </div>
-              <div className="reborn-card" style={{ padding: 14 }}>
-                <div className="muted">Прогноз семестра</div>
-                <div style={{ fontSize: '1.65rem', fontWeight: 800, color: 'var(--color-accent-primary)' }}>
-                  {currentGpa.toFixed(2)}
+              ) : (
+                <div className="analytics-bento-shell">
+                  {/* 1. График: Динамика среднего балла */}
+                  <div className="analytics-bento-tile">
+                    <div className="analytics-tile-eyebrow">ДИНАМИКА СРЕДНЕГО БАЛЛА</div>
+                    <div className="analytics-chart-wrap">
+                      <svg viewBox="0 0 560 186" className="analytics-svg">
+                        <defs>
+                          <linearGradient id="etisGpaAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stopColor="var(--color-accent-primary)" stopOpacity="0.34" />
+                            <stop offset="100%" stopColor="var(--color-accent-primary)" stopOpacity="0.02" />
+                          </linearGradient>
+                        </defs>
+
+                        {[2, 3, 4, 5].map((lvl) => {
+                          const gy =
+                            chartGeometry.plotY +
+                            chartGeometry.plotH -
+                            ((lvl - 2) / 3) * chartGeometry.plotH;
+                          return (
+                            <g key={lvl}>
+                              <line
+                                x1={chartGeometry.plotX}
+                                y1={gy}
+                                x2={chartGeometry.plotX + chartGeometry.plotW}
+                                y2={gy}
+                                stroke="var(--color-divider)"
+                                strokeWidth="1"
+                              />
+                              <text
+                                x={chartGeometry.plotX - 14}
+                                y={gy + 4}
+                                textAnchor="end"
+                                fontSize="11.5"
+                                fontWeight="700"
+                                fill="var(--color-text-secondary)"
+                              >
+                                {lvl}
+                              </text>
+                            </g>
+                          );
+                        })}
+
+                        {chartGeometry.areaPath && (
+                          <path d={chartGeometry.areaPath} fill="url(#etisGpaAreaGrad)" />
+                        )}
+
+                        {chartGeometry.linePath && (
+                          <path
+                            d={chartGeometry.linePath}
+                            fill="none"
+                            stroke="var(--color-accent-primary)"
+                            strokeWidth="3"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        )}
+
+                        {chartGeometry.pts.map((pt, i) => {
+                          const isHovered = hoveredTermIdx === i;
+                          return (
+                            <g
+                              key={`${pt.num}-${i}`}
+                              style={{ cursor: 'pointer' }}
+                              onMouseEnter={() => setHoveredTermIdx(i)}
+                              onMouseLeave={() => setHoveredTermIdx(null)}
+                              onClick={() => setHoveredTermIdx(isHovered ? null : i)}
+                            >
+                              <circle cx={pt.x} cy={pt.y} r="14" fill="transparent" />
+                              <circle
+                                cx={pt.x}
+                                cy={pt.y}
+                                r={isHovered ? 6 : 4.5}
+                                fill="var(--color-accent-primary)"
+                                stroke="#ffffff"
+                                strokeWidth="2"
+                              />
+                              <text
+                                x={pt.x}
+                                y={chartGeometry.plotY + chartGeometry.plotH + 22}
+                                textAnchor="middle"
+                                fontSize="11.5"
+                                fontWeight="700"
+                                fill="var(--color-text-secondary)"
+                              >
+                                {pt.num}
+                              </text>
+                            </g>
+                          );
+                        })}
+                      </svg>
+
+                      {hoveredTermIdx !== null && chartGeometry.pts[hoveredTermIdx] && (
+                        <div className="analytics-chart-tooltip">
+                          <strong>
+                            {chartGeometry.pts[hoveredTermIdx].num}-й {sessionAnalytics.termWord}
+                          </strong>
+                          <span>Ср. балл: {chartGeometry.pts[hoveredTermIdx].avg.toFixed(2)}</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* 2. Лучший и худший семестр */}
+                  <div className="analytics-bento-row-2">
+                    <div className="analytics-bento-tile analytics-term-tile">
+                      <span className="analytics-tile-eyebrow">
+                        ЛУЧШИЙ {sessionAnalytics.termWord.toUpperCase()}
+                      </span>
+                      <div className="analytics-term-val-row">
+                        <span className="analytics-term-num">
+                          {sessionAnalytics.bestTermsText || '—'}
+                        </span>
+                        <span className="analytics-gpa-pill is-good">
+                          {sessionAnalytics.maxAvg.toFixed(1)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="analytics-bento-tile analytics-term-tile">
+                      <span className="analytics-tile-eyebrow">
+                        ХУДШИЙ {sessionAnalytics.termWord.toUpperCase()}
+                      </span>
+                      <div className="analytics-term-val-row">
+                        <span className="analytics-term-num">
+                          {sessionAnalytics.worstTermsText || '—'}
+                        </span>
+                        <span className="analytics-gpa-pill is-bad">
+                          {sessionAnalytics.minAvg.toFixed(1)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 3. Всего оценок (5 цветных плиток Reborn) */}
+                  <div className="analytics-bento-tile">
+                    <span className="analytics-tile-eyebrow">ВСЕГО ОЦЕНОК</span>
+                    <div className="analytics-counts-grid">
+                      {sessionAnalytics.counts.excellent > 0 && (
+                        <div className="analytics-count-tile is-excellent">
+                          <span className="analytics-count-num">
+                            {sessionAnalytics.counts.excellent}
+                          </span>
+                          <span className="analytics-count-label">ОТЛИЧНО</span>
+                        </div>
+                      )}
+                      {sessionAnalytics.counts.pass > 0 && (
+                        <div className="analytics-count-tile is-pass">
+                          <span className="analytics-count-num">
+                            {sessionAnalytics.counts.pass}
+                          </span>
+                          <span className="analytics-count-label">ЗАЧЕТ</span>
+                        </div>
+                      )}
+                      {sessionAnalytics.counts.good > 0 && (
+                        <div className="analytics-count-tile is-good">
+                          <span className="analytics-count-num">
+                            {sessionAnalytics.counts.good}
+                          </span>
+                          <span className="analytics-count-label">ХОРОШО</span>
+                        </div>
+                      )}
+                      {sessionAnalytics.counts.satisfactory > 0 && (
+                        <div className="analytics-count-tile is-sat">
+                          <span className="analytics-count-num">
+                            {sessionAnalytics.counts.satisfactory}
+                          </span>
+                          <span className="analytics-count-label">УДОВЛ.</span>
+                        </div>
+                      )}
+                      {sessionAnalytics.counts.debts > 0 && (
+                        <div className="analytics-count-tile is-debt">
+                          <span className="analytics-count-num">
+                            {sessionAnalytics.counts.debts}
+                          </span>
+                          <span className="analytics-count-label">ДОЛГИ</span>
+                        </div>
+                      )}
+                    </div>
+                  </div>
                 </div>
-              </div>
-            </div>
-
-            <div className="modal-group-card" style={{ marginBottom: 12 }}>
-              <div className="modal-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-                <span className="grade-badge g5">5: {gradeCounts.five}</span>
-                <span className="grade-badge g4">4: {gradeCounts.four}</span>
-                <span className="grade-badge g3">3: {gradeCounts.three}</span>
-                <span className="grade-badge pass">Зачёты: {gradeCounts.pass}</span>
-                {gradedTotal > 0 && (
-                  <span className="muted" style={{ marginLeft: 'auto', fontWeight: 600 }}>
-                    Пятёрок: {fivePct}% {gradeCounts.three === 0 && fivePct >= 75 ? '🎓' : ''}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="modal-group-card" style={{ padding: 16 }}>
-              <div className="muted" style={{ marginBottom: 8 }}>Динамика среднего балла по семестрам</div>
-              <svg viewBox="0 0 360 130" style={{ width: '100%', height: 140, display: 'block' }}>
-                {[3, 4, 5].map((lvl) => {
-                  const y = 110 - ((lvl - 2) / 3) * 90;
-                  return (
-                    <g key={lvl}>
-                      <line x1="28" y1={y} x2="345" y2={y} stroke="var(--color-divider)" strokeDasharray="4 4" />
-                      <text x="8" y={y + 4} fontSize="10" fill="var(--color-text-secondary)">
-                        {lvl}
-                      </text>
-                    </g>
-                  );
-                })}
-
-                {gpaPoints.length > 1 && (
-                  <polyline
-                    fill="none"
-                    stroke="var(--color-accent-primary)"
-                    strokeWidth="3"
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    points={gpaPoints
-                      .map((p, i) => {
-                        const x = 48 + (i * 280) / Math.max(1, gpaPoints.length - 1);
-                        const y = 110 - ((Math.max(2, Math.min(5, p.value)) - 2) / 3) * 90;
-                        return `${x},${y}`;
-                      })
-                      .join(' ')}
-                  />
-                )}
-
-                {gpaPoints.map((p, i) => {
-                  const x = 48 + (i * 280) / Math.max(1, gpaPoints.length - 1);
-                  const y = 110 - ((Math.max(2, Math.min(5, p.value)) - 2) / 3) * 90;
-                  return (
-                    <g key={p.label}>
-                      <circle cx={x} cy={y} r="5" fill="var(--color-green)" />
-                      <text x={x} y={y - 10} textAnchor="middle" fontSize="11" fontWeight="700" fill="var(--color-text-primary)">
-                        {p.value.toFixed(2)}
-                      </text>
-                      <text x={x} y="126" textAnchor="middle" fontSize="10" fill="var(--color-text-secondary)">
-                        {p.label}
-                      </text>
-                    </g>
-                  );
-                })}
-              </svg>
+              )}
             </div>
           </div>
         </div>

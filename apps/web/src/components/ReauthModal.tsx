@@ -61,7 +61,8 @@ export function ReauthModal({
         if (e.target === e.currentTarget && !loading) onClose();
       }}
     >
-      <div className="modal-card reauth-modal-card" role="dialog" aria-modal="true">
+      <div className="modal-panel reauth-modal-card" role="dialog" aria-modal="true">
+        <div className="drawer-handle modal-sheet-handle" />
         <div className="reauth-header">
           <div className="reauth-brand">
             <img
@@ -80,12 +81,12 @@ export function ReauthModal({
           </div>
           <button
             type="button"
-            className="modal-close-btn"
+            className="modal-sheet-close-btn"
             onClick={onClose}
             disabled={loading}
             title="Закрыть"
           >
-            <X size={18} />
+            <X size={20} />
           </button>
         </div>
 

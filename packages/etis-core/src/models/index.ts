@@ -224,6 +224,7 @@ export interface DiaryNote {
   details?: string;
   carryOver?: boolean;
   dueDate: string;
+  reminder?: string;
   week?: number;
   dayIdx?: number; // 0 = Пн ... 6 = Вс
   isoDate?: string;
@@ -602,4 +603,198 @@ export interface IAboutBlock {
 
 export interface IAboutPage {
   blocks: IAboutBlock[];
+}
+
+/* ==================== ОСТАВШИЕСЯ РАЗДЕЛЫ REBORN ==================== */
+export interface IFeedbackTab {
+  label: string;
+  href: string;
+  active: boolean;
+}
+
+export interface IFeedbackComment {
+  id: string;
+  date: string;
+  subject: string;
+  body: string;
+  tableHeaders?: string[];
+  tableRows?: string[][];
+}
+
+export interface IFeedbackRatingCell {
+  text: string;
+  isLow: boolean;
+  tooltip?: string;
+}
+
+export interface IFeedbackRatingDepartment {
+  name: string;
+  cells: IFeedbackRatingCell[];
+}
+
+export interface IFeedbackRatingGroup {
+  facultyName: string;
+  columns: string[];
+  overallCells: IFeedbackRatingCell[];
+  departments: IFeedbackRatingDepartment[];
+}
+
+export interface IFeedbackPage {
+  activeTab: 'comments' | 'rating' | 'other';
+  tabs: IFeedbackTab[];
+  comments: IFeedbackComment[];
+  ratingTitle?: string;
+  ratingGroups: IFeedbackRatingGroup[];
+  notice?: string;
+}
+
+export interface IBlankFormItem {
+  id: string;
+  title: string;
+  href: string;
+  fileType: 'word' | 'excel' | 'pdf';
+  extensions: { label: string; href: string }[];
+}
+
+export interface IBlankFormSection {
+  id: string;
+  title: string;
+  items: IBlankFormItem[];
+}
+
+export interface IBlankFormsPage {
+  sections: IBlankFormSection[];
+}
+
+export interface IEduCompetencyGroup {
+  id: string;
+  title: string;
+  items: string[];
+  paragraphs: string[];
+}
+
+export interface IEduStandardPage {
+  majorName: string;
+  pdfLabel?: string;
+  pdfHref?: string;
+  groups: IEduCompetencyGroup[];
+}
+
+export interface IPortfolioSection {
+  id: string;
+  key: string;
+  title: string;
+  count: number;
+  headers: string[];
+  rows: { text: string; href?: string; isDownload?: boolean }[][];
+  emptyText?: string;
+}
+
+export interface IPortfolioPage {
+  heading: string;
+  sections: IPortfolioSection[];
+}
+
+export interface ISpecialSurveyItem {
+  id: string;
+  title: string;
+  status: 'active_radio' | 'active_text' | 'completed';
+  completedDate?: string;
+  results?: { question: string; answer: string }[];
+  formAction?: string;
+  meta?: Record<string, string>;
+  usesQueStr?: boolean;
+  canReject?: boolean;
+  questions?: IQuestionnaireQuestion[];
+  textareaName?: string;
+  textareaLabel?: string;
+  commentFieldName?: string;
+  submitLabel?: string;
+}
+
+export interface ISpecialSurveysPage {
+  warnings: string[];
+  introTitle?: string;
+  introBody?: string;
+  surveys: ISpecialSurveyItem[];
+}
+
+export interface ITeacherStatsPage {
+  title: string;
+  headers: string[];
+  rows: string[][];
+  footnotes: string[];
+}
+
+export interface ITeachPlanCalendarEvent {
+  dateRange?: string;
+  desc: string;
+}
+
+export interface ITeachPlanCalendarTerm {
+  title: string;
+  events: ITeachPlanCalendarEvent[];
+}
+
+export interface ITeachPlanFormField {
+  name: string;
+  type: 'checkbox' | 'radio' | 'select' | 'hidden' | 'text';
+  value: string;
+  checked?: boolean;
+  label?: string;
+  options?: { value: string; label: string; selected?: boolean }[];
+}
+
+export interface ITeachPlanExtraData {
+  mode: string;
+  evalPlanHref?: string;
+  planNumber?: string;
+  calendarTerms?: ITeachPlanCalendarTerm[];
+  fclTitle?: string;
+  fclPdfHref?: string;
+  fclRules?: string[];
+  fclVotingStatus?: string;
+  fclVotingClosed?: boolean;
+  eblNotice?: string;
+  tables?: { title?: string; headers: string[]; rows: GenericTableCell[][] }[];
+  formAction?: string;
+  formFields?: ITeachPlanFormField[];
+  submitLabel?: string;
+}
+
+export interface IMarksRatingRow {
+  group: string;
+  valueText: string;
+  currentRank?: number;
+  totalCount?: number;
+  percentile?: number;
+}
+
+export interface IMarksRatingPage {
+  terms: { label: string; term?: string; active: boolean }[];
+  rows: IMarksRatingRow[];
+  noticeLines: string[];
+  blocks: GenericPageBlock[];
+}
+
+export interface IMarksDiplomaRow {
+  subject: string;
+  grade: string;
+  hours?: string;
+  tone: 'g5' | 'g4' | 'g3' | 'g2' | 'pass' | 'unknown';
+}
+
+export interface IMarksDiplomaPage {
+  rows: IMarksDiplomaRow[];
+  gpa: number;
+  hasDebts: boolean;
+  gradedCount: number;
+  fiveCount: number;
+  fourCount: number;
+  threeCount: number;
+  passCount: number;
+  fivePercent: number;
+  redDiplomaEligible: boolean;
+  noticeLines: string[];
+  blocks: GenericPageBlock[];
 }

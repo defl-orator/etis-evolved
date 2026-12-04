@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Alarm,
   ArrowCounterClockwise,
@@ -7,6 +7,7 @@ import {
   ArrowSquareOut,
   Bell,
   BellRinging,
+  BellSlash,
   BookOpen,
   Books,
   Bug,
@@ -25,6 +26,7 @@ import {
   Info,
   Keyboard,
   MapPin,
+  Megaphone,
   MoonStars,
   NotePencil,
   Palette,
@@ -42,6 +44,11 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair } from '@etis-pwa/core';
+import type { AppPublicConfig } from '../api/client';
+import {
+  getSystemNotificationPermission,
+  requestSystemNotificationPermission,
+} from '../features/push';
 import {
   PALETTE_COLORS,
   resolveTheme,
@@ -50,6 +57,7 @@ import {
 import type {
   CustomPairItem,
   MarksColumnsConfig,
+  NotificationHistoryItem,
   PairOverride,
   RebornLocalData,
   RebornSettings,
@@ -76,6 +84,7 @@ function IosToggle({ checked, onChange }: { checked: boolean; onChange: (val: bo
 /* ==================== SETTINGS MODAL ==================== */
 interface SettingsModalProps {
   localData: RebornLocalData;
+  appConfig?: AppPublicConfig | null;
   onUpdateSettings: (patch: Partial<RebornSettings>) => void;
   onRestoreData?: (restored: RebornLocalData) => void;
   onOpenFeedback?: () => void;
@@ -127,6 +136,7 @@ function formatBuildDate(): string {
 
 export function SettingsModal({
   localData,
+  appConfig,
   onUpdateSettings,
   onOpenFeedback,
   onBackToDrawer,
@@ -148,6 +158,7 @@ export function SettingsModal({
   const [savedLogin, setSavedLogin] = useState(
     () => localStorage.getItem('etis_evolved_last_login') ?? '',
   );
+  const [sysNotifPerm, setSysNotifPerm] = useState(() => getSystemNotificationPermission());
 
   const { settings } = localData;
   const { accent } = settings;
@@ -544,6 +555,36 @@ export function SettingsModal({
                   onChange={(v) => onUpdateSettings({ notifyReminders: v })}
                 />
               </div>
+              {sysNotifPerm !== 'unsupported' && (
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Системные пуш-уведомления (PWA)</div>
+                    <div className="modal-row-sub">
+                      {sysNotifPerm === 'granted'
+                        ? 'Разрешены в браузере и на устройстве'
+                        : sysNotifPerm === 'denied'
+                          ? 'Заблокированы в настройках браузера'
+                          : 'Показывать системные уведомления об оценках, объявлениях и дедлайнах'}
+                    </div>
+                  </div>
+                  {sysNotifPerm === 'granted' ? (
+                    <span className="grade-badge g5">Включены</span>
+                  ) : sysNotifPerm === 'denied' ? (
+                    <span className="grade-badge g2">Запрещены</span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="btn btn-gradient"
+                      onClick={async () => {
+                        const res = await requestSystemNotificationPermission();
+                        setSysNotifPerm(res);
+                      }}
+                    >
+                      Разрешить
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -627,6 +668,17 @@ export function SettingsModal({
                 <IosToggle
                   checked={settings.screenshotWatermark}
                   onChange={(v) => onUpdateSettings({ screenshotWatermark: v })}
+                />
+              </div>
+
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Компактный режим</div>
+                  <div className="modal-row-sub">Уменьшает отступы карточек, пар и таблиц</div>
+                </div>
+                <IosToggle
+                  checked={settings.compactMode}
+                  onChange={(v) => onUpdateSettings({ compactMode: v })}
                 />
               </div>
 
@@ -1062,10 +1114,11 @@ export function SettingsModal({
                     />
                     <div>
                       <div className="modal-row-title">ЕТИС EVOLVED</div>
-                      <div className="modal-row-sub">Версия 1.0.0 · Веб-клиент и PWA</div>
+                      <div className="modal-row-sub">
+                        Версия {appConfig?.currentVersion || '1.0.0'}
+                      </div>
                     </div>
                   </div>
-                  <span className="grade-badge g5">Актуальна</span>
                 </div>
                 <div className="modal-row">
                   <div>
@@ -1079,7 +1132,7 @@ export function SettingsModal({
                     <div className="modal-row-sub">
                       {window.matchMedia('(display-mode: standalone)').matches
                         ? 'Установленное PWA-приложение'
-                        : 'Веб-версия в браузере (Service Worker активен)'}
+                        : 'Веб-версия в браузере'}
                     </div>
                   </div>
                 </div>
@@ -1110,6 +1163,34 @@ export function SettingsModal({
                   <CaretRight size={16} color="var(--color-text-secondary)" />
                 </a>
               </div>
+
+              {(appConfig?.versions?.length ?? 0) > 0 && (
+                <div className="modal-group-card">
+                  <div className="modal-row">
+                    <div className="modal-row-title">История версий</div>
+                  </div>
+                  {appConfig!.versions.map((v) => {
+                    const isCur = v.version === appConfig!.currentVersion;
+                    return (
+                      <div key={v.id} className="modal-row" style={{ alignItems: 'flex-start' }}>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div className="modal-row-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <span>v{v.version}</span>
+                            {v.title && <span className="muted">· {v.title}</span>}
+                            {isCur && <span className="sync-device-badge">ТЕКУЩАЯ</span>}
+                          </div>
+                          {v.date && <div className="modal-row-sub">{v.date}</div>}
+                          {v.notes && (
+                            <div style={{ fontSize: '0.84rem', color: 'var(--color-text-secondary)', marginTop: 4, whiteSpace: 'pre-wrap' }}>
+                              {v.notes}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
             </>
           )}
         </section>
@@ -1549,6 +1630,18 @@ export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
       >
         <div className="drawer-handle modal-sheet-handle" />
 
+        <div className="modal-header" style={{ marginBottom: 2 }}>
+          <h3 className="modal-pane-title">Добавить пару</h3>
+          <button
+            type="button"
+            className="modal-sheet-close-btn modal-mobile-close"
+            onClick={onClose}
+            title="Закрыть"
+          >
+            <X size={20} />
+          </button>
+        </div>
+
         {/* Умная строка ввода (как на скриншоте Reborn!) */}
         <div className="reborn-pill-field reborn-smart-pill">
           <Sparkle size={18} color="var(--color-accent-primary)" weight="regular" />
@@ -1558,14 +1651,6 @@ export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
             value={smartText}
             onChange={(e) => handleSmartInput(e.target.value)}
           />
-          <button
-            type="button"
-            className="modal-sheet-close-btn modal-mobile-only"
-            onClick={onClose}
-            title="Закрыть"
-          >
-            <X size={18} />
-          </button>
         </div>
 
         {/* Название предмета */}
@@ -1673,29 +1758,68 @@ export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
   );
 }
 
-/* ==================== NOTIFICATIONS MODAL ==================== */
+/* ==================== NOTIFICATIONS MODAL (1-в-1 с ЕТИС REBORN) ==================== */
 interface NotificationsModalProps {
-  notes: DiaryNote[];
-  unreadMessages: number;
-  settings: RebornSettings;
+  notifications: NotificationHistoryItem[];
+  onMarkAllRead: () => void;
+  onSelectNotification?: (item: NotificationHistoryItem) => void;
   onBackToDrawer?: () => void;
   onClose: () => void;
 }
 
+function renderNotifIcon(icon?: string) {
+  switch (icon) {
+    case 'school':
+    case 'grade':
+    case 'trending_up':
+    case 'assessment':
+      return <ChartLineUp size={21} weight="duotone" />;
+    case 'alarm':
+    case 'event':
+    case 'schedule':
+      return <Alarm size={21} weight="duotone" />;
+    case 'campaign':
+    case 'announcement':
+    case 'mail':
+      return <Megaphone size={21} weight="duotone" />;
+    case 'auto_awesome':
+    case 'tips_and_updates':
+      return <Sparkle size={21} weight="duotone" />;
+    case 'sync':
+    case 'cloud_done':
+      return <ArrowsClockwise size={21} weight="duotone" />;
+    default:
+      return <Bell size={21} weight="duotone" />;
+  }
+}
+
 export function NotificationsModal({
-  notes,
-  unreadMessages,
-  settings,
+  notifications,
+  onMarkAllRead,
+  onSelectNotification,
   onBackToDrawer,
   onClose,
 }: NotificationsModalProps) {
-  const activeNotes = settings.notifyReminders ? notes.filter((n) => !n.done) : [];
-  const showUnread = settings.notifyAnnounces && unreadMessages > 0;
+  // Снимок непрочитанных на момент открытия окна, чтобы пользователь видел, что было новым
+  const [initialUnreadIds] = useState<Set<string>>(
+    () => new Set(notifications.filter((n) => !n.read).map((n) => n.id)),
+  );
+  const initialUnreadCount = initialUnreadIds.size;
+
+  useEffect(() => {
+    if (notifications.some((n) => !n.read)) {
+      onMarkAllRead();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const sortedHistory = [...notifications].sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+      <div className="modal-panel notif-modal-panel" onClick={(e) => e.stopPropagation()}>
         <div className="drawer-handle modal-sheet-handle" />
-        <div className="modal-header" style={{ marginBottom: 0 }}>
+        <div className="notif-modal-header">
           <div className="modal-pane-title-wrap">
             {onBackToDrawer && (
               <button
@@ -1708,40 +1832,89 @@ export function NotificationsModal({
               </button>
             )}
             <h3 className="modal-pane-title">Уведомления</h3>
+            {initialUnreadCount > 0 && (
+              <span className="notif-unread-badge">{initialUnreadCount}</span>
+            )}
           </div>
-          <button type="button" className="modal-sheet-close-btn modal-mobile-close" onClick={onClose} title="Закрыть">
+          <button
+            type="button"
+            className="modal-sheet-close-btn modal-mobile-close"
+            onClick={onClose}
+            title="Закрыть"
+          >
             <X size={21} />
           </button>
         </div>
 
-        <div className="modal-group-card">
-          {!settings.notificationsEnabled ? (
-            <div className="modal-row muted">Уведомления отключены в настройках</div>
+        <div className="notif-modal-body">
+          {sortedHistory.length === 0 ? (
+            <div className="notif-empty-state">
+              <BellSlash size={48} weight="regular" style={{ opacity: 0.35 }} />
+              <div className="notif-empty-title">Уведомлений пока нет</div>
+              <div className="notif-empty-sub">
+                Здесь будут сохраняться изменения ваших оценок, напоминания и оповещения.
+              </div>
+            </div>
           ) : (
-            <>
-              {showUnread && (
-                <div className="modal-row">
-                  <div>
-                    <div className="modal-row-title">Новые сообщения и объявления в ЕТИС: {unreadMessages}</div>
-                    <div className="modal-row-sub">Проверьте папку «Сообщения»</div>
-                  </div>
-                </div>
-              )}
+            <div className="notif-history-list">
+              {sortedHistory.map((n) => {
+                const isUnread = initialUnreadIds.has(n.id);
+                const timeStr = n.timestamp
+                  ? new Date(n.timestamp).toLocaleDateString('ru-RU', {
+                      day: 'numeric',
+                      month: 'short',
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    })
+                  : '';
 
-              {activeNotes.length > 0 ? (
-                activeNotes.map((n) => (
-                  <div key={n.id} className="modal-row">
-                    <div>
-                      <div className="modal-row-title">{n.subject}</div>
-                      <div style={{ fontSize: '0.86rem', marginTop: 2 }}>{n.text}</div>
-                      <div className="modal-row-sub">Напоминание: {n.dueDate}</div>
+                let iconColor = 'var(--color-accent-primary)';
+                let iconBg = 'var(--color-accent-active)';
+                if (n.type === 'success') {
+                  iconColor = 'var(--color-green)';
+                  iconBg = 'rgba(52, 199, 89, 0.15)';
+                } else if (n.type === 'warning') {
+                  iconColor = 'var(--color-orange)';
+                  iconBg = 'rgba(255, 149, 0, 0.15)';
+                } else if (n.type === 'error') {
+                  iconColor = 'var(--color-red)';
+                  iconBg = 'rgba(255, 59, 48, 0.15)';
+                }
+
+                const bodyText = n.body || n.subtitle || '';
+                const clickable = Boolean(n.targetUrl && onSelectNotification);
+
+                return (
+                  <div
+                    key={n.id}
+                    className={`notif-history-item ${isUnread ? 'is-unread' : 'is-read'} ${clickable ? 'is-clickable' : ''}`}
+                    onClick={() => {
+                      if (clickable) {
+                        onSelectNotification?.(n);
+                        onClose();
+                      }
+                    }}
+                  >
+                    <div
+                      className="notif-icon-box"
+                      style={{ background: iconBg, color: iconColor }}
+                    >
+                      {renderNotifIcon(n.icon)}
+                    </div>
+                    <div className="notif-item-content">
+                      <div className="notif-item-top">
+                        <span className="notif-item-category" style={{ color: iconColor }}>
+                          {n.title}
+                        </span>
+                        {timeStr && <span className="notif-item-time">{timeStr}</span>}
+                      </div>
+                      {n.subject && <div className="notif-item-subject">{n.subject}</div>}
+                      {bodyText && <div className="notif-item-body">{bodyText}</div>}
                     </div>
                   </div>
-                ))
-              ) : (
-                !showUnread && <div className="modal-row muted">Активных уведомлений нет</div>
-              )}
-            </>
+                );
+              })}
+            </div>
           )}
         </div>
       </div>
