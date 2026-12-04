@@ -26,8 +26,10 @@ import {
   Minus,
   PaperPlaneRight,
   PencilSimple,
+  PlugsConnected,
   Plus,
   Repeat,
+  Robot,
   ShieldCheck,
   ShieldPlus,
   SignOut,
@@ -42,11 +44,16 @@ import {
 } from '@phosphor-icons/react';
 import type { DiaryNote, StudentInfo } from '@etis-pwa/core';
 import {
+  createMcpToken,
+  fetchMcpTokenStatus,
   fetchPublicAppConfig,
+  revokeMcpToken,
   saveAdminAppConfig,
+  syncMcpToken,
   type AppPublicConfig,
   type AppVersionEntry,
   type GlobalBroadcastNotification,
+  type McpTokenStatus,
 } from '../api/client';
 import {
   DEFAULT_SYNC_PREFS,
@@ -180,11 +187,18 @@ export function ProfileModal({
   onBackToDrawer,
   onClose,
 }: ProfileModalProps) {
-  const [section, setSection] = useState<'profile' | 'data' | 'admin'>('profile');
+  const [section, setSection] = useState<'profile' | 'data' | 'mcp' | 'admin'>('profile');
   const [subView, setSubView] = useState<'none' | 'achievements' | 'sync' | 'enter_key'>('none');
   const [mobileAtRoot, setMobileAtRoot] = useState(true);
   const [copiedKey, setCopiedKey] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
+
+  // Удалённый MCP-сервер для ИИ-агентов
+  const [mcpStatus, setMcpStatus] = useState<McpTokenStatus | null>(null);
+  const [mcpCreatedToken, setMcpCreatedToken] = useState<string | null>(null);
+  const [mcpBusy, setMcpBusy] = useState(false);
+  const [mcpError, setMcpError] = useState<string | null>(null);
+  const [copiedMcpPart, setCopiedMcpPart] = useState<'url' | 'token' | 'config' | null>(null);
 
   // Админ-панель (разблокируется автоматически по SHA-256 от ключа синхронизации администратора)
   const [isAdmin, setIsAdmin] = useState(false);
@@ -232,6 +246,78 @@ export function ProfileModal({
       .then((cfg) => setAdminCfg(cfg))
       .catch(() => {});
   }, [isAdmin, section, adminCfg]);
+
+  useEffect(() => {
+    if (section !== 'mcp') return;
+    setMcpError(null);
+    fetchMcpTokenStatus()
+      .then((st) => setMcpStatus(st))
+      .catch((err) => {
+        setMcpError(err instanceof Error ? err.message : 'Не удалось загрузить статус MCP');
+      });
+  }, [section]);
+
+  const mcpEndpointUrl =
+    typeof window !== 'undefined' ? `${window.location.origin}/mcp` : 'https://etisevolved.ru/mcp';
+
+  const copyMcpText = async (part: 'url' | 'token' | 'config', text: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedMcpPart(part);
+      window.setTimeout(() => setCopiedMcpPart(null), 1600);
+    } catch {
+      // silent
+    }
+  };
+
+  const handleCreateMcpToken = async () => {
+    setMcpBusy(true);
+    setMcpError(null);
+    try {
+      const res = await createMcpToken();
+      setMcpCreatedToken(res.token);
+      setMcpStatus({
+        exists: true,
+        maskedToken: res.maskedToken,
+        studentName: res.studentName,
+        createdAt: res.createdAt,
+        lastUsedAt: null,
+      });
+      emitPush('MCP-токен создан', 'Скопируйте токен и добавьте в конфиг ИИ-агента', 'success');
+    } catch (err) {
+      setMcpError(err instanceof Error ? err.message : 'Не удалось создать MCP-токен');
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  const handleSyncMcpToken = async () => {
+    setMcpBusy(true);
+    setMcpError(null);
+    try {
+      await syncMcpToken();
+      emitPush('Сессия MCP обновлена', 'ИИ-агент использует вашу текущую сессию ЕТИС', 'success');
+    } catch (err) {
+      setMcpError(err instanceof Error ? err.message : 'Не удалось обновить сессию MCP');
+    } finally {
+      setMcpBusy(false);
+    }
+  };
+
+  const handleRevokeMcpToken = async () => {
+    setMcpBusy(true);
+    setMcpError(null);
+    try {
+      await revokeMcpToken();
+      setMcpCreatedToken(null);
+      setMcpStatus({ exists: false });
+      emitPush('MCP-токен отозван', 'Доступ ИИ-агентов отключён', 'info');
+    } catch (err) {
+      setMcpError(err instanceof Error ? err.message : 'Не удалось отозвать токен');
+    } finally {
+      setMcpBusy(false);
+    }
+  };
 
   const persistAdminConfig = async (next: AppPublicConfig, okMsg: string) => {
     setAdminBusy(true);
@@ -874,9 +960,11 @@ export function ProfileModal({
           ? 'Вход по мастер-ключу'
           : section === 'profile'
             ? 'Мой профиль'
-            : section === 'admin'
-              ? 'Админ-панель'
-              : 'Мои данные';
+            : section === 'mcp'
+              ? 'MCP для ИИ'
+              : section === 'admin'
+                ? 'Админ-панель'
+                : 'Мои данные';
 
   // Подсчёты для списка «Мои данные» 1-в-1 с ЕТИС REBORN
   const localGradesCount = Math.max(marksCount, Object.keys(localData.gradesSnapshot ?? {}).length);
@@ -1041,6 +1129,21 @@ export function ProfileModal({
                 <Database size={20} weight={section === 'data' ? 'fill' : 'regular'} />
               </span>
               <span className="modal-nav-label">Мои данные</span>
+              <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+            </button>
+            <button
+              type="button"
+              className={`modal-nav-btn ${section === 'mcp' ? 'active' : ''}`}
+              onClick={() => {
+                setSection('mcp');
+                setSubView('none');
+                setMobileAtRoot(false);
+              }}
+            >
+              <span className="modal-nav-icon">
+                <PlugsConnected size={20} weight={section === 'mcp' ? 'fill' : 'regular'} />
+              </span>
+              <span className="modal-nav-label">MCP для ИИ</span>
               <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
             </button>
             {isAdmin && (
@@ -2008,6 +2111,220 @@ export function ProfileModal({
                   </div>
                 </>
               )}
+            </>
+          )}
+
+          {section === 'mcp' && (
+            <>
+              <div className="modal-group-card">
+                <div className="modal-row">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <span
+                      className="data-icon-box"
+                      style={{
+                        background: mcpStatus?.exists ? 'var(--color-green-soft)' : 'var(--color-highlight)',
+                        color: mcpStatus?.exists ? 'var(--color-green)' : 'var(--color-accent-primary)',
+                      }}
+                    >
+                      <Robot size={21} />
+                    </span>
+                    <div>
+                      <div className="modal-row-title">
+                        {mcpStatus?.exists ? 'Удалённый MCP активен' : 'Подключение ИИ-агентов (MCP)'}
+                      </div>
+                      <div className="modal-row-sub">
+                        {mcpStatus?.exists
+                          ? `Токен: ${mcpStatus.maskedToken}${mcpStatus.lastUsedAt ? ` · использован ${formatDeviceDate(mcpStatus.lastUsedAt)}` : ''}`
+                          : 'Подключите Claude, Cursor или другого ИИ-агента к вашему ЕТИС по Streamable HTTP.'}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="modal-row" style={{ gap: 10 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="modal-row-title">URL сервера</div>
+                    <div
+                      className="modal-row-sub"
+                      style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
+                    >
+                      {mcpEndpointUrl}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '7px 12px', fontSize: '0.8rem', flexShrink: 0 }}
+                    onClick={() => void copyMcpText('url', mcpEndpointUrl)}
+                  >
+                    {copiedMcpPart === 'url' ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{copiedMcpPart === 'url' ? 'Скопировано' : 'Копировать'}</span>
+                  </button>
+                </div>
+
+                <div className="modal-row" style={{ flexWrap: 'wrap', gap: 8 }}>
+                  <button
+                    type="button"
+                    className="primary-btn"
+                    style={{ height: 38, padding: '0 16px', fontSize: '0.84rem' }}
+                    disabled={mcpBusy}
+                    onClick={() => void handleCreateMcpToken()}
+                  >
+                    <Key size={15} />
+                    <span>{mcpStatus?.exists ? 'Перевыпустить токен' : 'Создать MCP-токен'}</span>
+                  </button>
+
+                  {mcpStatus?.exists && (
+                    <>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ height: 38, padding: '0 14px', fontSize: '0.84rem' }}
+                        disabled={mcpBusy}
+                        onClick={() => void handleSyncMcpToken()}
+                      >
+                        <Repeat size={15} />
+                        <span>Обновить сессию ЕТИС</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{
+                          height: 38,
+                          padding: '0 14px',
+                          fontSize: '0.84rem',
+                          color: 'var(--color-red)',
+                        }}
+                        disabled={mcpBusy}
+                        onClick={() => void handleRevokeMcpToken()}
+                      >
+                        <Trash size={15} />
+                        <span>Отозвать</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {mcpError && (
+                <div style={{ color: 'var(--color-red)', fontSize: '0.84rem', padding: '0 6px' }}>
+                  {mcpError}
+                </div>
+              )}
+
+              {mcpCreatedToken && (
+                <div className="modal-group-card">
+                  <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div className="modal-row-title">Новый Bearer-токен (показывается один раз)</div>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() => void copyMcpText('token', mcpCreatedToken)}
+                      >
+                        {copiedMcpPart === 'token' ? <Check size={14} /> : <Copy size={14} />}
+                        <span>{copiedMcpPart === 'token' ? 'Скопировано' : 'Копировать токен'}</span>
+                      </button>
+                    </div>
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 12,
+                        background: 'var(--color-highlight)',
+                        fontFamily: 'monospace',
+                        fontSize: '0.8rem',
+                        wordBreak: 'break-all',
+                        color: 'var(--color-text-primary)',
+                      }}
+                    >
+                      {mcpCreatedToken}
+                    </div>
+                  </div>
+
+                  <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                      <div className="modal-row-title">Конфиг для Cursor / Claude / MCP-клиента</div>
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                        onClick={() =>
+                          void copyMcpText(
+                            'config',
+                            JSON.stringify(
+                              {
+                                mcpServers: {
+                                  'etis-evolved': {
+                                    url: mcpEndpointUrl,
+                                    headers: {
+                                      Authorization: `Bearer ${mcpCreatedToken}`,
+                                    },
+                                  },
+                                },
+                              },
+                              null,
+                              2,
+                            ),
+                          )
+                        }
+                      >
+                        {copiedMcpPart === 'config' ? <Check size={14} /> : <Copy size={14} />}
+                        <span>{copiedMcpPart === 'config' ? 'Скопировано' : 'Копировать JSON'}</span>
+                      </button>
+                    </div>
+                    <pre
+                      style={{
+                        margin: 0,
+                        padding: '10px 12px',
+                        borderRadius: 12,
+                        background: 'var(--color-highlight)',
+                        fontFamily: 'monospace',
+                        fontSize: '0.76rem',
+                        overflowX: 'auto',
+                        color: 'var(--color-text-secondary)',
+                      }}
+                    >
+                      {JSON.stringify(
+                        {
+                          mcpServers: {
+                            'etis-evolved': {
+                              url: mcpEndpointUrl,
+                              headers: {
+                                Authorization: `Bearer ${mcpCreatedToken}`,
+                              },
+                            },
+                          },
+                        },
+                        null,
+                        2,
+                      )}
+                    </pre>
+                  </div>
+                </div>
+              )}
+
+              <div className="modal-group-card">
+                <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                  <div className="modal-row-title">Доступные инструменты агента</div>
+                  <div className="modal-row-sub">
+                    • <code>get_today_schedule</code> / <code>get_schedule</code> — расписание на сегодня, завтра или неделю
+                  </div>
+                  <div className="modal-row-sub">
+                    • <code>check_updates</code> — изменились ли баллы КТ, расписание, объявления или сообщения с прошлой проверки
+                  </div>
+                  <div className="modal-row-sub">
+                    • <code>get_marks</code> — оценки за семестр, история сессий, рейтинг и средний балл диплома
+                  </div>
+                  <div className="modal-row-sub">
+                    • <code>get_announces</code> / <code>get_messages</code> / <code>get_absences</code> / <code>get_teach_plan</code>
+                  </div>
+                  <div className="modal-row-sub">
+                    • <code>list_certificates</code> / <code>order_certificate</code> — просмотр и заказ справок в ЕТИС
+                  </div>
+                </div>
+              </div>
             </>
           )}
         </section>

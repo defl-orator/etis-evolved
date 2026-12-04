@@ -19,6 +19,8 @@ import {
   parseSpecialSurveysPage,
   parseTeachPlan,
   parseTimeTable,
+  buildEtisMcpSnapshot,
+  diffEtisMcpSnapshots,
   resolveAppRouteFromPath,
 } from '../src/index.ts';
 
@@ -364,5 +366,122 @@ describe('@etis-pwa/core parsers & helpers', () => {
     const tt = parseTimeTable(html);
     assert.deepEqual(tt.weekInfo.holidayWeeks, [2]);
     assert.equal(tt.weekInfo.selected, 3);
+  });
+
+  it('computes snapshot diffs for marks, schedule, announces and messages', () => {
+    const base = buildEtisMcpSnapshot({
+      capturedAt: '2026-12-04T08:00:00.000Z',
+      marks: {
+        sessionName: '1 триместр',
+        currentSession: 1,
+        latestSession: 1,
+        subjects: [
+          {
+            id: 's1',
+            name: 'Алгебра',
+            totalPoints: 20,
+            maxPoints: 100,
+            currentGrade: 'удовл.',
+            isCredit: false,
+            checkpoints: [{ theme: 'КТ 1', type: 'тест', points: 20, passScore: 15, maxScore: 30, isPassed: true }],
+          },
+        ],
+      },
+      timetable: {
+        week: 14,
+        dateRange: '30.11 - 06.12',
+        weekInfo: { first: 1, last: 18, selected: 14 },
+        days: [
+          {
+            weekday: 'Пятница',
+            dateLabel: '4 декабря',
+            pairs: [
+              {
+                id: 'p1',
+                position: 1,
+                timeStart: '08:00',
+                timeEnd: '09:35',
+                subject: 'Алгебра',
+                type: 'lecture',
+                typeLabel: 'Лекция',
+                shortType: 'ЛЕК',
+                teacher: 'Иванов И.И.',
+                audience: '101/1',
+                building: '1',
+              },
+            ],
+          },
+        ],
+      },
+      announces: [{ id: 'a1', author: 'Деканат', role: '', date: '04.12', subject: 'Старое объявление', paragraphs: [], text: 'old' }],
+      messages: [],
+    });
+
+    const firstDiff = diffEtisMcpSnapshots(null, base);
+    assert.equal(firstDiff.isFirstBaseline, true);
+    assert.equal(firstDiff.hasAnyChanges, false);
+
+    const updated = buildEtisMcpSnapshot({
+      capturedAt: '2026-12-04T10:00:00.000Z',
+      marks: {
+        sessionName: '1 триместр',
+        currentSession: 1,
+        latestSession: 1,
+        subjects: [
+          {
+            id: 's1',
+            name: 'Алгебра',
+            totalPoints: 35,
+            maxPoints: 100,
+            currentGrade: 'хорошо',
+            isCredit: false,
+            checkpoints: [
+              { theme: 'КТ 1', type: 'тест', points: 20, passScore: 15, maxScore: 30, isPassed: true },
+              { theme: 'КТ 2', type: 'работа', points: 15, passScore: 10, maxScore: 20, isPassed: true },
+            ],
+          },
+        ],
+      },
+      timetable: {
+        week: 14,
+        dateRange: '30.11 - 06.12',
+        weekInfo: { first: 1, last: 18, selected: 14 },
+        days: [
+          {
+            weekday: 'Пятница',
+            dateLabel: '4 декабря',
+            pairs: [
+              {
+                id: 'p1',
+                position: 1,
+                timeStart: '08:00',
+                timeEnd: '09:35',
+                subject: 'Алгебра',
+                type: 'lecture',
+                typeLabel: 'Лекция',
+                shortType: 'ЛЕК',
+                teacher: 'Иванов И.И.',
+                audience: '202/2',
+                building: '2',
+              },
+            ],
+          },
+        ],
+      },
+      announces: [
+        { id: 'a2', author: 'Деканат', role: '', date: '04.12', subject: 'Новое объявление', paragraphs: [], text: 'new' },
+        { id: 'a1', author: 'Деканат', role: '', date: '04.12', subject: 'Старое объявление', paragraphs: [], text: 'old' },
+      ],
+      messages: [{ id: 'm1', author: 'Петров П.П.', role: '', date: '04.12', subject: 'Зачёт', paragraphs: [], text: 'hi' }],
+    });
+
+    const diff = diffEtisMcpSnapshots(base, updated);
+    assert.equal(diff.hasAnyChanges, true);
+    assert.equal(diff.marksChanges.length, 1);
+    assert.equal(diff.marksChanges[0].delta, 15);
+    assert.equal(diff.scheduleChanges.length, 1);
+    assert.equal(diff.scheduleChanges[0].kind, 'updated');
+    assert.equal(diff.newAnnounces.length, 1);
+    assert.equal(diff.newMessages.length, 1);
   });
 });

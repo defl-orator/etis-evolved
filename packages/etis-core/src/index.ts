@@ -12,3 +12,4 @@ export * from './parser/extraPages.ts';
 export * from './parser/remainingPages.ts';
 export * from './analytics.ts';
 export * from './routes.ts';
+export * from './mcpDiff.ts';

@@ -569,3 +569,43 @@ export function saveAdminAppConfig(
     { notifyOnUnauthorized: false },
   );
 }
+
+/* ==================== УДАЛЁННЫЙ MCP-СЕРВЕР ДЛЯ ИИ-АГЕНТОВ ==================== */
+export interface McpTokenStatus {
+  exists: boolean;
+  maskedToken?: string;
+  studentName?: string;
+  createdAt?: number;
+  lastUsedAt?: number | null;
+}
+
+export interface McpTokenCreated {
+  token: string;
+  maskedToken: string;
+  studentName: string;
+  createdAt: number;
+}
+
+export function fetchMcpTokenStatus(): Promise<McpTokenStatus> {
+  return apiFetch<McpTokenStatus>('/api/mcp/token', undefined, {
+    notifyOnUnauthorized: false,
+  });
+}
+
+export function createMcpToken(): Promise<McpTokenCreated> {
+  return apiFetch<McpTokenCreated>('/api/mcp/token', { method: 'POST' });
+}
+
+export function syncMcpToken(): Promise<{ synced: boolean; updatedAt: number }> {
+  return apiFetch<{ synced: boolean; updatedAt: number }>('/api/mcp/token/sync', {
+    method: 'POST',
+  });
+}
+
+export function revokeMcpToken(): Promise<{ revoked: boolean }> {
+  return apiFetch<{ revoked: boolean }>(
+    '/api/mcp/token',
+    { method: 'DELETE' },
+    { notifyOnUnauthorized: false },
+  );
+}

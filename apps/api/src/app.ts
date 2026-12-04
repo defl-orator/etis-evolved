@@ -29,6 +29,7 @@ import {
   postEtisForm,
 } from './etis-client.ts';
 import { registerExtensionRoutes, type WorkerBindings } from './extensions.ts';
+import { registerMcpRoutes, syncMcpTokenCookieIfPresent } from './mcp.ts';
 
 const SESSION_COOKIE = 'etis_session';
 
@@ -68,6 +69,7 @@ app.use(
 );
 
 registerExtensionRoutes(app);
+registerMcpRoutes(app);
 
 function readSession(c: Parameters<typeof getCookie>[0]): string | null {
   const raw = getCookie(c, SESSION_COOKIE);
@@ -135,6 +137,7 @@ app.post('/api/auth/login', async (c) => {
 
     const page = await fetchEtisPage('stu.timetable', result.cookieHeader);
     const student = page.unauthorized ? null : parseMenu(page.html);
+    await syncMcpTokenCookieIfPresent(c, result.cookieHeader, student?.name);
 
     return c.json({ ok: true, data: { student } });
   } catch (err) {
@@ -157,13 +160,15 @@ app.post('/api/auth/keepalive', async (c) => {
       return c.json({ ok: false, alive: false, error: 'Сессия ЕТИС истекла' }, 401);
     }
 
-    setCookie(c, SESSION_COOKIE, encodeURIComponent(updatedCookie ?? session), {
+    const freshCookie = updatedCookie ?? session;
+    setCookie(c, SESSION_COOKIE, encodeURIComponent(freshCookie), {
       httpOnly: true,
       sameSite: 'Lax',
       secure: c.req.url.startsWith('https://'),
       path: '/',
       maxAge: 60 * 60 * 24 * 14,
     });
+    await syncMcpTokenCookieIfPresent(c, freshCookie);
 
     return c.json({ ok: true, data: { alive: true } });
   } catch (err) {

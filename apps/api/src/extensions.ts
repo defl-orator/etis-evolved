@@ -35,24 +35,13 @@ import {
   type ITimeTable,
 } from '@etis-pwa/core';
 import { fetchEtisPage, fetchPublicEtisPage, postEtisForm } from './etis-client.ts';
+import { kvDelete, kvGet, kvPut, sha256Hex, type WorkerBindings } from './kv.ts';
 
-export interface KvNamespaceLike {
-  get(key: string): Promise<string | null>;
-  put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
-  delete(key: string): Promise<void>;
-}
-
-export type WorkerBindings = {
-  ETIS_SYNC_KV?: KvNamespaceLike;
-  ASSETS?: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
-};
+export type { WorkerBindings };
 
 const SESSION_COOKIE = 'etis_session';
 const PSUTECH_BASE = 'https://psutech.damego.ru/api';
 const REBORN_FIREBASE_DB_URL = 'https://etisreborn-fab19-default-rtdb.europe-west1.firebasedatabase.app';
-
-// In-memory fallback для локального Node.js dev-сервера, когда KV-биндинг не подключён
-const memorySyncStore = new Map<string, string>();
 
 const FALLBACK_FACULTIES: IGuestFaculty[] = [
   { id: '1', name: 'Механико-математический факультет' },
@@ -78,43 +67,6 @@ function readSession(c: Parameters<typeof getCookie>[0]): string | null {
   } catch {
     return raw;
   }
-}
-
-async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
-}
-
-async function kvGet(env: WorkerBindings | undefined, key: string): Promise<string | null> {
-  if (env?.ETIS_SYNC_KV) return env.ETIS_SYNC_KV.get(key);
-  return memorySyncStore.get(key) ?? null;
-}
-
-async function kvPut(
-  env: WorkerBindings | undefined,
-  key: string,
-  value: string,
-  options?: { permanent?: boolean },
-): Promise<void> {
-  if (env?.ETIS_SYNC_KV) {
-    if (options?.permanent) {
-      await env.ETIS_SYNC_KV.put(key, value);
-    } else {
-      // Храним зашифрованный сейф до 180 дней с автопродлением при каждой синхронизации
-      await env.ETIS_SYNC_KV.put(key, value, { expirationTtl: 60 * 60 * 24 * 180 });
-    }
-    return;
-  }
-  memorySyncStore.set(key, value);
-}
-
-async function kvDelete(env: WorkerBindings | undefined, key: string): Promise<void> {
-  if (env?.ETIS_SYNC_KV) {
-    await env.ETIS_SYNC_KV.delete(key);
-    return;
-  }
-  memorySyncStore.delete(key);
 }
 
 // Кэш полного справочника преподавателей ПГНИУ (напрямую с student.psu.ru/pls/stu_cus_et/tt_pkg.show_prep)
