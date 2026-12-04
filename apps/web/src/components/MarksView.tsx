@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   ChartLineUp,
   Export,
+  FolderOpen,
   Hourglass,
   Info,
   MagnifyingGlass,
@@ -33,6 +34,7 @@ import {
 } from '../features/scheduleImage';
 import { useCenterActiveTab } from '../features/centerActiveTab';
 import { MarksSkeletonList } from './Skeletons';
+import { RebornEmptyState } from './RebornEmptyState';
 
 interface MarksViewProps {
   marks: ISessionMarks;
@@ -153,7 +155,13 @@ function computeDiplomaStats(blocks: GenericPageBlock[]) {
 function GenericMarksBlocks({ blocks, query }: { blocks: GenericPageBlock[]; query: string }) {
   const q = query.trim().toLowerCase();
   if (blocks.length === 0) {
-    return <div className="reborn-card muted">В этом разделе ЕТИС пока нет данных.</div>;
+    return (
+      <RebornEmptyState
+        icon={<FolderOpen size={44} weight="regular" />}
+        title="Данных пока нет"
+        subtitle="В этом разделе ЕТИС ещё не появилось ни одной записи."
+      />
+    );
   }
 
   return (
@@ -729,8 +737,8 @@ export function MarksView({
         </div>
       )}
 
-      {/* 2-я строка для «Оценки за сессии»: ТОЛЬКО поиск + кнопка аналитики успеваемости (как на скрине Reborn) */}
-      {subTab === 'sessions' && (
+      {/* 2-я строка для «Оценки за сессии»: ТОЛЬКО поиск + кнопка аналитики успеваемости (если оценки есть) */}
+      {subTab === 'sessions' && history.length > 0 && (
         <div className="sessions-controls-row">
           <div className="pill-search-box sessions-search-input">
             <MagnifyingGlass size={17} color="var(--color-text-secondary)" style={{ flexShrink: 0 }} />
@@ -792,9 +800,21 @@ export function MarksView({
         <div key="marks-sessions" className="reborn-stagger tt-days-stack">
           {historyLoading && <MarksSkeletonList />}
           {!historyLoading && filteredHistory.length === 0 && (
-            <div className="reborn-card muted">
-              Оценок за прошлые сессии в ЕТИС пока нет.
-            </div>
+            <RebornEmptyState
+              icon={
+                query.trim() ? (
+                  <MagnifyingGlass size={44} weight="regular" />
+                ) : (
+                  <FolderOpen size={44} weight="regular" />
+                )
+              }
+              title={query.trim() ? 'Ничего не нашлось' : 'Оценок пока нет'}
+              subtitle={
+                query.trim()
+                  ? `По запросу «${query.trim()}» дисциплины не найдены.`
+                  : 'Оценок за прошлые сессии в ЕТИС пока нет.'
+              }
+            />
           )}
           {filteredHistory.map((sem) => (
             <section key={sem.id} className="subject-block">
@@ -828,7 +848,21 @@ export function MarksView({
           ) : (
             <>
               {filteredCurrent.length === 0 && (
-                <div className="reborn-card muted">Нет контрольных точек за выбранный семестр.</div>
+                <RebornEmptyState
+                  icon={
+                    query.trim() ? (
+                      <MagnifyingGlass size={44} weight="regular" />
+                    ) : (
+                      <FolderOpen size={44} weight="regular" />
+                    )
+                  }
+                  title={query.trim() ? 'Ничего не нашлось' : 'Оценок пока нет'}
+                  subtitle={
+                    query.trim()
+                      ? `По запросу «${query.trim()}» контрольные точки не найдены.`
+                      : 'В выбранном семестре ещё не выставлено ни одного контрольного мероприятия.'
+                  }
+                />
               )}
               {filteredCurrent.map((subject) => {
                 // Динамический подсчёт текущего и максимального балла ТОЛЬКО по рейтинговым КТ
@@ -1116,10 +1150,11 @@ export function MarksView({
                   ) : ratingQuery.data.blocks.length > 0 ? (
                     <GenericMarksBlocks blocks={ratingQuery.data.blocks} query={query} />
                   ) : (
-                    <div className="reborn-card reborn-empty-state">
-                      <Hourglass size={36} color="var(--color-text-secondary)" weight="duotone" />
-                      <div className="reborn-empty-title">Данных пока нет</div>
-                    </div>
+                    <RebornEmptyState
+                      icon={<Hourglass size={44} weight="regular" />}
+                      title="Данных пока нет"
+                      subtitle="Статистика рейтинга за выбранный период ещё не сформирована."
+                    />
                   )}
 
                   {ratingQuery.data.noticeLines.length > 0 && (
@@ -1267,10 +1302,11 @@ export function MarksView({
                   ) : diplomaStats && diplomaQuery.data.blocks.length > 0 ? (
                     <GenericMarksBlocks blocks={diplomaQuery.data.blocks} query={query} />
                   ) : (
-                    <div className="reborn-card reborn-empty-state">
-                      <Hourglass size={36} color="var(--color-text-secondary)" weight="duotone" />
-                      <div className="reborn-empty-title">Данных пока нет</div>
-                    </div>
+                    <RebornEmptyState
+                      icon={<Hourglass size={44} weight="regular" />}
+                      title="Данных пока нет"
+                      subtitle="Статистика рейтинга за выбранный период ещё не сформирована."
+                    />
                   )}
 
                   {diplomaQuery.data.noticeLines.length > 0 && (

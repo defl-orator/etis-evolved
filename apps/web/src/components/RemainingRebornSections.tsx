@@ -40,6 +40,7 @@ import { emitPush } from '../features/push';
 import { useCenterActiveTab } from '../features/centerActiveTab';
 import { fetchWithOfflineCache } from '../features/offlineCache';
 import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
+import { RebornEmptyState } from './RebornEmptyState';
 
 function resolveFileLink(href: string): string {
   if (!href) return '#';
@@ -439,7 +440,11 @@ export function BlankFormsSection({ demoMode }: { demoMode?: boolean }) {
         <div className="reborn-card muted">Ошибка: {(query.error as Error).message}</div>
       )}
       {!query.isLoading && !query.error && sections.length === 0 && (
-        <div className="reborn-card muted">Бланков документов не найдено.</div>
+        <RebornEmptyState
+          icon={<FolderOpen size={44} weight="regular" />}
+          title="Бланков документов не найдено"
+          subtitle="В этом разделе ЕТИС сейчас нет доступных бланков и заявлений."
+        />
       )}
 
       {sections.map((sec) => (

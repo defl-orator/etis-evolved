@@ -6503,17 +6503,33 @@ textarea {
 .reborn-empty-state {
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   gap: 8px;
-  padding: 36px 24px;
-  text-align: center;
+  padding: 28px;
+  text-align: left;
+  border: 1px solid var(--color-table-border);
+}
+
+.reborn-empty-icon {
+  color: var(--color-text-secondary);
+  opacity: 0.6;
+  margin-bottom: 4px;
+  display: inline-flex;
+  align-items: center;
 }
 
 .reborn-empty-title {
-  font-size: 1.04rem;
-  font-weight: 700;
+  font-size: 1.18rem;
+  font-weight: 800;
   color: var(--color-text-primary);
+}
+
+.reborn-empty-subtitle {
+  font-size: 0.92rem;
+  color: var(--color-text-secondary);
+  max-width: 460px;
+  line-height: 1.5;
 }
 
 /* ==================== 1. ПРОПУЩЕННЫЕ ЗАНЯТИЯ (REBORN) ==================== */
@@ -8542,27 +8558,26 @@ html.is-mobile-device body {
 
 /* ==================== УМНЫЕ ДАТЫ И ШЕРИНГ В ОБЪЯВЛЕНИЯХ / СООБЩЕНИЯХ ==================== */
 .event-date-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  margin: 0 2px;
-  border-radius: 999px;
-  border: 1px solid rgba(88, 86, 214, 0.35);
-  background: var(--color-accent-active);
-  color: var(--color-accent-primary);
+  display: inline;
+  padding: 0 2px;
+  margin: 0;
+  border: none;
+  border-bottom: 1.5px dashed var(--color-accent-primary);
+  border-radius: 0;
+  background: transparent;
+  color: inherit;
   font-family: inherit;
-  font-size: 0.86em;
+  font-size: inherit;
   font-weight: 700;
-  line-height: 1.35;
-  vertical-align: baseline;
+  line-height: inherit;
   cursor: pointer;
-  transition: transform 0.14s ease, background 0.14s ease;
+  transition: color 0.14s ease, background 0.14s ease;
 }
 
 .event-date-pill:hover {
-  transform: translateY(-1px);
-  background: rgba(88, 86, 214, 0.22);
+  color: var(--color-accent-primary);
+  background: var(--color-accent-active);
+  border-radius: 4px;
 }
 
 .announce-action-icon-btn {
@@ -8576,25 +8591,118 @@ html.is-mobile-device body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  opacity: 0.55;
-  transition: opacity 0.15s ease, background 0.15s ease, color 0.15s ease;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.16s ease, background 0.15s ease, color 0.15s ease;
 }
 
-.announce-card:hover .announce-action-icon-btn,
-.announce-action-icon-btn:focus-visible {
-  opacity: 1;
+@media (hover: hover) {
+  .announce-card:hover .announce-action-icon-btn,
+  .announce-card:focus-within .announce-action-icon-btn,
+  .announce-action-icon-btn:focus-visible {
+    opacity: 0.85;
+    pointer-events: auto;
+  }
+
+  .announce-action-icon-btn:hover {
+    opacity: 1;
+    background: var(--color-highlight);
+    color: var(--color-accent-primary);
+  }
 }
 
-.announce-action-icon-btn:hover {
-  background: var(--color-highlight);
-  color: var(--color-accent-primary);
-}
-
-@media (hover: none), (pointer: coarse) {
+@media (hover: none), (pointer: coarse), (max-width: 860px) {
   .announce-card {
     touch-action: pan-y;
     will-change: transform;
   }
+
+  .announce-action-icon-btn {
+    display: none !important;
+  }
+}
+
+/* Нижняя строка карточки сообщения: «Ответить» + горизонтальные вложения (как в ЕТИС REBORN) */
+.msg-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.msg-reply-toggle-btn {
+  flex-shrink: 0;
+  height: 36px;
+  padding: 0 16px;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.msg-attachments-scroll {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  padding: 2px 0;
+}
+
+.msg-attachments-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.msg-attachments-scroll .attachment-pill {
+  flex-shrink: 0;
+  max-width: 340px;
+}
+
+.message-reply-box {
+  margin-top: 14px;
+  padding: 14px;
+  border-radius: 18px;
+  background: var(--color-highlight);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  animation: modalFadeIn 0.18s ease-out;
+}
+
+.message-reply-box textarea {
+  width: 100%;
+  min-height: 92px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-card);
+  color: var(--color-text-primary);
+  font-family: inherit;
+  font-size: 0.9rem;
+  resize: vertical;
+  outline: none;
+  box-shadow: none;
+}
+
+.message-reply-box textarea:focus {
+  border-color: var(--color-accent-primary);
+}
+
+.message-reply-box-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.message-reply-hint {
+  font-size: 0.78rem;
+  color: var(--color-text-secondary);
 }
 
 /* ==================== КЛИКАБЕЛЬНЫЙ ПРЕПОДАВАТЕЛЬ + МОДАЛКА PEO-TT ==================== */

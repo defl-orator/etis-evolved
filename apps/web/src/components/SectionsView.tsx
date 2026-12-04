@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  ArrowBendUpLeft,
   ArrowSquareOut,
   BookOpenText,
   CalendarBlank,
   CalendarPlus,
   Check,
   CheckCircle,
-  ChatsCircle,
   CopySimple,
+  EnvelopeSimple,
   Export,
   FilePdf,
   Info,
@@ -19,6 +20,7 @@ import {
   PaperPlaneTilt,
   SpinnerGap,
   Star,
+  User,
   WarningCircle,
   X,
 } from '@phosphor-icons/react';
@@ -77,6 +79,7 @@ import {
   SpecialSurveysSection,
 } from './RemainingRebornSections';
 import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
+import { RebornEmptyState } from './RebornEmptyState';
 
 interface SectionsViewProps {
   page: Exclude<PageId, 'timetable' | 'marks'>;
@@ -344,6 +347,7 @@ export function SectionsView({
 
   // Ответ на сообщение преподавателя
   const [replyDrafts, setReplyDrafts] = useState<Record<string, string>>({});
+  const [openReplyIds, setOpenReplyIds] = useState<Record<string, boolean>>({});
   const [replySending, setReplySending] = useState<Record<string, boolean>>({});
   const [localDemoReplies, setLocalDemoReplies] = useState<Record<string, string[]>>({});
   const [importingConsUrl, setImportingConsUrl] = useState<Record<string, 'loading' | 'error'>>({});
@@ -355,6 +359,10 @@ export function SectionsView({
   } | null>(null);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const feedItemsLookupRef = useRef<Map<string, IMessage>>(new Map());
+  const feedSwipeHandlersRef = useRef<{
+    share: (msg: IMessage) => void;
+    copy: (msg: IMessage) => void;
+  } | null>(null);
 
   // Смена пароля / email
   const [oldPass, setOldPass] = useState('');
@@ -370,7 +378,176 @@ export function SectionsView({
     setTpSearchOpen(false);
     setSubHref(undefined);
     setFormStatus(null);
+    setOpenReplyIds({});
   }, [page]);
+
+  // Нативные непассивные свайпы для карточек объявлений и сообщений (влево — PNG, вправо — копировать)
+  useEffect(() => {
+    if (page !== 'announces' && page !== 'messages') return;
+    const zone = feedContainerRef.current;
+    if (!zone) return;
+
+    let bubble = document.getElementById('swipe-action-bubble');
+    if (!bubble) {
+      bubble = document.createElement('div');
+      bubble.id = 'swipe-action-bubble';
+      document.body.appendChild(bubble);
+    }
+
+    const FEED_SWIPE_ICONS: Record<string, string> = {
+      share:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>',
+      copy:
+        '<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" viewBox="0 0 24 24"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>',
+    };
+
+    let currentCard: HTMLElement | null = null;
+    let startX = 0;
+    let startY = 0;
+    let originalRect: DOMRect | null = null;
+    let isSwiping = false;
+    let isScrollDetermined = false;
+    let swipeAction: 'share' | 'copy' | '' = '';
+    let lastDiffX = 0;
+    let vibrated = false;
+    const THRESHOLD = 65;
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth > 960 && !window.matchMedia('(pointer: coarse)').matches) return;
+      const raw = e.target as HTMLElement | null;
+      if (!raw || raw.closest('button, a, input, textarea, select, .attachment-pill')) return;
+      const card = raw.closest('.announce-card[data-msg-id]') as HTMLElement | null;
+      if (!card) return;
+      const t = e.touches[0];
+      if (!t) return;
+
+      currentCard = card;
+      startX = t.clientX;
+      startY = t.clientY;
+      originalRect = card.getBoundingClientRect();
+      isSwiping = false;
+      isScrollDetermined = false;
+      swipeAction = '';
+      lastDiffX = 0;
+      vibrated = false;
+
+      card.style.setProperty('transition', 'none', 'important');
+      card.style.setProperty('animation', 'none', 'important');
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!currentCard || !originalRect) return;
+      const t = e.touches[0];
+      if (!t) return;
+
+      const diffX = t.clientX - startX;
+      const diffY = t.clientY - startY;
+
+      if (!isScrollDetermined) {
+        if (Math.abs(diffX) < 10 && Math.abs(diffY) < 10) return;
+        isScrollDetermined = true;
+        if (Math.abs(diffY) >= Math.abs(diffX)) {
+          currentCard.style.removeProperty('transition');
+          currentCard.style.removeProperty('animation');
+          currentCard = null;
+          return;
+        }
+        isSwiping = true;
+        bubble!.className = '';
+      }
+
+      if (!isSwiping) return;
+      if (e.cancelable) e.preventDefault();
+      lastDiffX = diffX;
+
+      const nextAction: 'share' | 'copy' = diffX < 0 ? 'share' : 'copy';
+      if (swipeAction !== nextAction) {
+        swipeAction = nextAction;
+        bubble!.innerHTML = FEED_SWIPE_ICONS[nextAction];
+      }
+
+      let moveX = diffX;
+      if (Math.abs(moveX) > THRESHOLD) {
+        moveX = (moveX > 0 ? 1 : -1) * (THRESHOLD + (Math.abs(moveX) - THRESHOLD) * 0.25);
+      }
+      currentCard.style.setProperty('transform', `translateX(${moveX}px)`, 'important');
+
+      const rect = currentCard.getBoundingClientRect();
+      bubble!.style.top = `${rect.top + rect.height / 2 - 15}px`;
+      bubble!.style.left =
+        diffX < 0
+          ? `${originalRect.right + moveX / 2 - 15}px`
+          : `${originalRect.left + moveX / 2 - 15}px`;
+      bubble!.style.opacity = Math.abs(diffX) < 18 ? '0' : String(Math.min((Math.abs(diffX) - 18) / 36, 1));
+
+      if (Math.abs(diffX) >= THRESHOLD) {
+        bubble!.className = `active-threshold ${nextAction === 'share' ? 'action-share' : 'action-add'}`;
+        if (!vibrated) {
+          vibrated = true;
+          navigator.vibrate?.(15);
+        }
+      } else {
+        bubble!.className = '';
+        vibrated = false;
+      }
+    };
+
+    const resetSwipe = (e: TouchEvent) => {
+      if (!currentCard || !isSwiping) {
+        if (currentCard) {
+          currentCard.style.removeProperty('transition');
+          currentCard.style.removeProperty('animation');
+        }
+        currentCard = null;
+        isSwiping = false;
+        return;
+      }
+
+      const endTouch = e.changedTouches?.[0];
+      const endDiffX = endTouch ? endTouch.clientX - startX : lastDiffX;
+      const finalDiff = Math.abs(endDiffX) > Math.abs(lastDiffX) ? endDiffX : lastDiffX;
+      const target = currentCard;
+      const action = swipeAction;
+      const msgId = target.dataset.msgId;
+
+      target.style.setProperty(
+        'transition',
+        'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+        'important',
+      );
+      target.style.setProperty('transform', 'translateX(0px)', 'important');
+      window.setTimeout(() => {
+        target.style.removeProperty('transform');
+        target.style.removeProperty('transition');
+      }, 310);
+
+      bubble!.style.opacity = '0';
+      bubble!.className = '';
+      currentCard = null;
+      isSwiping = false;
+      swipeAction = '';
+
+      if (Math.abs(finalDiff) >= THRESHOLD && msgId) {
+        const msg = feedItemsLookupRef.current.get(msgId);
+        if (msg && feedSwipeHandlersRef.current) {
+          if (action === 'share') feedSwipeHandlersRef.current.share(msg);
+          else if (action === 'copy') feedSwipeHandlersRef.current.copy(msg);
+        }
+      }
+    };
+
+    zone.addEventListener('touchstart', onTouchStart, { passive: true });
+    zone.addEventListener('touchmove', onTouchMove, { passive: false });
+    zone.addEventListener('touchend', resetSwipe, { passive: true });
+    zone.addEventListener('touchcancel', resetSwipe, { passive: true });
+
+    return () => {
+      zone.removeEventListener('touchstart', onTouchStart);
+      zone.removeEventListener('touchmove', onTouchMove);
+      zone.removeEventListener('touchend', resetSwipe);
+      zone.removeEventListener('touchcancel', resetSwipe);
+    };
+  }, [page, messagesPageNum, messagesLoading]);
 
   // Перехват Ctrl+F / Cmd+F во всех вкладках с поиском (Учебный план, Объявления, Сообщения и др.)
   useEffect(() => {
@@ -1156,68 +1333,41 @@ export function SectionsView({
       }
     };
 
-    // Свайп-жесты для карточек объявлений/сообщений на мобильных (влево — PNG, вправо — копировать)
+    // Заполняем актуальный справочник сообщений и обработчики свайпов
     feedItemsLookupRef.current.clear();
     for (const item of filteredFeed) feedItemsLookupRef.current.set(item.id, item);
-
-    const onCardTouchStart = (e: React.TouchEvent<HTMLElement>) => {
-      if (window.innerWidth > 960 && !window.matchMedia('(pointer: coarse)').matches) return;
-      const raw = e.target as HTMLElement | null;
-      if (raw?.closest('button, a, input, textarea')) return;
-      const t = e.touches[0];
-      if (!t) return;
-      const el = e.currentTarget;
-      el.dataset.swipeSx = String(t.clientX);
-      el.dataset.swipeSy = String(t.clientY);
-      el.dataset.swipeLocked = '';
-      el.style.transition = 'none';
+    feedSwipeHandlersRef.current = {
+      share: (msg) => void handleShareMessagePng(msg),
+      copy: (msg) => void handleCopyMessageText(msg),
     };
 
-    const onCardTouchMove = (e: React.TouchEvent<HTMLElement>) => {
-      const el = e.currentTarget;
-      if (!el.dataset.swipeSx) return;
-      const t = e.touches[0];
-      if (!t) return;
-      const dx = t.clientX - Number(el.dataset.swipeSx);
-      const dy = t.clientY - Number(el.dataset.swipeSy);
-      if (!el.dataset.swipeLocked) {
-        if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
-        if (Math.abs(dy) >= Math.abs(dx)) {
-          delete el.dataset.swipeSx;
-          el.style.transition = '';
-          return;
-        }
-        el.dataset.swipeLocked = '1';
-      }
-      const clamped = Math.max(-92, Math.min(92, dx));
-      el.dataset.swipeDx = String(dx);
-      el.style.transform = `translateX(${clamped}px)`;
-    };
-
-    const onCardTouchEnd = (e: React.TouchEvent<HTMLElement>, msg: IMessage) => {
-      const el = e.currentTarget;
-      const locked = el.dataset.swipeLocked === '1';
-      const dx = Number(el.dataset.swipeDx || '0');
-      delete el.dataset.swipeSx;
-      delete el.dataset.swipeSy;
-      delete el.dataset.swipeLocked;
-      delete el.dataset.swipeDx;
-
-      if (!locked) return;
-      el.style.transition = 'transform 0.28s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
-      el.style.transform = 'translateX(0px)';
-      window.setTimeout(() => {
-        el.style.transition = '';
-        el.style.transform = '';
-      }, 300);
-
-      if (dx <= -68) {
-        navigator.vibrate?.(15);
-        void handleShareMessagePng(msg);
-      } else if (dx >= 68) {
-        navigator.vibrate?.(15);
-        void handleCopyMessageText(msg);
-      }
+    const renderSmartDateParagraph = (
+      rawText: string,
+      fallbackTitle: string,
+      authorName: string,
+    ) => {
+      const segments = parseEventLinks(rawText);
+      return segments.map((seg, si) =>
+        seg.type === 'text' ? (
+          <span key={si}>{renderHighlightedText(seg.text, query)}</span>
+        ) : (
+          <button
+            key={si}
+            type="button"
+            className="event-date-pill"
+            onClick={() =>
+              setEventModal({
+                event: seg.event,
+                title: fallbackTitle,
+                author: authorName,
+              })
+            }
+            title={`Добавить событие (${seg.event.dateLabel}, ${seg.event.timeStart})`}
+          >
+            {renderHighlightedText(seg.text, query)}
+          </button>
+        ),
+      );
     };
 
     const totalPages = page === 'messages' ? (messagesPage?.lastPage ?? 1) : 1;
@@ -1228,49 +1378,51 @@ export function SectionsView({
         ref={feedContainerRef}
         className="reborn-main reborn-stagger"
       >
-        <div className="pill-search-box">
-          <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
-          <input
-            ref={searchInputRef}
-            placeholder="Поиск"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-          {q && (
-            <span className="search-count-badge" title="Найдено записей">
-              {filteredFeed.length}
-            </span>
-          )}
-        </div>
-
-        {page === 'messages' && totalPages > 1 && (
-          <div className="week-bar-unified">
-            <div className="week-capsule-inner">
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum, idx) => {
-                const showSep =
-                  idx > 0 && pNum !== messagesPageNum && pNum - 1 !== messagesPageNum;
-                return (
-                  <div key={pNum} style={{ display: 'inline-flex', alignItems: 'center' }}>
-                    {showSep && <span className="week-sep" />}
-                    <button
-                      className={`week-btn ${pNum === messagesPageNum ? 'active' : ''}`}
-                      onClick={() => onSelectMessagesPage(pNum)}
-                    >
-                      {pNum === messagesPageNum ? `Стр. ${pNum}` : pNum}
-                    </button>
-                  </div>
-                );
-              })}
-            </div>
+        {feedMessages.length > 0 && (
+          <div className="pill-search-box">
+            <MagnifyingGlass size={18} color="var(--color-text-secondary)" />
+            <input
+              ref={searchInputRef}
+              placeholder="Поиск"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+            />
+            {q && (
+              <span className="search-count-badge" title="Найдено записей">
+                {filteredFeed.length}
+              </span>
+            )}
           </div>
         )}
 
         {messagesLoading && <AnnounceSkeletonList count={3} />}
 
         {!messagesLoading && filteredFeed.length === 0 && (
-          <div className="reborn-card muted">
-            {page === 'announces' ? 'Объявлений не найдено.' : 'Сообщений от преподавателей нет.'}
-          </div>
+          <RebornEmptyState
+            icon={
+              q ? (
+                <MagnifyingGlass size={44} weight="regular" />
+              ) : page === 'announces' ? (
+                <Megaphone size={44} weight="regular" />
+              ) : (
+                <EnvelopeSimple size={44} weight="regular" />
+              )
+            }
+            title={
+              q
+                ? 'Ничего не нашлось'
+                : page === 'announces'
+                  ? 'Объявлений пока нет'
+                  : 'Сообщений пока нет'
+            }
+            subtitle={
+              q
+                ? `По запросу «${query.trim()}» ничего не найдено.`
+                : page === 'announces'
+                  ? 'В этом разделе ещё не опубликовано ни одного официального объявления.'
+                  : 'У вас нет входящих сообщений от преподавателей.'
+            }
+          />
         )}
 
         {filteredFeed.map((m) => {
@@ -1286,18 +1438,27 @@ export function SectionsView({
           ];
 
           const hasSubject = Boolean(m.subject && m.subject !== 'Объявление');
+          const subjectFull = hasSubject ? `${m.subject}${m.theme ? ` · ${m.theme}` : ''}` : '';
+          const bodyParagraphs = (m.paragraphs?.length ? m.paragraphs : [m.text]).filter(
+            (p) => !/^прикрепл[её]нные\s+файлы:?\s*$/i.test(p.trim()),
+          );
+          const hasReplyBtn = page === 'messages' && Boolean(m.answerID);
+          const hasAttachments = Boolean(m.attachments && m.attachments.length > 0);
+          const isReplyOpen = Boolean(openReplyIds[m.id]);
 
           return (
             <article
               key={m.id}
               className="reborn-card announce-card"
-              onTouchStart={onCardTouchStart}
-              onTouchMove={onCardTouchMove}
-              onTouchEnd={(e) => onCardTouchEnd(e, m)}
+              data-msg-id={m.id}
             >
               <div className={`announce-header-row ${!hasSubject ? 'has-bottom-border' : ''}`}>
                 <div className="announce-author">
-                  {page === 'announces' ? <Megaphone size={19} /> : <ChatsCircle size={19} />}
+                  {page === 'announces' ? (
+                    <Megaphone size={19} weight="regular" />
+                  ) : (
+                    <User size={19} weight="regular" />
+                  )}
                   <span>{renderHighlightedText(m.author, query)}</span>
                 </div>
                 <div className="announce-date-wrap">
@@ -1329,108 +1490,99 @@ export function SectionsView({
 
               {hasSubject && (
                 <div className="announce-subject">
-                  {renderHighlightedText(
-                    `${m.subject}${m.theme ? ` · ${m.theme}` : ''}`,
-                    query,
-                  )}
+                  {renderSmartDateParagraph(subjectFull, subjectFull, m.author)}
                 </div>
               )}
 
               <div className="announce-body">
-                {(m.paragraphs?.length ? m.paragraphs : [m.text]).map((p, pi) => {
-                  const segments = parseEventLinks(p);
-                  return (
-                    <p key={pi} className="announce-paragraph">
-                      {segments.map((seg, si) =>
-                        seg.type === 'text' ? (
-                          <span key={si}>{renderHighlightedText(seg.text, query)}</span>
-                        ) : (
-                          <button
-                            key={si}
-                            type="button"
-                            className="event-date-pill"
-                            onClick={() =>
-                              setEventModal({
-                                event: seg.event,
-                                title:
-                                  (hasSubject ? m.subject : '') ||
-                                  p.slice(0, 72).trim() ||
-                                  'Событие из объявления',
-                                author: m.author,
-                              })
-                            }
-                            title={`Добавить событие (${seg.event.dateLabel}, ${seg.event.timeStart})`}
-                          >
-                            <CalendarPlus size={13} weight="bold" />
-                            <span>{seg.text}</span>
-                          </button>
-                        ),
-                      )}
-                    </p>
-                  );
-                })}
+                {bodyParagraphs.map((p, pi) => (
+                  <p key={pi} className="announce-paragraph">
+                    {renderSmartDateParagraph(
+                      p,
+                      (hasSubject ? m.subject : '') || p.slice(0, 72).trim() || 'Событие из объявления',
+                      m.author,
+                    )}
+                  </p>
+                ))}
               </div>
 
-              {m.attachments && m.attachments.length > 0 && (
-                <div className="announce-attachments">
-                  {m.attachments.map((att, ai) => {
-                    const lowerName = att.name.toLowerCase();
-                    const isConsDocx =
-                      page === 'announces' &&
-                      lowerName.includes('.docx') &&
-                      lowerName.includes('консультац');
-                    const alreadyAdded =
-                      isConsDocx && consultations.some((c) => c.sourceUrl === att.url);
-                    const importState = importingConsUrl[att.url];
+              {(hasReplyBtn || hasAttachments) && (
+                <div className={page === 'messages' ? 'msg-footer' : 'announce-attachments'}>
+                  {hasReplyBtn && (
+                    <button
+                      type="button"
+                      className="btn btn-gradient msg-reply-toggle-btn"
+                      onClick={() =>
+                        setOpenReplyIds((prev) => ({ ...prev, [m.id]: !prev[m.id] }))
+                      }
+                    >
+                      <ArrowBendUpLeft size={16} weight="bold" />
+                      <span>Ответить</span>
+                    </button>
+                  )}
 
-                    if (isConsDocx && onImportConsultations) {
-                      return (
-                        <div key={ai} className="attachment-pill cons-integrated-file">
+                  {hasAttachments && (
+                    <div className={page === 'messages' ? 'msg-attachments-scroll' : 'announce-attachments-inner'} style={page === 'messages' ? undefined : { display: 'contents' }}>
+                      {m.attachments!.map((att, ai) => {
+                        const lowerName = att.name.toLowerCase();
+                        const isConsDocx =
+                          page === 'announces' &&
+                          lowerName.includes('.docx') &&
+                          lowerName.includes('консультац');
+                        const alreadyAdded =
+                          isConsDocx && consultations.some((c) => c.sourceUrl === att.url);
+                        const importState = importingConsUrl[att.url];
+
+                        if (isConsDocx && onImportConsultations) {
+                          return (
+                            <div key={ai} className="attachment-pill cons-integrated-file">
+                              <a
+                                href={getEtisFileUrl(att.url)}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="cons-file-anchor"
+                              >
+                                <Paperclip size={16} style={{ flexShrink: 0 }} />
+                                <span>{renderHighlightedText(att.name, query)}</span>
+                              </a>
+                              <button
+                                type="button"
+                                className={`import-cons-icon-btn ${alreadyAdded ? 'added' : ''} ${importState === 'error' ? 'error' : ''}`}
+                                disabled={alreadyAdded || importState === 'loading'}
+                                onClick={() => void handleQuickImportConsultations(att, m)}
+                                title={
+                                  alreadyAdded
+                                    ? 'Консультации уже в расписании'
+                                    : 'Добавить консультации в расписание'
+                                }
+                              >
+                                {importState === 'loading' ? (
+                                  <SpinnerGap size={14} className="spin-icon" weight="bold" />
+                                ) : alreadyAdded ? (
+                                  <Check size={14} weight="bold" />
+                                ) : (
+                                  <CopySimple size={14} weight="bold" />
+                                )}
+                              </button>
+                            </div>
+                          );
+                        }
+
+                        return (
                           <a
+                            key={ai}
                             href={getEtisFileUrl(att.url)}
                             target="_blank"
                             rel="noreferrer"
-                            className="cons-file-anchor"
+                            className="attachment-pill"
                           >
-                            <Paperclip size={16} style={{ flexShrink: 0 }} />
+                            <Paperclip size={15} />
                             <span>{renderHighlightedText(att.name, query)}</span>
                           </a>
-                          <button
-                            type="button"
-                            className={`import-cons-icon-btn ${alreadyAdded ? 'added' : ''} ${importState === 'error' ? 'error' : ''}`}
-                            disabled={alreadyAdded || importState === 'loading'}
-                            onClick={() => void handleQuickImportConsultations(att, m)}
-                            title={
-                              alreadyAdded
-                                ? 'Консультации уже в расписании'
-                                : 'Добавить консультации в расписание'
-                            }
-                          >
-                            {importState === 'loading' ? (
-                              <SpinnerGap size={14} className="spin-icon" weight="bold" />
-                            ) : alreadyAdded ? (
-                              <Check size={14} weight="bold" />
-                            ) : (
-                              <CopySimple size={14} weight="bold" />
-                            )}
-                          </button>
-                        </div>
-                      );
-                    }
-
-                    return (
-                      <a
-                        key={ai}
-                        href={getEtisFileUrl(att.url)}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="attachment-pill"
-                      >
-                        <Paperclip size={15} />
-                        <span>{renderHighlightedText(att.name, query)}</span>
-                      </a>
-                    );
-                  })}
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -1448,37 +1600,63 @@ export function SectionsView({
                 </div>
               )}
 
-              {page === 'messages' && m.answerID && (
+              {hasReplyBtn && isReplyOpen && (
                 <form
-                  className="message-reply-form"
+                  className="message-reply-box"
                   onSubmit={(e) => {
                     e.preventDefault();
                     void handleSendReply(m);
                   }}
                 >
-                  <input
-                    className="input"
-                    style={{ background: 'var(--color-input)', boxShadow: 'none' }}
+                  <textarea
                     placeholder="Написать ответ преподавателю…"
                     value={replyDrafts[m.id] ?? ''}
                     onChange={(e) =>
                       setReplyDrafts((prev) => ({ ...prev, [m.id]: e.target.value }))
                     }
                     disabled={Boolean(replySending[m.id])}
+                    autoFocus
                   />
-                  <button
-                    type="submit"
-                    className="btn btn-gradient"
-                    disabled={Boolean(replySending[m.id]) || !(replyDrafts[m.id] ?? '').trim()}
-                  >
-                    <PaperPlaneTilt size={15} weight="fill" />
-                    {replySending[m.id] ? '…' : 'Ответить'}
-                  </button>
+                  <div className="message-reply-box-footer">
+                    <span className="message-reply-hint">
+                      Ответ будет отправлен преподавателю в ЕТИС
+                    </span>
+                    <button
+                      type="submit"
+                      className="btn btn-gradient"
+                      disabled={Boolean(replySending[m.id]) || !(replyDrafts[m.id] ?? '').trim()}
+                    >
+                      <PaperPlaneTilt size={15} weight="fill" />
+                      <span>{replySending[m.id] ? 'Отправка…' : 'Отправить'}</span>
+                    </button>
+                  </div>
                 </form>
               )}
             </article>
           );
         })}
+
+        {page === 'messages' && totalPages > 1 && (
+          <div className="week-bar-unified">
+            <div className="week-capsule-inner">
+              {Array.from({ length: totalPages }, (_, i) => i + 1).map((pNum, idx) => {
+                const showSep =
+                  idx > 0 && pNum !== messagesPageNum && pNum - 1 !== messagesPageNum;
+                return (
+                  <div key={pNum} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    {showSep && <span className="week-sep" />}
+                    <button
+                      className={`week-btn ${pNum === messagesPageNum ? 'active' : ''}`}
+                      onClick={() => onSelectMessagesPage(pNum)}
+                    >
+                      {pNum === messagesPageNum ? `Стр. ${pNum}` : pNum}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {eventModal && (
           <div className="modal-backdrop" onClick={() => setEventModal(null)}>
@@ -1647,7 +1825,11 @@ export function SectionsView({
         <h2 className="section-page-h2">Смена личной записи</h2>
         {personalRecordsQuery.isLoading && <div className="reborn-card muted">Загружаем личные записи…</div>}
         {!personalRecordsQuery.isLoading && records.length === 0 && (
-          <div className="reborn-card muted">Личных записей не найдено.</div>
+          <RebornEmptyState
+            icon={<User size={44} weight="regular" />}
+            title="Личных записей нет"
+            subtitle="В вашем аккаунте не найдено дополнительных учебных профилей."
+          />
         )}
         {records.map((rec) => (
           <article key={rec.index} className="reborn-card announce-card">

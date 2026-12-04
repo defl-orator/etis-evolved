@@ -27,6 +27,7 @@ import type { DiaryNote, IPair, ITimeTable, ITimeTableDay } from '@etis-pwa/core
 import type { CustomPairItem, PairOverride, RebornSettings } from '../features/store';
 import type { ImportedCalendarEvent } from '../features/ics';
 import { useCenterActiveTab } from '../features/centerActiveTab';
+import { RebornEmptyState } from './RebornEmptyState';
 
 export type TimetableModalType =
   | 'consultations'
@@ -830,6 +831,21 @@ export function TimetableView({
 
       <div ref={daysContainerRef} className="tt-swipe-zone">
       <div key={`tt-week-${timetable.week}-${settings.scheduleViewMode}`} className="reborn-stagger tt-days-stack">
+      {displayDays.length === 0 && (
+        <RebornEmptyState
+          icon={<Coffee size={44} weight="regular" />}
+          title={
+            timetable.weekInfo.holidayWeeks?.includes(timetable.week)
+              ? 'Каникулы'
+              : 'Свободная неделя'
+          }
+          subtitle={
+            timetable.weekInfo.holidayWeeks?.includes(timetable.week)
+              ? 'На этой неделе идут каникулы — учебных занятий нет.'
+              : 'На этой неделе у вас нет запланированных занятий. Отличный повод немного отдохнуть!'
+          }
+        />
+      )}
       {displayDays.map((day) => {
         const isTodayReal = day.isoDate
           ? day.isoDate === todayIso ||

@@ -55,6 +55,7 @@ import {
 } from '../api/client';
 import { emitPush } from '../features/push';
 import { AnnounceSkeletonList, MarksSkeletonList } from './Skeletons';
+import { RebornEmptyState } from './RebornEmptyState';
 
 function resolveExternalOrEtisFile(href: string): string {
   if (!href) return '#';
@@ -313,13 +314,11 @@ export function AbsencesSection({ demoMode }: { demoMode?: boolean }) {
       )}
 
       {!absQuery.isLoading && !absQuery.error && rows.length === 0 && (
-        <div className="reborn-card reborn-empty-state">
-          <CheckCircle size={40} color="var(--color-green)" weight="duotone" />
-          <div className="reborn-empty-title">Пропущенных занятий нет</div>
-          <div className="muted" style={{ fontSize: '0.88rem' }}>
-            В выбранном семестре пропуски не зафиксированы
-          </div>
-        </div>
+        <RebornEmptyState
+          icon={<CheckCircle size={44} color="var(--color-green)" weight="regular" />}
+          title="Пропусков нет"
+          subtitle="За выбранный учебный период у вас нет зафиксированных пропусков занятий. Так держать!"
+        />
       )}
 
       {!absQuery.isLoading && rows.length > 0 && (
@@ -471,7 +470,11 @@ export function VisitsJournalSection({ demoMode }: { demoMode?: boolean }) {
                 </table>
               </div>
             ) : (
-              <div className="reborn-card muted">В журнале по этой дисциплине пока нет записей.</div>
+              <RebornEmptyState
+                icon={<ListChecks size={44} weight="regular" />}
+                title="Журнал пуст"
+                subtitle="У вас нет доступных записей в журнале посещений по этой дисциплине."
+              />
             )}
           </>
         )}
@@ -704,7 +707,11 @@ export function OrdersSection({ demoMode }: { demoMode?: boolean }) {
       )}
 
       {!ordersQuery.isLoading && !ordersQuery.error && items.length === 0 && (
-        <div className="reborn-card muted">Приказов пока нет.</div>
+        <RebornEmptyState
+          icon={<ClipboardText size={44} weight="regular" />}
+          title="Приказов пока нет"
+          subtitle="В личном кабинете ЕТИС пока не опубликовано ни одного приказа."
+        />
       )}
 
       <div className="orders-container">
