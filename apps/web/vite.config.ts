@@ -39,9 +39,16 @@ export default defineConfig({
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,woff2}', 'bear-logo.png', 'apple-touch-icon.png', 'pwa-icon-*.png'],
-        globIgnores: ['img/**', 'index.html'],
+        globIgnores: ['img/**', 'index.html', 'robots.txt', 'sitemap.xml', 'llms.txt'],
         navigateFallback: '/app/index.html',
-        navigateFallbackDenylist: [/^\/$/, /^\/api\//, /^\/img\//],
+        navigateFallbackDenylist: [
+          /^\/$/,
+          /^\/api\//,
+          /^\/img\//,
+          /^\/robots\.txt$/,
+          /^\/sitemap\.xml$/,
+          /^\/llms\.txt$/,
+        ],
       },
     }),
   ],

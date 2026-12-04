@@ -10,17 +10,22 @@
     <meta name="description"
         content="ЕТИС EVOLVED — бесплатный веб-клиент и PWA для ЕТИС ПГНИУ на базе идей ЕТИС REBORN: работает без расширений на любом устройстве, тёмная тема, удобное расписание, оценки и аналитика.">
     <meta name="keywords"
-        content="ЕТИС, ПГНИУ, Пермский университет, расписание ПГНИУ, ЕТИС EVOLVED, ЕТИС REBORN, PWA ЕТИС, темная тема ЕТИС, оценки ПГНИУ">
-    <meta name="robots" content="index, follow">
+        content="ЕТИС, ПГНИУ, Пермский университет, расписание ПГНИУ, ЕТИС EVOLVED, ЕТИС REBORN, ETIS mobile, PWA ЕТИС, темная тема ЕТИС, оценки ПГНИУ, личный кабинет ПГНИУ">
+    <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
     <meta name="author" content="dya_dya">
+    <meta name="application-name" content="ЕТИС EVOLVED">
+    <meta name="theme-color" content="#FFFFFF" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#16181A" media="(prefers-color-scheme: dark)">
 
-    <!-- Каноничная ссылка -->
+    <!-- Каноничная ссылка и иконки -->
     <link rel="canonical" href="https://etisevolved.ru/">
+    <link rel="alternate" type="text/plain" href="https://etisevolved.ru/llms.txt" title="LLMs Info">
     <link rel="icon" href="/pwa-icon-192.png" type="image/png">
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
 
     <!-- Open Graph -->
     <meta property="og:type" content="website">
+    <meta property="og:locale" content="ru_RU">
     <meta property="og:site_name" content="ЕТИС EVOLVED">
     <meta property="og:title" content="ЕТИС EVOLVED — Современный веб-клиент и PWA для ЕТИС ПГНИУ">
     <meta property="og:description"
@@ -29,13 +34,16 @@
     <meta property="og:image" content="https://etisevolved.ru/img/og-image.jpg">
     <meta property="og:image:width" content="1200">
     <meta property="og:image:height" content="630">
+    <meta property="og:image:alt" content="ЕТИС EVOLVED — современный веб-клиент и PWA для ЕТИС ПГНИУ">
 
     <!-- Twitter Cards -->
     <meta name="twitter:card" content="summary_large_image">
+    <meta name="twitter:url" content="https://etisevolved.ru/">
     <meta name="twitter:title" content="ЕТИС EVOLVED — Современный веб-клиент и PWA для ЕТИС ПГНИУ">
     <meta name="twitter:description"
         content="Полностью обновлённый личный кабинет ЕТИС ПГНИУ в формате веб-приложения и PWA — без установки расширений, с дизайном ЕТИС REBORN.">
     <meta name="twitter:image" content="https://etisevolved.ru/img/og-image.jpg">
+    <meta name="twitter:image:alt" content="ЕТИС EVOLVED — современный веб-клиент и PWA для ЕТИС ПГНИУ">
 
     <!-- Phosphor Icons -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@phosphor-icons/web@2.1.1/src/fill/style.css">
@@ -45,11 +53,25 @@
     <script type="application/ld+json">
     {
     "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "ЕТИС EVOLVED",
+    "alternateName": "ETIS EVOLVED",
+    "url": "https://etisevolved.ru/",
+    "inLanguage": "ru"
+    }
+    </script>
+    <script type="application/ld+json">
+    {
+    "@context": "https://schema.org",
     "@type": "WebApplication",
     "name": "ЕТИС EVOLVED",
+    "softwareVersion": "1.0.0",
+    "inLanguage": "ru",
     "operatingSystem": "Windows, macOS, Linux, Android, iOS",
     "applicationCategory": "EducationalApplication",
+    "browserRequirements": "Requires JavaScript. Requires HTML5.",
     "description": "Бесплатный веб-клиент и PWA для ЕТИС ПГНИУ — развитие идей и дизайна ЕТИС REBORN без необходимости устанавливать расширения или менеджеры скриптов.",
+    "featureList": "Умное расписание ПГНИУ, оценки за семестр и сессии, аналитика GPA, дневник и дедлайны, импорт .ics и DOCX консультаций, оффлайн-режим, светлая/тёмная/OLED темы, E2EE-синхронизация",
     "offers": {
         "@type": "Offer",
         "price": "0",
@@ -60,7 +82,13 @@
         "name": "dya_dya"
     },
     "image": "https://etisevolved.ru/img/og-image.jpg",
+    "screenshot": [
+        "https://etisevolved.ru/img/schedule-pc-light-new.png",
+        "https://etisevolved.ru/img/schedule-pc-dark-new.png",
+        "https://etisevolved.ru/img/grades-mobile-dark-new.png"
+    ],
     "url": "https://etisevolved.ru/",
+    "installUrl": "https://etisevolved.ru/app/",
     "sameAs": "https://github.com/defl-orator/etis-evolved"
     }
     </script>
