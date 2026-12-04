@@ -16,6 +16,7 @@ import {
   formatAppDocumentTitle,
   getAppRouteMeta,
   getAppRoutePath,
+  inferActualWeekFromTimetable,
   resolveAppRouteFromPath,
   type DiaryNote,
   type IMessage,
@@ -622,14 +623,25 @@ export function App() {
       if (demoMode) return buildDemoTimetable(selectedWeek ?? 12);
       const res = await fetchLiveTimeTable(selectedWeek);
       writeOfflineCache(`week:${res.timetable.week}`, res);
-      writeOfflineCache('week:latest', res);
+      if (selectedWeek === undefined) {
+        writeOfflineCache('week:current', res);
+      }
       writeOfflineCache('student', res.student);
       return res;
     },
     initialData: () => {
       if (demoMode) return buildDemoTimetable(selectedWeek ?? 12);
-      const key = selectedWeek !== undefined ? `week:${selectedWeek}` : 'week:latest';
-      return readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>(key)?.data;
+      const cached =
+        selectedWeek !== undefined
+          ? readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>(`week:${selectedWeek}`)
+          : (readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>('week:current') ??
+            readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>('week:latest'));
+      return cached?.data;
+    },
+    initialDataUpdatedAt: () => {
+      if (demoMode) return Date.now();
+      if (selectedWeek === undefined) return 0;
+      return readOfflineCache(`week:${selectedWeek}`)?.updatedAt ?? 0;
     },
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 15,
@@ -917,24 +929,23 @@ export function App() {
         });
       }
 
-      if (selectedWeek === undefined) {
-        setSelectedWeek(tt.week);
-        setActualCurrentWeek(tt.week);
-        try {
-          localStorage.setItem('etis_actual_week', String(tt.week));
-        } catch {
-          // ignore
-        }
-      } else if (tt.days.some((d) => d.isToday)) {
-        setActualCurrentWeek(tt.week);
-        try {
-          localStorage.setItem('etis_actual_week', String(tt.week));
-        } catch {
-          // ignore
+      // Определяем реальную актуальную неделю: по датам недели в расписании, либо напрямую от ответа ЕТИС по умолчанию
+      const inferred = demoMode ? 12 : inferActualWeekFromTimetable(tt);
+      const resolvedActual =
+        inferred ??
+        (selectedWeek === undefined && !timetableQuery.isFetching ? tt.week : undefined);
+      if (resolvedActual !== undefined) {
+        setActualCurrentWeek(resolvedActual);
+        if (!demoMode) {
+          try {
+            localStorage.setItem('etis_actual_week', String(resolvedActual));
+          } catch {
+            // ignore
+          }
         }
       }
     }
-  }, [timetableQuery.data, selectedWeek]);
+  }, [timetableQuery.data, timetableQuery.isFetching, selectedWeek, demoMode]);
 
   // Глобальный перехват 401: бесшовное окно продления сессии поверх вкладки
   useEffect(() => {
@@ -1542,7 +1553,11 @@ export function App() {
               <TimetableView
                 timetable={timetable}
                 selectedWeek={selectedWeek ?? timetable.week}
-                actualCurrentWeek={actualCurrentWeek}
+                actualCurrentWeek={
+                  demoMode
+                    ? 12
+                    : (inferActualWeekFromTimetable(timetable) ?? actualCurrentWeek)
+                }
                 onSelectWeek={setSelectedWeek}
                 isWeekFetching={timetableQuery.isFetching}
                 settings={localData.settings}
@@ -1732,7 +1747,13 @@ export function App() {
       {diaryOpen && (
         <DiaryModal
           notes={localData.notes}
-          currentWeek={selectedWeek ?? timetable?.week ?? 1}
+          currentWeek={
+            (demoMode ? 12 : inferActualWeekFromTimetable(timetable)) ??
+            actualCurrentWeek ??
+            selectedWeek ??
+            timetable?.week ??
+            1
+          }
           firstWeek={timetable?.weekInfo.first ?? 1}
           lastWeek={timetable?.weekInfo.last ?? 18}
           dateRange={timetable?.dateRange ?? ''}

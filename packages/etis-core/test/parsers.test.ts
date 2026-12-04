@@ -6,6 +6,7 @@ import {
   estimateGrade,
   formatAppDocumentTitle,
   getAppRoutePath,
+  inferActualWeekFromTimetable,
   parseBlankFormsPage,
   parseEduStandardPage,
   parseFeedbackPage,
@@ -330,5 +331,20 @@ describe('@etis-pwa/core parsers & helpers', () => {
 
     assert.equal(resolveAppRouteFromPath('/app/diary')?.kind, 'modal');
     assert.equal(resolveAppRouteFromPath('/app/'), null);
+  });
+
+  it('infers actual current week from any loaded week dates including Sunday', () => {
+    const week16 = {
+      week: 16,
+      dateRange: '14.12 - 20.12',
+      weekInfo: { first: 1, last: 18, selected: 16 },
+      days: [
+        { weekday: 'Понедельник', dateLabel: '14 декабря', isoDate: '2026-12-14', pairs: [] },
+      ],
+    };
+    // Friday of Week 14 (2026-12-04) -> 14
+    assert.equal(inferActualWeekFromTimetable(week16, new Date(2026, 11, 4)), 14);
+    // Sunday of Week 14 (2026-12-06, not in Mon-Sat ETIS HTML) -> still 14
+    assert.equal(inferActualWeekFromTimetable(week16, new Date(2026, 11, 6)), 14);
   });
 });
