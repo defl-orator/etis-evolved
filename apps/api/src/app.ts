@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
+  formatAppDocumentTitle,
   parseAbsencesPage,
   parseAnnounces,
   parseGenericEtisPage,
@@ -17,6 +18,7 @@ import {
   parseTeachPlan,
   parseTeachPlanDetails,
   parseTimeTable,
+  resolveAppRouteFromPath,
 } from '@etis-pwa/core';
 import {
   fetchEtisBinary,
@@ -632,3 +634,33 @@ app.get('/api/file', async (c) => {
     return c.text('Не удалось скачать файл из ЕТИС', 502);
   }
 });
+
+/* ==================== SPA МАРШРУТИЗАЦИЯ ДЛЯ /app/* НА CLOUDFLARE ASSETS ==================== */
+function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerBindings }) {
+  const assets = c.env?.ASSETS;
+  if (!assets) {
+    return new Response('App static assets unavailable', { status: 404 });
+  }
+  const reqUrl = new URL(c.req.url);
+  if (/\.[a-z0-9]{1,8}$/i.test(reqUrl.pathname) && !reqUrl.pathname.endsWith('/index.html')) {
+    return assets.fetch(c.req.raw);
+  }
+  const shellUrl = new URL('/app/index.html', reqUrl.origin);
+  return assets.fetch(new Request(shellUrl.toString(), { method: 'GET' })).then(async (res) => {
+    if (!res.ok) return res;
+    const html = await res.text();
+    const matched = resolveAppRouteFromPath(reqUrl.pathname);
+    const title = matched ? formatAppDocumentTitle(matched.title) : formatAppDocumentTitle();
+    const patched = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`);
+    return new Response(patched, {
+      status: 200,
+      headers: {
+        'Content-Type': 'text/html; charset=utf-8',
+        'Cache-Control': 'public, max-age=0, must-revalidate',
+      },
+    });
+  });
+}
+
+app.get('/app', (c) => serveAppSpaShell(c));
+app.get('/app/*', (c) => serveAppSpaShell(c));

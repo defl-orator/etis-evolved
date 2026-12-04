@@ -11,8 +11,9 @@ enabled = true
 
 [assets]
 directory = "./apps/web/dist"
+binding = "ASSETS"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*"]
+run_worker_first = ["/api/*", "/app", "/app/*"]
 
 [[kv_namespaces]]
 binding = "ETIS_SYNC_KV"

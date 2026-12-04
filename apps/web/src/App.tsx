@@ -12,15 +12,19 @@ import {
   WarningCircle,
   WifiSlash,
 } from '@phosphor-icons/react';
-import type {
-  DiaryNote,
-  IMessage,
-  IMessagesPage,
-  IPair,
-  ISemesterHistory,
-  ISessionMarks,
-  ITimeTable,
-  StudentInfo,
+import {
+  formatAppDocumentTitle,
+  getAppRouteMeta,
+  getAppRoutePath,
+  resolveAppRouteFromPath,
+  type DiaryNote,
+  type IMessage,
+  type IMessagesPage,
+  type IPair,
+  type ISemesterHistory,
+  type ISessionMarks,
+  type ITimeTable,
+  type StudentInfo,
 } from '@etis-pwa/core';
 import {
   checkAuth,
@@ -150,7 +154,17 @@ export function App() {
   const [reauthReason, setReauthReason] = useState<string | null>(null);
   const [student, setStudent] = useState<StudentInfo>(DEFAULT_STUDENT);
 
-  const [activePage, setActivePage] = useState<PageId>('timetable');
+  const initialRoute = useMemo(
+    () =>
+      typeof window !== 'undefined'
+        ? resolveAppRouteFromPath(window.location.pathname)
+        : null,
+    [],
+  );
+
+  const [activePage, setActivePage] = useState<PageId>(() =>
+    initialRoute?.kind === 'page' ? (initialRoute.id as PageId) : 'timetable',
+  );
   const [selectedWeek, setSelectedWeek] = useState<number | undefined>(undefined);
   const [actualCurrentWeek, setActualCurrentWeek] = useState<number | undefined>(() => {
     const raw = localStorage.getItem('etis_actual_week');
@@ -164,13 +178,17 @@ export function App() {
 
   // Modals & mobile drawer
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
-  const [settingsOpen, setSettingsOpen] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const [diaryOpen, setDiaryOpen] = useState(false);
-  const [searchOpen, setSearchOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(() => initialRoute?.id === 'settings');
+  const [profileOpen, setProfileOpen] = useState(() => initialRoute?.id === 'profile');
+  const [diaryOpen, setDiaryOpen] = useState(() => initialRoute?.id === 'diary');
+  const [searchOpen, setSearchOpen] = useState(() => initialRoute?.id === 'search');
   const [searchFromDrawer, setSearchFromDrawer] = useState(false);
-  const [notificationsOpen, setNotificationsOpen] = useState(false);
-  const [guestSearchOpen, setGuestSearchOpen] = useState(false);
+  const [notificationsOpen, setNotificationsOpen] = useState(
+    () => initialRoute?.id === 'notifications',
+  );
+  const [guestSearchOpen, setGuestSearchOpen] = useState(
+    () => initialRoute?.id === 'guest-search',
+  );
   const [timetableModal, setTimetableModal] = useState<TimetableModalType | null>(null);
   const [shareScope, setShareScope] = useState<string | undefined>(undefined);
   const [activePair, setActivePair] = useState<{ pair: IPair; dayIso?: string } | null>(null);
@@ -187,6 +205,136 @@ export function App() {
   const prevMessageIdsRef = useRef<Set<string> | null>(null);
   const skipNextAutoPushRef = useRef(true);
   const initialCloudPulledRef = useRef(false);
+  const urlInitializedRef = useRef(false);
+  const isPopstateNavRef = useRef(false);
+
+  // Синхронизация URL (/app/schedule, /app/marks, ...) и заголовка вкладки браузера
+  useEffect(() => {
+    const MODAL_TIMETABLE_TITLES: Record<TimetableModalType, string> = {
+      consultations: 'Консультации',
+      sync: 'Календари',
+      summary: 'Сводка недели',
+      share: 'Поделиться расписанием',
+      detailed: 'Подробное расписание',
+      'custom-pair': 'Своя пара',
+      bells: 'Расписание звонков',
+      feedback: 'Обратная связь',
+    };
+
+    if (authStatus === 'checking') {
+      document.title = formatAppDocumentTitle(loadingPhrase.replace(/\.\.\.$/, '…'));
+      return;
+    }
+
+    let nextPath = '/app/schedule';
+    let titleSection = 'Расписание';
+
+    if (authStatus === 'unauthenticated') {
+      if (guestSearchOpen) {
+        nextPath = getAppRoutePath('guest-search');
+        titleSection = 'Поиск расписания';
+      } else {
+        nextPath = getAppRoutePath('login');
+        titleSection = 'Вход';
+      }
+    } else if (settingsOpen) {
+      nextPath = getAppRoutePath('settings');
+      titleSection = 'Настройки';
+    } else if (profileOpen) {
+      nextPath = getAppRoutePath('profile');
+      titleSection = 'Профиль';
+    } else if (diaryOpen) {
+      nextPath = getAppRoutePath('diary');
+      titleSection = 'Дневник';
+    } else if (notificationsOpen) {
+      nextPath = getAppRoutePath('notifications');
+      titleSection = 'Уведомления';
+    } else if (searchOpen) {
+      nextPath = getAppRoutePath('search');
+      titleSection = 'Поиск';
+    } else {
+      nextPath = getAppRoutePath(activePage);
+      titleSection = getAppRouteMeta(activePage)?.title ?? 'Личный кабинет';
+
+      if (timetableModal) {
+        titleSection = MODAL_TIMETABLE_TITLES[timetableModal] ?? titleSection;
+      } else if (teacherTtName) {
+        titleSection = `${teacherTtName} — Расписание`;
+      } else if (activeEvalRef) {
+        titleSection = 'Оценка занятия';
+      } else if (activeThemeRef) {
+        titleSection = activeThemeRef.title;
+      } else if (activeSectionSubjectRef) {
+        titleSection = activeSectionSubjectRef.title;
+      } else if (activeSubjectPair) {
+        titleSection = activeSubjectPair.subject;
+      }
+    }
+
+    document.title = formatAppDocumentTitle(titleSection);
+
+    if (window.location.pathname !== nextPath) {
+      if (!urlInitializedRef.current || isPopstateNavRef.current) {
+        window.history.replaceState(null, '', nextPath);
+      } else {
+        window.history.pushState(null, '', nextPath);
+      }
+    }
+    urlInitializedRef.current = true;
+    isPopstateNavRef.current = false;
+  }, [
+    authStatus,
+    loadingPhrase,
+    guestSearchOpen,
+    settingsOpen,
+    profileOpen,
+    diaryOpen,
+    notificationsOpen,
+    searchOpen,
+    activePage,
+    timetableModal,
+    teacherTtName,
+    activeEvalRef,
+    activeThemeRef,
+    activeSectionSubjectRef,
+    activeSubjectPair,
+  ]);
+
+  // Навигация браузера «Назад / Вперёд» по разделам и окнам
+  useEffect(() => {
+    const onPopState = () => {
+      const route = resolveAppRouteFromPath(window.location.pathname);
+      isPopstateNavRef.current = true;
+
+      if (authStatus === 'unauthenticated') {
+        setGuestSearchOpen(route?.id === 'guest-search');
+        return;
+      }
+
+      setSettingsOpen(route?.id === 'settings');
+      setProfileOpen(route?.id === 'profile');
+      setDiaryOpen(route?.id === 'diary');
+      setNotificationsOpen(route?.id === 'notifications');
+      setSearchOpen(route?.id === 'search');
+
+      if (route?.kind === 'page') {
+        setActiveSubjectPair(null);
+        setActiveThemeRef(null);
+        setActiveSectionSubjectRef(null);
+        setActiveEvalRef(null);
+        setActivePage(route.id as PageId);
+      } else if (!route || route.kind === 'auth') {
+        setActiveSubjectPair(null);
+        setActiveThemeRef(null);
+        setActiveSectionSubjectRef(null);
+        setActiveEvalRef(null);
+        setActivePage('timetable');
+      }
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [authStatus]);
 
   // Онлайн/оффлайн индикатор
   useEffect(() => {

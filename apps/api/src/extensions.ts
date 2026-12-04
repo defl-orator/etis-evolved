@@ -44,6 +44,7 @@ export interface KvNamespaceLike {
 
 export type WorkerBindings = {
   ETIS_SYNC_KV?: KvNamespaceLike;
+  ASSETS?: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
 };
 
 const SESSION_COOKIE = 'etis_session';

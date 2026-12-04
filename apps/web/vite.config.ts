@@ -8,6 +8,18 @@ export default defineConfig({
     __BUILD_TIME__: JSON.stringify(new Date().toISOString()),
   },
   plugins: [
+    {
+      name: 'etis-app-spa-fallback',
+      configureServer(server) {
+        server.middlewares.use((req, _res, next) => {
+          const url = req.url?.split('?')[0] ?? '';
+          if (url === '/app' || (url.startsWith('/app/') && !url.includes('.'))) {
+            req.url = '/app/index.html';
+          }
+          next();
+        });
+      },
+    },
     react(),
     VitePWA({
       registerType: 'autoUpdate',

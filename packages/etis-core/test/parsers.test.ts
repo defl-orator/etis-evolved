@@ -4,6 +4,8 @@ import {
   calculateEstimatedGpa,
   encodeWindows1251Form,
   estimateGrade,
+  formatAppDocumentTitle,
+  getAppRoutePath,
   parseBlankFormsPage,
   parseEduStandardPage,
   parseFeedbackPage,
@@ -16,6 +18,7 @@ import {
   parseSpecialSurveysPage,
   parseTeachPlan,
   parseTimeTable,
+  resolveAppRouteFromPath,
 } from '../src/index.ts';
 
 describe('@etis-pwa/core parsers & helpers', () => {
@@ -312,5 +315,20 @@ describe('@etis-pwa/core parsers & helpers', () => {
   it('encodes Windows-1251 form payloads properly for Cyrillic strings', () => {
     const encoded = encodeWindows1251Form({ p_txt: 'Привет' });
     assert.equal(encoded, 'p_txt=%CF%F0%E8%E2%E5%F2');
+  });
+
+  it('resolves /app/* routes and formats browser tab titles', () => {
+    const sched = resolveAppRouteFromPath('/app/schedule');
+    assert.equal(sched?.id, 'timetable');
+    assert.equal(sched?.title, 'Расписание');
+    assert.equal(getAppRoutePath('timetable'), '/app/schedule');
+    assert.equal(formatAppDocumentTitle(sched?.title), 'Расписание — ЕТИС EVOLVED');
+
+    const alias = resolveAppRouteFromPath('/app/grades/');
+    assert.equal(alias?.id, 'marks');
+    assert.equal(getAppRoutePath('marks'), '/app/marks');
+
+    assert.equal(resolveAppRouteFromPath('/app/diary')?.kind, 'modal');
+    assert.equal(resolveAppRouteFromPath('/app/'), null);
   });
 });

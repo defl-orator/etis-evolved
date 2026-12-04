@@ -176,7 +176,7 @@ export function LoginPage({
 
   useEffect(() => {
     if (!installOpen || isMobile) return;
-    const url = window.location.origin + window.location.pathname;
+    const url = `${window.location.origin}/app/`;
     QRCode.toDataURL(url, {
       width: 220,
       margin: 2,
@@ -238,7 +238,7 @@ export function LoginPage({
   };
 
   const appUrl =
-    typeof window !== 'undefined' ? `${window.location.origin}${window.location.pathname}` : '';
+    typeof window !== 'undefined' ? `${window.location.origin}/app/` : '';
 
   return (
     <div className="login-page-wrap">
