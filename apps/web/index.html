@@ -70,8 +70,8 @@
     "operatingSystem": "Windows, macOS, Linux, Android, iOS",
     "applicationCategory": "EducationalApplication",
     "browserRequirements": "Requires JavaScript. Requires HTML5.",
-    "description": "Бесплатный веб-клиент и PWA для ЕТИС ПГНИУ — развитие идей и дизайна ЕТИС REBORN без необходимости устанавливать расширения или менеджеры скриптов.",
-    "featureList": "Умное расписание ПГНИУ, оценки за семестр и сессии, аналитика GPA, дневник и дедлайны, импорт .ics и DOCX консультаций, оффлайн-режим, светлая/тёмная/OLED темы, E2EE-синхронизация",
+    "description": "Бесплатный веб-клиент и PWA для ЕТИС ПГНИУ — развитие идей и дизайна ЕТИС REBORN без необходимости устанавливать расширения или менеджеры скриптов, со встроенным MCP-сервером для ИИ-агентов.",
+    "featureList": "Умное расписание ПГНИУ, оценки за семестр и сессии, аналитика GPA, дневник и дедлайны, удалённый MCP-сервер для ИИ-агентов, импорт .ics и DOCX консультаций, оффлайн-режим, светлая/тёмная/OLED темы, E2EE-синхронизация",
     "offers": {
         "@type": "Offer",
         "price": "0",
@@ -127,6 +127,14 @@
             "acceptedAnswer": {
                 "@type": "Answer",
                 "text": "Нет, это независимый открытый проект студента ПГНИУ для студентов. Исходный код полностью открыт на GitHub."
+            }
+        },
+        {
+            "@type": "Question",
+            "name": "Как подключить ИИ-агента к ЕТИС через MCP?",
+            "acceptedAnswer": {
+                "@type": "Answer",
+                "text": "Откройте раздел «Профиль → MCP для ИИ» в приложении ЕТИС EVOLVED, создайте персональный Bearer-токен и вставьте URL https://etisevolved.ru/mcp с этим токеном в настройки MCP вашего клиента (Claude, Cursor и др.)."
             }
         },
         {
@@ -2194,7 +2202,30 @@
                 </div>
             </div>
 
-            <!-- 7. ТЕХНОЛОГИИ И БЕЗОПАСНОСТЬ -->
+            <!-- 7. ИИ-АГЕНТЫ И MCP-СЕРВЕР -->
+            <div class="comparison-block" id="block-mcp">
+                <h2 class="block-title"><i class="ph-fill ph-robot icon title-icon" style="color: #8b5cf6;"></i>
+                    ИИ-агенты и MCP-сервер</h2>
+                <div class="block-features">
+                    <div class="bf-item">
+                        <div class="bf-title"><i class="ph-fill ph-plugs-connected icon" style="color: #8b5cf6;"></i>
+                            Прямое подключение</div>
+                        <div class="bf-desc">Встроенный удалённый MCP-сервер (<code>/mcp</code>) позволяет подключить Claude, Cursor и других ИИ-агентов по личному Bearer-токену прямо из профиля.</div>
+                    </div>
+                    <div class="bf-item">
+                        <div class="bf-title"><i class="ph-fill ph-bell-ringing icon" style="color: #f59e0b;"></i>
+                            Мониторинг изменений</div>
+                        <div class="bf-desc">Агент умеет узнавать расписание на сегодня и проверять, появились ли новые оценки КТ, изменения в парах, объявления и сообщения от преподавателей.</div>
+                    </div>
+                    <div class="bf-item">
+                        <div class="bf-title"><i class="ph-fill ph-file-text icon" style="color: #10b981;"></i>
+                            Справки и контроль</div>
+                        <div class="bf-desc">Просмотр доступных видов справок, заказ в ЕТИС с подтверждением и отзыв или перевыпуск MCP-токена в один клик.</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 8. ТЕХНОЛОГИИ И БЕЗОПАСНОСТЬ -->
             <div class="comparison-block" id="block-security">
                 <h2 class="block-title"><i class="ph-fill ph-lock icon title-icon" style="color: #10b981;"></i>
                     Технологии и безопасность</h2>
@@ -2268,6 +2299,15 @@
                         <div class="faq-content-wrapper">
                             <div class="faq-answer">
                                 Нет, это независимая инициатива студента университета для студентов. Проект создан с целью улучшить пользовательский опыт и сделать учебный процесс комфортнее, не нарушает работу официального ЕТИС и полностью бесплатен.
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="faq-item">
+                        <div class="faq-question">Как подключить ИИ-агента через MCP-сервер?</div>
+                        <div class="faq-content-wrapper">
+                            <div class="faq-answer">
+                                Открой <b>Профиль → MCP для ИИ</b> в веб-приложении, нажми «Создать MCP-токен» и вставь готовый JSON-конфиг с URL <code>https://etisevolved.ru/mcp</code> в Claude, Cursor или любой другой клиент с поддержкой Streamable HTTP MCP. Агент сможет проверять расписание, изменения оценок и объявлений, а также помогать с заказом справок.
                             </div>
                         </div>
                     </div>

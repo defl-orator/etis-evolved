@@ -9288,3 +9288,36 @@ html.is-mobile-device body {
 [theme='night'] .reborn-pill-field input[type='time'] {
   color-scheme: dark;
 }
+
+/* ==================== КНОПКИ В РАЗДЕЛЕ MCP ДЛЯ ИИ ==================== */
+.mcp-actions-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+}
+
+.mcp-action-btn {
+  flex: 1 1 160px;
+  height: 38px;
+  padding: 0 14px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.mcp-action-revoke {
+  flex: 1 1 115px;
+  color: var(--color-red);
+}
+
+@media (max-width: 560px) {
+  .mcp-action-btn {
+    flex: 1 1 135px;
+    font-size: 0.8rem;
+  }
+
+  .mcp-action-revoke {
+    flex-basis: 100%;
+  }
+}

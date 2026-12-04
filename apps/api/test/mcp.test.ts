@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { app } from '../src/app.ts';
 import { kvPut, sha256Hex } from '../src/kv.ts';
+import { formatCurrentMarksForMcp } from '../src/mcp.ts';
 
 describe('Remote MCP endpoint (/mcp)', () => {
   it('returns discovery info on GET /mcp and 401 without Bearer token on POST /mcp', async () => {
@@ -77,5 +78,37 @@ describe('Remote MCP endpoint (/mcp)', () => {
     assert.ok(names.includes('check_updates'));
     assert.ok(names.includes('order_certificate'));
     assert.ok(names.includes('get_marks'));
+  });
+
+  it('formats current marks out of 100 and suppresses false Неуд while checkpoints are pending', () => {
+    const out = formatCurrentMarksForMcp({
+      sessionName: '2 семестр',
+      currentSession: 2,
+      latestSession: 2,
+      subjects: [
+        {
+          id: 's1',
+          name: 'Политология',
+          totalPoints: 23,
+          maxPoints: 30,
+          currentGrade: 'Неуд',
+          isCredit: false,
+          checkpoints: [
+            { theme: 'КТ 1', type: 'тест', points: 23, passScore: 15, maxScore: 30, isPassed: true },
+            { theme: 'КТ 2', type: 'экзамен', points: 0, passScore: 35, maxScore: 70, isPassed: false, isUnknown: true },
+          ],
+        },
+      ],
+    });
+
+    assert.ok(out.text.includes('• Политология: 23/100 б.'));
+    assert.ok(out.text.includes('КТ 1: 23/30'));
+    assert.ok(!out.text.includes('Неуд'));
+    const subj = out.structuredContent.marks.subjects[0];
+    assert.equal(subj.scaleMax, 100);
+    assert.equal(subj.hasPendingCheckpoints, true);
+    assert.equal(subj.currentGrade, null);
+    assert.equal(subj.checkpoints[1].status, 'not_graded_yet');
+    assert.equal(subj.checkpoints[1].points, null);
   });
 });

@@ -2162,48 +2162,42 @@ export function ProfileModal({
                   </button>
                 </div>
 
-                <div className="modal-row" style={{ flexWrap: 'wrap', gap: 8 }}>
-                  <button
-                    type="button"
-                    className="primary-btn"
-                    style={{ height: 38, padding: '0 16px', fontSize: '0.84rem' }}
-                    disabled={mcpBusy}
-                    onClick={() => void handleCreateMcpToken()}
-                  >
-                    <Key size={15} />
-                    <span>{mcpStatus?.exists ? 'Перевыпустить токен' : 'Создать MCP-токен'}</span>
-                  </button>
+                <div className="modal-row">
+                  <div className="mcp-actions-row">
+                    <button
+                      type="button"
+                      className="btn btn-gradient mcp-action-btn"
+                      disabled={mcpBusy}
+                      onClick={() => void handleCreateMcpToken()}
+                    >
+                      <Key size={15} />
+                      <span>{mcpStatus?.exists ? 'Перевыпустить токен' : 'Создать MCP-токен'}</span>
+                    </button>
 
-                  {mcpStatus?.exists && (
-                    <>
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ height: 38, padding: '0 14px', fontSize: '0.84rem' }}
-                        disabled={mcpBusy}
-                        onClick={() => void handleSyncMcpToken()}
-                      >
-                        <Repeat size={15} />
-                        <span>Обновить сессию ЕТИС</span>
-                      </button>
+                    {mcpStatus?.exists && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn mcp-action-btn"
+                          disabled={mcpBusy}
+                          onClick={() => void handleSyncMcpToken()}
+                        >
+                          <Repeat size={15} />
+                          <span>Обновить сессию ЕТИС</span>
+                        </button>
 
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{
-                          height: 38,
-                          padding: '0 14px',
-                          fontSize: '0.84rem',
-                          color: 'var(--color-red)',
-                        }}
-                        disabled={mcpBusy}
-                        onClick={() => void handleRevokeMcpToken()}
-                      >
-                        <Trash size={15} />
-                        <span>Отозвать</span>
-                      </button>
-                    </>
-                  )}
+                        <button
+                          type="button"
+                          className="btn mcp-action-btn mcp-action-revoke"
+                          disabled={mcpBusy}
+                          onClick={() => void handleRevokeMcpToken()}
+                        >
+                          <Trash size={15} />
+                          <span>Отозвать</span>
+                        </button>
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
 

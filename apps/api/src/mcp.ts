@@ -17,6 +17,7 @@ import {
   parseTeachPlanDetails,
   parseTimeTable,
   type EtisMcpSnapshot,
+  type ISessionMarks,
 } from '@etis-pwa/core';
 import { fetchEtisPage, pingEtisSession, postEtisForm } from './etis-client.ts';
 import { kvDelete, kvGet, kvPut, sha256Hex, type WorkerBindings } from './kv.ts';
@@ -102,7 +103,7 @@ const MCP_TOOLS: McpToolDef[] = [
   },
   {
     name: 'get_marks',
-    description: 'Получить оценки и баллы студента: текущие контрольные точки (current), историю сессий (history), рейтинг (rating) или средний балл диплома (diploma).',
+    description: 'Получить оценки и баллы студента по 100-балльной шкале: текущие КТ (current), историю сессий (history), рейтинг (rating) или диплом (diploma). В current режиме учитывайте, что невыставленные КТ (not_graded_yet / hasPendingCheckpoints=true) ещё не оценены и не означают оценку «Неуд» — выводите набранные баллы из 100.',
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true },
     inputSchema: {
       type: 'object',
@@ -328,7 +329,7 @@ function formatDiffSummary(diff: ReturnType<typeof diffEtisMcpSnapshots>, curr: 
     for (const m of diff.marksChanges) {
       const sign = m.delta > 0 ? `+${m.delta}` : String(m.delta);
       const cp = m.checkpoint ? ` — ${m.checkpoint}` : '';
-      lines.push(`  - ${m.subject}${cp}: ${m.prevPoints} → ${m.currPoints} (${sign}), текущая оценка: ${m.currGrade || '—'}`);
+      lines.push(`  - ${m.subject}${cp}: ${m.prevPoints} → ${m.currPoints} (${sign} б., шкала 100)`);
     }
   }
   if (diff.scheduleChanges.length > 0) {
@@ -353,6 +354,74 @@ function formatDiffSummary(diff: ReturnType<typeof diffEtisMcpSnapshots>, curr: 
     return `Сменена учебная неделя (${curr.week} неделя), новых оценок, объявлений и сообщений нет.`;
   }
   return lines.join('\n');
+}
+
+export function formatCurrentMarksForMcp(marks: ISessionMarks) {
+  const enrichedSubjects = marks.subjects.map((s) => {
+    const nonEntrance = s.checkpoints.filter(
+      (cp) => cp.maxScore > 0 && !/входн/i.test(cp.theme) && !/входн/i.test(cp.controlType ?? ''),
+    );
+    const plannedMax = Math.round(nonEntrance.reduce((acc, cp) => acc + cp.maxScore, 0) * 10) / 10;
+    const scaleMax = plannedMax >= 100 ? plannedMax : 100;
+    const gradedMaxPoints = s.maxPoints;
+    const pendingCheckpoints = nonEntrance.filter((cp) => cp.isUnknown);
+    const pendingMaxPoints = Math.max(0, Math.round((scaleMax - gradedMaxPoints) * 10) / 10);
+    const hasPendingCheckpoints =
+      pendingCheckpoints.length > 0 || (gradedMaxPoints > 0 && gradedMaxPoints < scaleMax);
+
+    return {
+      id: s.id,
+      name: s.name,
+      totalPoints: s.totalPoints,
+      scaleMax,
+      gradedMaxPoints,
+      pendingMaxPoints,
+      pendingCheckpointsCount: pendingCheckpoints.length,
+      hasPendingCheckpoints,
+      currentGrade: hasPendingCheckpoints ? null : (s.currentGrade || null),
+      gradeStatus: hasPendingCheckpoints ? 'pending_checkpoints' : 'all_checkpoints_graded',
+      isCredit: s.isCredit,
+      checkpoints: s.checkpoints.map((cp) => ({
+        theme: cp.theme,
+        type: cp.type,
+        status: cp.isAbsent ? 'absent' : cp.isUnknown ? 'not_graded_yet' : 'graded',
+        points: cp.isUnknown || cp.isAbsent ? null : cp.points,
+        maxScore: cp.maxScore,
+        passScore: cp.passScore,
+        date: cp.date ?? null,
+      })),
+    };
+  });
+
+  const lines = enrichedSubjects.map((s) => {
+    const statusText = s.hasPendingCheckpoints
+      ? `выставлено КТ на ${s.gradedMaxPoints} из ${s.scaleMax} б., не выставлено ещё ${s.pendingMaxPoints} б.${s.pendingCheckpointsCount > 0 ? ` (${s.pendingCheckpointsCount} КТ ожидают оценки)` : ''}`
+      : `все КТ выставлены, оценка: ${s.currentGrade || 'без оценки'}`;
+    const cpBrief = s.checkpoints
+      .map((cp) =>
+        cp.status === 'not_graded_yet'
+          ? `${cp.theme}: не выставлено (макс. ${cp.maxScore})`
+          : cp.status === 'absent'
+            ? `${cp.theme}: н (макс. ${cp.maxScore})`
+            : `${cp.theme}: ${cp.points}/${cp.maxScore}`,
+      )
+      .join('; ');
+    return `• ${s.name}: ${s.totalPoints}/${s.scaleMax} б. (${statusText})${cpBrief ? `\n  КТ: ${cpBrief}` : ''}`;
+  });
+
+  return {
+    text: `${marks.sessionName || `Семестр ${marks.currentSession}`} (баллы указаны из 100; предметы с невыставленными КТ не являются неудом):\n${lines.join('\n') || 'Оценок пока нет.'}`,
+    structuredContent: {
+      mode: 'current',
+      note: 'Баллы указаны по 100-балльной шкале. Если hasPendingCheckpoints=true, часть КТ ещё не выставлена — итоговая оценка пока отсутствует (не писать «Неуд»).',
+      marks: {
+        sessionName: marks.sessionName,
+        currentSession: marks.currentSession,
+        latestSession: marks.latestSession,
+        subjects: enrichedSubjects,
+      },
+    },
+  };
 }
 
 async function runMcpTool(
@@ -478,14 +547,7 @@ async function runMcpTool(
     }
 
     const html = await fetchEtisChecked('stu.signs', cookie, { p_mode: 'current', p_term: term });
-    const marks = parseSessionMarks(html);
-    const lines = marks.subjects.map(
-      (s) => `• ${s.name}: ${s.totalPoints}/${s.maxPoints} (${s.currentGrade || 'без оценки'})`,
-    );
-    return {
-      text: `${marks.sessionName || `Семестр ${marks.currentSession}`}:\n${lines.join('\n') || 'Оценок пока нет.'}`,
-      structuredContent: { mode: 'current', marks },
-    };
+    return formatCurrentMarksForMcp(parseSessionMarks(html));
   }
 
   if (name === 'get_announces') {
