@@ -97,6 +97,21 @@ function getTodayIso(now: Date): string {
  * - В одном месяце: "7–9 сентября"
  * - Через границу месяца: "30 ноября – 5 декабря"
  */
+const RU_MONTH_NUM: Record<string, string> = {
+  января: '01',
+  февраля: '02',
+  марта: '03',
+  апреля: '04',
+  мая: '05',
+  июня: '06',
+  июля: '07',
+  августа: '08',
+  сентября: '09',
+  октября: '10',
+  ноября: '11',
+  декабря: '12',
+};
+
 function formatMergedDateRange(startDateStr: string, endDateStr: string): string {
   if (!startDateStr || !endDateStr) return startDateStr || endDateStr || '';
   if (startDateStr === endDateStr) return startDateStr;
@@ -118,6 +133,11 @@ function formatMergedDateRange(startDateStr: string, endDateStr: string): string
     if (month1.toLowerCase() === month2.toLowerCase()) {
       return `${d1}–${d2} ${month1}${y2 ? ' ' + y2 : ''}`;
     }
+    const mm1 = RU_MONTH_NUM[month1.toLowerCase()];
+    const mm2 = RU_MONTH_NUM[month2.toLowerCase()];
+    if (mm1 && mm2) {
+      return `${Number.parseInt(d1, 10)}.${mm1}-${Number.parseInt(d2, 10)}.${mm2}`;
+    }
     return `${d1} ${month1} – ${d2} ${month2}${y2 ? ' ' + y2 : ''}`;
   }
 
@@ -128,7 +148,7 @@ function formatMergedDateRange(startDateStr: string, endDateStr: string): string
     if (n1[2] === n2[2]) {
       return `${Number.parseInt(n1[1], 10)}–${Number.parseInt(n2[1], 10)}.${n1[2]}${n2[3] ? '.' + n2[3] : ''}`;
     }
-    return `${s1} – ${s2}`;
+    return `${Number.parseInt(n1[1], 10)}.${n1[2]}-${Number.parseInt(n2[1], 10)}.${n2[2]}`;
   }
 
   return `${s1} – ${s2}`;
@@ -869,13 +889,21 @@ export function TimetableView({
               {day.isDaysOff ? (
                 <div className={`dayoff-row ${isDayOffDimmed ? 'is-past' : ''}`}>
                   <div className="dayoff-left">
-                    <div className="dayoff-tag">ВЫХ</div>
+                    <div className="dayoff-tag">
+                      {timetable.weekInfo.holidayWeeks?.includes(timetable.week) ? 'КАН' : 'ВЫХ'}
+                    </div>
                     <div className="pair-pos">0 пар</div>
                     <div className="pair-time">00:00</div>
                   </div>
                   <div className="dayoff-pill">
                     <Coffee size={19} weight="regular" />
-                    <span>{day.daysCount > 1 ? 'Выходные' : 'Выходной'}</span>
+                    <span>
+                      {timetable.weekInfo.holidayWeeks?.includes(timetable.week)
+                        ? 'Каникулы'
+                        : day.daysCount > 1
+                          ? 'Выходные'
+                          : 'Выходной'}
+                    </span>
                   </div>
                 </div>
               ) : (

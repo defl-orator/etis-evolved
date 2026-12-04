@@ -130,9 +130,11 @@ export function parseTimeTable(html: string): ITimeTable {
 
     const isHoliday =
       cls.includes('holiday') ||
+      cls.includes('vac') ||
       title.includes('каникул') ||
       style.includes('green') ||
-      style.includes('#008000');
+      style.includes('#008000') ||
+      style.includes('0, 128, 0');
     const isSession =
       !isHoliday &&
       (cls.includes('session') ||

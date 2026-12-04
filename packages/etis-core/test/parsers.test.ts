@@ -347,4 +347,22 @@ describe('@etis-pwa/core parsers & helpers', () => {
     // Sunday of Week 14 (2026-12-06, not in Mon-Sat ETIS HTML) -> still 14
     assert.equal(inferActualWeekFromTimetable(week16, new Date(2026, 11, 6)), 14);
   });
+
+  it('parses holiday weeks from week-select classes and titles', () => {
+    const html = `
+      <html><body>
+        <div class="week-select">
+          <div class="weeks">
+            <span class="week">1</span>
+            <span class="week holiday" title="Каникулы">2</span>
+            <span class="week current">3</span>
+          </div>
+          <span>01.09.2026 - 07.09.2026</span>
+        </div>
+      </body></html>
+    `;
+    const tt = parseTimeTable(html);
+    assert.deepEqual(tt.weekInfo.holidayWeeks, [2]);
+    assert.equal(tt.weekInfo.selected, 3);
+  });
 });

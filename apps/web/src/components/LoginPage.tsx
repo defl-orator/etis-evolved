@@ -404,8 +404,13 @@ export function LoginPage({
                   placeholder="Email"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
+                  onBlur={() => {
+                    if (window.innerWidth <= 860) {
+                      window.setTimeout(() => window.scrollTo(0, 0), 50);
+                    }
+                  }}
                   disabled={loading}
-                  autoFocus={!username}
+                  autoFocus={!isMobile && !username}
                   required
                 />
               </div>
@@ -418,8 +423,13 @@ export function LoginPage({
                   placeholder="Пароль"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
+                  onBlur={() => {
+                    if (window.innerWidth <= 860) {
+                      window.setTimeout(() => window.scrollTo(0, 0), 50);
+                    }
+                  }}
                   disabled={loading}
-                  autoFocus={Boolean(username)}
+                  autoFocus={!isMobile && Boolean(username)}
                   required
                 />
                 <button

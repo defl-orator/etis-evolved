@@ -308,13 +308,17 @@ textarea {
 
 .sidebar-account-row {
   display: grid;
-  grid-template-columns: 28px 1fr;
+  grid-template-columns: 24px 1fr;
   align-items: center;
-  gap: 10px;
-  padding: 7px 10px;
+  gap: 14px;
+  padding: 7px 12px;
   color: var(--color-text-primary);
   font-size: 0.84rem;
   line-height: 1.32;
+}
+
+.sidebar-account-row svg {
+  justify-self: center;
 }
 
 .sidebar-account-divider {
@@ -2078,7 +2082,7 @@ textarea {
 
 /* ==================== LOGIN PAGE (ТОЧНО КАК IMAGES 1 & 2!) ==================== */
 .login-page-wrap {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2306,7 +2310,7 @@ textarea {
   border: none;
   background: transparent;
   color: var(--color-text-primary);
-  font-size: 0.98rem;
+  font-size: 1rem;
   outline: none;
   padding: 2px 0;
 }
@@ -7801,10 +7805,107 @@ textarea {
   color: var(--color-text-secondary);
 }
 
-/* Мобильные правки для шторок и библиотеки */
+/* Мобильные правки: полноэкранная страница меню, отсутствие тени под первой вкладкой, защита от прыжка ввода и яркие иконки */
 @media (max-width: 860px) {
+  [data-glass='on'] .evolved-modal-shell .modal-nav-btn,
+  [data-glass='on'] .evolved-modal-shell .modal-nav-btn.active,
+  .evolved-modal-shell .modal-nav-btn,
+  .evolved-modal-shell .modal-nav-btn.active {
+    background: transparent !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    -webkit-box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    color: var(--color-text-primary) !important;
+  }
+
+  .evolved-modal-shell .modal-sidebar-list {
+    overflow: hidden;
+  }
+
+  .evolved-modal-shell .modal-nav-btn .modal-nav-icon,
+  .mobile-account-card .sidebar-account-row svg,
+  .mobile-sheet-row .sidebar-nav-icon,
+  .mobile-sheet-row svg:first-child,
+  .mobile-sheet-pill button,
+  .dock-btn {
+    color: var(--color-text-primary);
+  }
+
+  .mobile-sheet-row svg:last-child:not(:first-child) {
+    color: var(--color-text-secondary);
+    opacity: 0.78;
+  }
+
+  .dock-btn {
+    opacity: 0.9;
+  }
+
+  .dock-btn.active,
+  .mobile-sheet-row.is-active-row svg {
+    color: #ffffff;
+    opacity: 1;
+  }
+
+  .mobile-drawer-backdrop {
+    background: var(--color-body);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    z-index: 45;
+    align-items: stretch;
+    transition: opacity 0.2s ease, visibility 0.2s ease;
+  }
+
+  .mobile-drawer-sheet {
+    height: 100%;
+    max-height: none;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--color-body);
+    padding: max(18px, env(safe-area-inset-top)) 16px max(116px, calc(108px + env(safe-area-inset-bottom)));
+    transform: translateY(10px);
+    opacity: 0;
+    transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+  }
+
+  .mobile-drawer-backdrop.open .mobile-drawer-sheet {
+    transform: translateY(0);
+    opacity: 1;
+  }
+
+  html.is-android-device .mobile-drawer-sheet {
+    padding-bottom: max(136px, calc(124px + env(safe-area-inset-bottom)));
+  }
+
+  .mobile-drawer-sheet .drawer-handle {
+    display: none;
+  }
+
+  .login-page-wrap {
+    min-height: 100dvh;
+    justify-content: flex-start;
+    padding: max(70px, calc(env(safe-area-inset-top) + 52px)) 14px max(24px, env(safe-area-inset-bottom));
+  }
+
+  .login-card-split {
+    padding: 24px 20px;
+    gap: 18px;
+  }
+
+  .login-underline-field input,
+  .reborn-pill-field input,
+  .input,
+  .reborn-textarea,
+  select.input {
+    font-size: 16px !important;
+  }
+
   .reauth-modal-card {
     max-width: 100%;
+    max-height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+    overflow-y: auto;
     border-radius: 26px 26px 0 0;
     padding: 14px 18px max(26px, env(safe-area-inset-bottom));
   }

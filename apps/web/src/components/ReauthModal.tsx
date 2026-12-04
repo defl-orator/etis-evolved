@@ -99,8 +99,13 @@ export function ReauthModal({
                 placeholder="Email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
+                onBlur={() => {
+                  if (window.innerWidth <= 860) {
+                    window.setTimeout(() => window.scrollTo(0, 0), 50);
+                  }
+                }}
                 disabled={loading}
-                autoFocus={!username}
+                autoFocus={window.innerWidth > 860 && !username}
                 required
               />
             </div>
@@ -112,8 +117,13 @@ export function ReauthModal({
                 placeholder="Пароль"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
+                onBlur={() => {
+                  if (window.innerWidth <= 860) {
+                    window.setTimeout(() => window.scrollTo(0, 0), 50);
+                  }
+                }}
                 disabled={loading}
-                autoFocus={Boolean(username)}
+                autoFocus={window.innerWidth > 860 && Boolean(username)}
                 required
               />
               <button

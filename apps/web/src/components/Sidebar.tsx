@@ -403,7 +403,7 @@ export function Sidebar({
                         else onLogout();
                       }}
                     >
-                      <span className="sidebar-nav-icon" style={{ width: 22 }}>
+                      <span className="sidebar-nav-icon" style={{ width: 24 }}>
                         {demoMode ? <SignIn size={19} /> : <SignOut size={19} />}
                       </span>
                       <span>{demoMode ? 'Войти в ЕТИС' : 'Выход'}</span>
@@ -448,8 +448,6 @@ export function Sidebar({
     if (activeMobileFolder) {
       return (
         <>
-          <div className="drawer-handle" />
-
           <div className="mobile-subview-header">
             <div className="modal-pane-title-wrap">
               <button
@@ -531,8 +529,6 @@ export function Sidebar({
 
     return (
       <>
-        <div className="drawer-handle" />
-
         <div className="sidebar-header mobile-sheet-header">
           <div
             className="sidebar-brand mobile-sheet-brand"
@@ -645,8 +641,8 @@ export function Sidebar({
     );
   };
 
-  const renderOtherDockIcon = (page: PageId) => {
-    const w = 'fill';
+  const renderOtherDockIcon = (page: PageId, isActive = true) => {
+    const w = isActive ? 'fill' : 'regular';
     const sz = 23;
     switch (page) {
       case 'teach-plan': return <GraduationCap size={sz} weight={w} />;
@@ -682,46 +678,51 @@ export function Sidebar({
     <>
       <aside className="reborn-sidebar">{renderDesktopSidebar()}</aside>
 
-      {/* Нижний плавающий док: при нажатии на шторку активная капсула не скачет! */}
+      {/* Нижний плавающий док: при открытой странице «Меню» подсвечивается сама кнопка меню */}
       <nav className="mobile-dock" aria-label="Мобильная навигация">
         <button
-          className={`dock-btn ${activePage === 'timetable' ? 'active' : ''}`}
-          onClick={() => go('timetable')}
+          className={`dock-btn ${!mobileDrawerOpen && activePage === 'timetable' ? 'active' : ''}`}
+          onClick={() => {
+            onToggleMobileDrawer(false);
+            go('timetable');
+          }}
           title="Расписание"
         >
-          <CalendarDots size={24} weight={activePage === 'timetable' ? 'fill' : 'regular'} />
+          <CalendarDots size={24} weight={!mobileDrawerOpen && activePage === 'timetable' ? 'fill' : 'regular'} />
         </button>
         <button
-          className={`dock-btn ${activePage === 'marks' ? 'active' : ''}`}
-          onClick={() => go('marks')}
+          className={`dock-btn ${!mobileDrawerOpen && activePage === 'marks' ? 'active' : ''}`}
+          onClick={() => {
+            onToggleMobileDrawer(false);
+            go('marks');
+          }}
           title="Оценки"
         >
-          <ChartBar size={24} weight={activePage === 'marks' ? 'fill' : 'regular'} />
+          <ChartBar size={24} weight={!mobileDrawerOpen && activePage === 'marks' ? 'fill' : 'regular'} />
         </button>
         {isOtherPage && (
           <button
-            className="dock-btn active"
+            className={`dock-btn ${!mobileDrawerOpen ? 'active' : ''}`}
             onClick={() => onToggleMobileDrawer(false)}
             title="Текущий раздел"
           >
-            {renderOtherDockIcon(activePage)}
+            {renderOtherDockIcon(activePage, !mobileDrawerOpen)}
           </button>
         )}
         <button
-          className="dock-btn dock-menu-btn"
+          className={`dock-btn dock-menu-btn ${mobileDrawerOpen ? 'active' : ''}`}
           onClick={() => onToggleMobileDrawer(!mobileDrawerOpen)}
           title="Меню"
         >
-          <SquaresFour size={24} weight="regular" />
+          <SquaresFour size={24} weight={mobileDrawerOpen ? 'fill' : 'regular'} />
         </button>
       </nav>
 
-      {/* Отдельная мобильная шторка с групповыми карточками */}
+      {/* Полноэкранная мобильная страница «Меню» с групповыми карточками */}
       <div
         className={`mobile-drawer-backdrop ${mobileDrawerOpen ? 'open' : ''}`}
-        onClick={() => onToggleMobileDrawer(false)}
       >
-        <div className="mobile-drawer-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="mobile-drawer-sheet">
           {renderMobileSheet()}
         </div>
       </div>
