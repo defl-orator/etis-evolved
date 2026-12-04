@@ -1856,6 +1856,10 @@ export function App() {
           onRenameTab={renameConsultationTab}
           onDeleteTab={deleteConsultationTab}
           onToggleTabVisible={toggleConsultationTabVisible}
+          onOpenAnnounces={() => {
+            setTimetableModal(null);
+            setActivePage('announces');
+          }}
           onClose={() => setTimetableModal(null)}
         />
       )}

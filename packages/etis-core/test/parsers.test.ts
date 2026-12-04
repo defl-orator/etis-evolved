@@ -353,6 +353,10 @@ describe('@etis-pwa/core parsers & helpers', () => {
   it('parses holiday weeks from week-select classes and titles', () => {
     const html = `
       <html><body>
+        <div id="resources">
+          <div id="calendar"><input type="text" id="textbox" value="https://ical.psu.ru/calendars/DEMO_TOKEN" /></div>
+        </div>
+        <a class="estimate_tt" href="cust.estimate_tt_form?p_tfg_id=396948">Отзыв о расписании</a>
         <div class="week-select">
           <div class="weeks">
             <span class="week">1</span>
@@ -366,6 +370,8 @@ describe('@etis-pwa/core parsers & helpers', () => {
     const tt = parseTimeTable(html);
     assert.deepEqual(tt.weekInfo.holidayWeeks, [2]);
     assert.equal(tt.weekInfo.selected, 3);
+    assert.equal(tt.feedbackUrl, 'cust.estimate_tt_form?p_tfg_id=396948');
+    assert.equal(tt.icalUrl, 'https://ical.psu.ru/calendars/DEMO_TOKEN');
   });
 
   it('computes snapshot diffs for marks, schedule, announces and messages', () => {

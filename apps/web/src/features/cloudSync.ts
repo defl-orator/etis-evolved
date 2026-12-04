@@ -689,14 +689,40 @@ function rebornPlainToEvolvedPayload(
         if (f.isActive === false) hidden.push(tabName);
         const teachers = Array.isArray(f.teachers) ? f.teachers : [];
         for (const [ti, t] of teachers.entries()) {
+          const evList = Array.isArray(t.events) ? t.events : [];
+          const scheduleFromEvents = evList
+            .map((ev: Record<string, any>) => {
+              const wPrefix =
+                ev.weekType === 'even' ? '(Чёт) ' : ev.weekType === 'odd' ? '(Нечёт) ' : '';
+              const dayName = String(ev.dayName ?? '').trim();
+              const start = String(ev.startTime ?? '').trim();
+              const end = String(ev.endTime ?? '').trim();
+              const timePart = start ? `${start}${end ? `-${end}` : ''}` : '';
+              return `${wPrefix}${dayName}${timePart ? ` ${timePart}` : ''}`.trim();
+            })
+            .filter(Boolean)
+            .join('; ');
+          const roomsFromEvents = Array.from(
+            new Set(evList.map((ev: Record<string, any>) => String(ev.aud ?? '').trim()).filter(Boolean)),
+          ).join(', ');
+          const linksFromEvents = Array.from(
+            new Set(evList.map((ev: Record<string, any>) => String(ev.link ?? '').trim()).filter(Boolean)),
+          );
+          const rawNote = t.note ?? t.notes;
+          const noteParts = [
+            rawNote ? String(rawNote).trim() : '',
+            ...linksFromEvents,
+          ].filter(Boolean);
+
           items.push({
             id: String(t.id ?? `${f.id ?? 'cf'}-${ti}`),
             teacher: String(t.name ?? t.teacher ?? ''),
-            department: String(t.department ?? t.position ?? ''),
-            schedule: String(t.schedule ?? t.time ?? ''),
-            room: String(t.room ?? t.aud ?? ''),
+            department: String(t.department ?? t.degree ?? t.position ?? ''),
+            schedule: String(t.schedule ?? t.time ?? (scheduleFromEvents || 'По договорённости')),
+            room: String(t.room ?? t.aud ?? roomsFromEvents),
             email: t.email ? String(t.email) : undefined,
-            note: t.note ? String(t.note) : undefined,
+            note: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
+            sourceUrl: f.sourceUrl ? String(f.sourceUrl) : undefined,
             tabName,
           });
         }
@@ -928,13 +954,16 @@ function evolvedToRebornFields(
       id: `cons-tab-${idx}`,
       title,
       isActive: !hidden.has(title),
+      sourceUrl: list[0]?.sourceUrl ?? null,
       teachers: list.map((t) => ({
         id: t.id,
         name: t.teacher,
+        degree: t.department,
         department: t.department,
         schedule: t.schedule,
         room: t.room,
         email: t.email,
+        notes: t.note,
         note: t.note,
       })),
     }));

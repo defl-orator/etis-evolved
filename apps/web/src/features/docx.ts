@@ -9,7 +9,6 @@ async function readWordDocumentXml(file: File): Promise<string> {
   const bytes = new Uint8Array(buf);
   const view = new DataView(buf);
 
-  // Ищем End of Central Directory (EOCD) signature 0x06054b50
   let eocdOffset = -1;
   for (let i = bytes.length - 22; i >= Math.max(0, bytes.length - 65557); i--) {
     if (view.getUint32(i, true) === 0x06054b50) {
@@ -66,9 +65,31 @@ function cleanText(s: string): string {
   return s.replace(/\u00A0/g, ' ').replace(/\s+/g, ' ').trim();
 }
 
+function readCellLines(cellEl: Element): string[] {
+  const paras = Array.from(cellEl.getElementsByTagName('w:p'));
+  if (paras.length > 0) {
+    return paras
+      .map((p) =>
+        cleanText(
+          Array.from(p.getElementsByTagName('w:t'))
+            .map((t) => t.textContent ?? '')
+            .join(''),
+        ),
+      )
+      .filter(Boolean);
+  }
+  const single = cleanText(
+    Array.from(cellEl.getElementsByTagName('w:t'))
+      .map((t) => t.textContent ?? '')
+      .join(''),
+  );
+  return single ? [single] : [];
+}
+
 const DAY_TIME_RE =
-  /(понедельник|вторник|среда|четверг|пятница|суббота|пн|вт|ср|чт|пт|сб|\d{1,2}[:.]\d{2})/i;
-const ROOM_RE = /(?:ауд\.?\s*)?(\d{2,4}[а-яА-Яa-zA-Z]?(?:\s*\/\s*\d{1,2})?)/;
+  /(понедельник|вторник|среда|четверг|пятница|суббота|воскресенье|пн|вт|ср|чт|пт|сб|договоренност|договорённост|\d{1,2}[:.]\d{2})/i;
+const AUD_RE = /(кабинет\s+декана\s*№?\s*\d+\s*корп\.?\s*\d+|ауд\.?\s*\d+[а-яa-z]*\s*[/\\]\s*\d+[а-яa-z]*|ауд\.?\s*\d+[а-яa-z]*|\b\d{2,4}[а-яa-z]?\s*\/\s*\d{1,2}\b)/i;
+const EMAIL_RE = /[\w.-]+@[\w.-]+\.\w+/;
 const TEACHER_RE = /([А-ЯЁ][а-яё-]+\s+[А-ЯЁ]\.\s*[А-ЯЁ]\.|[А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+\s+[А-ЯЁ][а-яё-]+)/;
 
 export async function parseConsultationsDocx(
@@ -76,7 +97,8 @@ export async function parseConsultationsDocx(
 ): Promise<Omit<ConsultationItem, 'id'>[]> {
   const xml = await readWordDocumentXml(file);
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
-  const departmentFromName = file.name.replace(/\.docx?$/i, '').replace(/[_-]+/g, ' ').trim() || 'Кафедра ПГНИУ';
+  const departmentFromName =
+    file.name.replace(/\.docx?$/i, '').replace(/[_-]+/g, ' ').trim() || 'Кафедра ПГНИУ';
 
   const results: Omit<ConsultationItem, 'id'>[] = [];
   const seen = new Set<string>();
@@ -84,43 +106,79 @@ export async function parseConsultationsDocx(
   // 1. Парсим таблицы (<w:tr> / <w:tc>)
   const rows = Array.from(doc.getElementsByTagName('w:tr'));
   for (const row of rows) {
-    const cells = Array.from(row.getElementsByTagName('w:tc')).map((tc) =>
-      cleanText(
-        Array.from(tc.getElementsByTagName('w:t'))
-          .map((t) => t.textContent ?? '')
-          .join(''),
-      ),
-    );
-    const nonEmpty = cells.filter(Boolean);
-    if (nonEmpty.length < 2) continue;
+    const cells = Array.from(row.getElementsByTagName('w:tc'));
+    const cellTexts = cells.map((tc) => readCellLines(tc));
+    const nonEmptyCells = cellTexts
+      .map((lines) => ({ lines, text: lines.join('\n') }))
+      .filter((c) => Boolean(c.text));
 
-    const joined = nonEmpty.join(' ');
-    if (/фио|преподавател|должност|график|время\s+проведения/i.test(joined) && !/\d{1,2}[:.]\d{2}/.test(joined)) {
-      continue; // пропускаем шапку таблицы
+    if (nonEmptyCells.length < 2) continue;
+
+    const joined = nonEmptyCells.map((c) => c.text).join(' ');
+    if (
+      /фио|преподавател|должност|график|время\s+проведения/i.test(joined) &&
+      !/\d{1,2}[:.]\d{2}/.test(joined)
+    ) {
+      continue;
     }
 
-    const teacherCell =
-      nonEmpty.find((c) => TEACHER_RE.test(c)) ??
-      nonEmpty.find((c) => !DAY_TIME_RE.test(c) && c.length > 4 && !/^\d+$/.test(c));
-    const scheduleCell = nonEmpty.find((c) => c !== teacherCell && DAY_TIME_RE.test(c));
-    const roomCell = nonEmpty.find(
-      (c) => c !== teacherCell && c !== scheduleCell && ROOM_RE.test(c),
-    );
+    const firstCell = nonEmptyCells[0];
+    const teacherName = firstCell.lines[0] ?? '';
+    if (!teacherName || /^\d+$/.test(teacherName)) continue;
 
-    if (!teacherCell || !scheduleCell) continue;
-    const key = `${teacherCell.toLowerCase()}|${scheduleCell.toLowerCase()}`;
+    const degreeFromFirstCell = firstCell.lines.slice(1).join(', ');
+    const detailsJoined = nonEmptyCells
+      .slice(1)
+      .map((c) => c.lines.join(' | '))
+      .join(' | ');
+
+    const emailMatch = detailsJoined.match(EMAIL_RE);
+    const email = emailMatch?.[0];
+
+    const audMatch = detailsJoined.match(AUD_RE);
+    const room = audMatch ? cleanText(audMatch[0]) : '';
+
+    const linkMatch = detailsJoined.match(/https?:\/\/\S+/i);
+    const onlineLink = linkMatch?.[0];
+
+    // Извлекаем расписание (дни/время или «По договорённости»)
+    const detailSegments = detailsJoined
+      .split(/\s*\|\s*/)
+      .map((s) => cleanText(s))
+      .filter(Boolean);
+
+    const scheduleParts = detailSegments.filter(
+      (seg) =>
+        DAY_TIME_RE.test(seg) &&
+        !(email && seg === email) &&
+        !(/^https?:\/\//i.test(seg)),
+    );
+    const schedule =
+      scheduleParts.join('; ') ||
+      (/договор/i.test(detailsJoined) ? 'По договорённости' : email ? 'По электронной почте' : '');
+
+    if (!schedule && !email && !room && !onlineLink) continue;
+
+    const noteParts = [
+      /запис/i.test(detailsJoined) ? 'По предварительной записи' : '',
+      onlineLink ? onlineLink : '',
+    ].filter(Boolean);
+
+    const key = `${teacherName.toLowerCase()}|${schedule.toLowerCase()}`;
     if (seen.has(key)) continue;
     seen.add(key);
 
     results.push({
-      teacher: teacherCell,
-      department: departmentFromName,
-      schedule: scheduleCell,
-      room: roomCell || 'Уточняется',
+      teacher: teacherName,
+      department: degreeFromFirstCell || departmentFromName,
+      schedule: schedule || 'По договорённости',
+      room: room || (onlineLink ? 'Онлайн' : ''),
+      email,
+      note: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
     });
   }
 
-  // 2. Если таблиц нет — пробуем распарсить абзацы (<w:p>)
+  // 2. Fallback: если таблиц нет — парсим абзацы (<w:p>)
   if (results.length === 0) {
     const paragraphs = Array.from(doc.getElementsByTagName('w:p')).map((p) =>
       cleanText(
@@ -135,7 +193,8 @@ export async function parseConsultationsDocx(
       if (tMatch && DAY_TIME_RE.test(line)) {
         const teacher = tMatch[1];
         const rest = cleanText(line.replace(teacher, '').replace(/^[-–—:,\s]+/, ''));
-        const roomMatch = rest.match(/ауд\.?\s*([^\s,;]+)/i);
+        const roomMatch = rest.match(AUD_RE);
+        const emailMatch = rest.match(EMAIL_RE);
         const key = `${teacher.toLowerCase()}|${rest.toLowerCase()}`;
         if (seen.has(key)) continue;
         seen.add(key);
@@ -143,7 +202,8 @@ export async function parseConsultationsDocx(
           teacher,
           department: departmentFromName,
           schedule: rest || 'По графику кафедры',
-          room: roomMatch ? roomMatch[1] : 'Уточняется',
+          room: roomMatch ? cleanText(roomMatch[0]) : '',
+          email: emailMatch?.[0],
         });
       }
     }

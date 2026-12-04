@@ -11,6 +11,7 @@ import {
   Clock,
   Coffee,
   DotsThree,
+  Export,
   ForkKnife,
   Headset,
   Hourglass,
@@ -783,19 +784,33 @@ export function TimetableView({
                 <PlusCircle size={20} weight="regular" /> Добавить пару
               </button>
               <button className="popover-item" onClick={() => triggerMenu('share')}>
-                <ShareNetwork size={20} weight="regular" /> Поделиться (PNG / Текст)
+                <Export size={20} weight="regular" /> Поделиться
               </button>
               <div className="sidebar-divider" style={{ margin: '5px 8px' }} />
               <button className="popover-item" onClick={() => triggerMenu('consultations')}>
                 <Headset size={20} weight="regular" /> Консультации
               </button>
               <button className="popover-item" onClick={() => triggerMenu('sync')}>
-                <ArrowsClockwise size={20} weight="regular" /> Синхронизация (.ics)
+                <ArrowsClockwise size={20} weight="regular" /> Синхронизация
               </button>
               <button className="popover-item" onClick={() => triggerMenu('detailed')}>
                 <CalendarDots size={20} weight="regular" /> Подробное расписание
               </button>
-              <button className="popover-item" onClick={() => triggerMenu('feedback')}>
+              <button
+                className="popover-item"
+                onClick={() => {
+                  setMenuOpen(false);
+                  if (onOpenEval) {
+                    onOpenEval(
+                      timetable.feedbackUrl || 'cust.estimate_tt_form',
+                      'Отзыв о расписании',
+                      'Оценка составления расписания в ЕТИС',
+                    );
+                  } else {
+                    triggerMenu('feedback');
+                  }
+                }}
+              >
                 <ChatCenteredText size={20} weight="regular" /> Оставить отзыв
               </button>
             </div>

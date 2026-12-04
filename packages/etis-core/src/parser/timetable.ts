@@ -252,9 +252,20 @@ export function parseTimeTable(html: string): ITimeTable {
     days.push({ weekday, dateLabel, isoDate, isToday, pairs });
   });
 
+  const rawFeedbackUrl = $('a.estimate_tt, a[href*="estimate_tt_form"]').first().attr('href')?.trim();
+  const feedbackUrl = rawFeedbackUrl ? rawFeedbackUrl.replace(/^\/+/, '') : undefined;
+
+  const rawIcalUrl = $('#resources #textbox, #calendar input[type="text"], #textbox')
+    .first()
+    .attr('value')
+    ?.trim();
+  const icalUrl = rawIcalUrl && /^https?:\/\/|^webcal:\/\//i.test(rawIcalUrl) ? rawIcalUrl : undefined;
+
   return {
     week: selected,
     dateRange,
+    ...(feedbackUrl ? { feedbackUrl } : {}),
+    ...(icalUrl ? { icalUrl } : {}),
     weekInfo: { first, last, selected, sessionWeeks, holidayWeeks },
     days,
   };

@@ -30,6 +30,8 @@ export interface ITimeTableDay {
 export interface ITimeTable {
   week: number;
   dateRange: string;
+  feedbackUrl?: string;
+  icalUrl?: string;
   weekInfo: {
     first: number;
     last: number;

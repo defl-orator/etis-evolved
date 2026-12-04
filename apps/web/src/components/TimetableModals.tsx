@@ -73,6 +73,7 @@ interface ConsultationsModalProps {
   onRenameTab: (oldName: string, newName: string) => void;
   onDeleteTab: (tabName: string) => void;
   onToggleTabVisible: (tabName: string, visible: boolean) => void;
+  onOpenAnnounces?: () => void;
   onClose: () => void;
 }
 
@@ -89,6 +90,7 @@ export function ConsultationsModal({
   onRenameTab,
   onDeleteTab,
   onToggleTabVisible,
+  onOpenAnnounces,
   onClose,
 }: ConsultationsModalProps) {
   const tabs = useMemo(() => {
@@ -172,10 +174,7 @@ export function ConsultationsModal({
       });
   }, [consultations, activeView, search]);
 
-  const handleDocxFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
+  const processDocxSelectedFile = async (file: File) => {
     setParsingDocx(true);
     setDocxMsg(null);
     setDocxError(null);
@@ -198,6 +197,15 @@ export function ConsultationsModal({
       setParsingDocx(false);
     }
   };
+
+  const handleDocxFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    await processDocxSelectedFile(file);
+  };
+
+  const [docxDragging, setDocxDragging] = useState(false);
 
   const openAddTeacher = (tabName?: string) => {
     setEditingId(null);
@@ -404,91 +412,97 @@ export function ConsultationsModal({
 
           {activeView === 'create' && (
             <>
-              <div className="modal-group-card" style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 12 }}>
-                <div className="modal-row-title">Импорт графика кафедры (.docx)</div>
-                <div className="modal-row-sub">
-                  Загрузите Word-файл с расписанием консультаций кафедры — преподаватели, время, аудитории и почта распознаются автоматически в отдельную вкладку.
+              <div className="modal-group-card" style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+                <div className="modal-row-title" style={{ fontSize: '1.02rem' }}>
+                  Загрузка файла .docx
                 </div>
-                <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
-                  <FileText size={18} className="reborn-pill-icon" />
-                  <input
-                    placeholder="Название вкладки (необязательно, напр. Осенний семестр 2026/2027)"
-                    value={newTabTitle}
-                    onChange={(e) => setNewTabTitle(e.target.value)}
-                  />
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-                  <label className="btn btn-gradient">
-                    <UploadSimple size={16} weight="bold" /> {parsingDocx ? 'Распознаём…' : 'Выбрать .docx файл'}
-                    <input type="file" accept=".docx" hidden disabled={parsingDocx} onChange={handleDocxFile} />
-                  </label>
-                </div>
-                {docxMsg && <div style={{ color: 'var(--color-green)', fontSize: '0.86rem', fontWeight: 600 }}>{docxMsg}</div>}
-                {docxError && <div style={{ color: 'var(--color-red)', fontSize: '0.86rem' }}>{docxError}</div>}
-              </div>
-
-              <form
-                className="modal-group-card"
-                onSubmit={submitTeacher}
-                style={{ padding: 18, display: 'flex', flexDirection: 'column', gap: 10 }}
-              >
-                <div className="modal-row-title">Добавить преподавателя вручную</div>
-                <div className="reborn-cp-row-2">
-                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
-                    <input
-                      placeholder="ФИО преподавателя *"
-                      value={teacher}
-                      onChange={(e) => setTeacher(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
-                    <input
-                      placeholder="Должность / кафедра"
-                      value={department}
-                      onChange={(e) => setDepartment(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="reborn-cp-row-2">
-                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
-                    <input
-                      placeholder="Время (напр. Вторник 17:00-18:00) *"
-                      value={schedule}
-                      onChange={(e) => setSchedule(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
-                    <input
-                      placeholder="Аудитория (напр. ауд. 302/8)"
-                      value={room}
-                      onChange={(e) => setRoom(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div className="reborn-cp-row-2">
-                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
-                    <input
-                      placeholder="Email (необязательно)"
-                      value={email}
-                      onChange={(e) => setEmail(e.target.value)}
-                    />
-                  </div>
-                  <div className="reborn-pill-field" style={{ background: 'var(--color-input)', boxShadow: 'none' }}>
-                    <input
-                      placeholder="Примечание (напр. по записи)"
-                      value={note}
-                      onChange={(e) => setNote(e.target.value)}
-                    />
-                  </div>
-                </div>
-                <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 4 }}>
-                  <button type="submit" className="btn btn-gradient">
-                    <Plus size={15} weight="bold" /> Добавить
+                <div className="modal-row-sub" style={{ lineHeight: 1.55, margin: 0 }}>
+                  Зайдите в{' '}
+                  <a
+                    href="https://student.psu.ru/pls/stu_cus_et/stu_ann.announces"
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ color: 'var(--color-accent-primary)', fontWeight: 800, textDecoration: 'none' }}
+                    onClick={(e) => {
+                      if (onOpenAnnounces) {
+                        e.preventDefault();
+                        onOpenAnnounces();
+                      }
+                    }}
+                  >
+                    Объявления
+                  </a>
+                  , впишите в поиск{' '}
+                  <button
+                    type="button"
+                    style={{
+                      border: 'none',
+                      background: 'transparent',
+                      padding: 0,
+                      color: 'var(--color-text-primary)',
+                      font: 'inherit',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                    }}
+                    title="Нажмите, чтобы скопировать слово «консультаций»"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText('консультаций').catch(() => {});
+                      setDocxMsg('Слово «консультаций» скопировано в буфер обмена');
+                    }}
+                  >
+                    &quot;консультаций&quot;
                   </button>
+                  , нажмите &quot;В расписание&quot;, либо скачайте DOCX-файл и перетащите в поле ниже:
                 </div>
-              </form>
+
+                <label
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 8,
+                    padding: '32px 18px',
+                    borderRadius: 18,
+                    border: `2px dashed ${docxDragging ? 'var(--color-accent-primary)' : 'color-mix(in srgb, var(--color-accent-primary) 55%, transparent)'}`,
+                    background: docxDragging ? 'var(--color-accent-active)' : 'var(--color-highlight)',
+                    textAlign: 'center',
+                    cursor: parsingDocx ? 'wait' : 'pointer',
+                    transition: 'border-color 0.16s ease, background 0.16s ease',
+                  }}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (!docxDragging) setDocxDragging(true);
+                  }}
+                  onDragLeave={() => setDocxDragging(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDocxDragging(false);
+                    const file = e.dataTransfer.files?.[0];
+                    if (file) void processDocxSelectedFile(file);
+                  }}
+                >
+                  <CloudArrowUp size={40} color="var(--color-accent-primary)" weight="regular" />
+                  <div style={{ fontSize: '0.94rem', fontWeight: 700, color: 'var(--color-text-primary)' }}>
+                    {parsingDocx ? 'Распознаём файл…' : 'Нажмите или перетащите файл сюда'}
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-secondary)' }}>
+                    Поддерживаются файлы .docx
+                  </div>
+                  <input type="file" accept=".docx" hidden disabled={parsingDocx} onChange={handleDocxFile} />
+                </label>
+
+                {docxMsg && (
+                  <div style={{ color: 'var(--color-green)', fontSize: '0.86rem', fontWeight: 600 }}>
+                    {docxMsg}
+                  </div>
+                )}
+                {docxError && (
+                  <div style={{ color: 'var(--color-red)', fontSize: '0.86rem' }}>
+                    {docxError}
+                  </div>
+                )}
+              </div>
             </>
           )}
 
@@ -696,7 +710,15 @@ export function ConsultationsModal({
                         </div>
                       </div>
 
-                      <div className="cons-time-pill">{c.schedule}</div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {(c.schedule ? c.schedule.split(/\s*;\s*/).filter(Boolean) : ['По договорённости']).map(
+                          (slot, sIdx) => (
+                            <span key={sIdx} className="cons-time-pill">
+                              {slot}
+                            </span>
+                          ),
+                        )}
+                      </div>
 
                       {(c.room || c.email) && (
                         <div className="cons-meta-list">
@@ -751,16 +773,16 @@ export function CalendarSyncModal({
   timetable,
   existingCount,
   externalCalendars,
-  onImport,
   onAddCalendarUrl,
   onRemoveCalendarUrl,
   onClear,
   onClose,
 }: CalendarSyncModalProps) {
-  const [section, setSection] = useState<'export' | 'import'>('import');
+  const [section, setSection] = useState<'export' | 'import'>('export');
   const [mobileAtRoot, setMobileAtRoot] = useState(true);
   const [urlInput, setUrlInput] = useState('');
   const [busy, setBusy] = useState(false);
+  const [copiedIcal, setCopiedIcal] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -775,6 +797,18 @@ export function CalendarSyncModal({
     URL.revokeObjectURL(url);
     setError(null);
     setStatus(`Скачан файл etis-week-${timetable.week}.ics — откройте его в Apple, Google или Outlook Calendar.`);
+  };
+
+  const handleCopyIcalLink = async () => {
+    if (!timetable.icalUrl) return;
+    try {
+      await navigator.clipboard.writeText(timetable.icalUrl);
+      setCopiedIcal(true);
+      setError(null);
+      window.setTimeout(() => setCopiedIcal(false), 2000);
+    } catch {
+      setError('Не удалось скопировать ссылку');
+    }
   };
 
   const handleAddUrl = async (e: React.FormEvent) => {
@@ -805,26 +839,6 @@ export function CalendarSyncModal({
       setError(err instanceof Error ? err.message : 'Не удалось загрузить календарь по ссылке');
     } finally {
       setBusy(false);
-    }
-  };
-
-  const handleFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setError(null);
-    setStatus(null);
-    try {
-      const text = await file.text();
-      const parsed = parseIcsCalendar(text);
-      if (parsed.length === 0) {
-        setError('События VEVENT в файле не найдены.');
-        return;
-      }
-      onImport(parsed);
-      setStatus(`Из файла «${file.name}» импортировано событий: ${parsed.length}.`);
-    } catch {
-      setError('Не удалось прочитать .ics файл.');
     }
   };
 
@@ -904,7 +918,7 @@ export function CalendarSyncModal({
                 <ArrowLeft size={21} />
               </button>
               <h3 className="modal-pane-title">
-                {section === 'export' ? 'Экспорт расписания' : 'Импорт из календаря'}
+                {section === 'export' ? 'Экспорт в календарь' : 'Импорт из календаря'}
               </h3>
             </div>
             <button
@@ -921,20 +935,75 @@ export function CalendarSyncModal({
             <>
               <div className="cal-info-card">
                 <div className="cal-info-title">
-                  Экспортируйте текущую неделю ({timetable.week} нед. · {timetable.dateRange}) в универсальный формат .ics.
+                  Чтобы подключить расписание к сервисам календарей (Google, iOS, Яндекс):
                 </div>
-                <div className="cal-info-sub">
-                  Файл поддерживается Apple Calendar (iCloud), Google Calendar, Яндекс Календарём и Microsoft Outlook.
+                <div
+                  className="cal-info-sub"
+                  style={{ marginTop: 10, color: 'var(--color-text-primary)', lineHeight: 1.55 }}
+                >
+                  1. Нажмите &quot;Скопировать ссылку&quot;.
+                  <br />
+                  2. В настройках вашего календаря найдите &quot;Добавить по URL&quot; или &quot;Подписаться&quot;.
+                  <br />
+                  3. Вставьте ссылку и сохраните.{' '}
+                  <span style={{ color: 'var(--color-text-secondary)' }}>
+                    Синхронизация может занимать до 24 часов на стороне вашего календаря.
+                  </span>
                 </div>
               </div>
 
-              <div className="modal-group-card" style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-                <div>
-                  <div className="modal-row-title">Скачать расписание недели</div>
-                  <div className="modal-row-sub">etis-week-{timetable.week}.ics</div>
-                </div>
-                <button type="button" className="btn btn-gradient" onClick={handleDownloadIcs}>
-                  <DownloadSimple size={16} weight="bold" /> Скачать .ics
+              <div className="modal-group-card">
+                {timetable.icalUrl ? (
+                  <>
+                    <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                      <div className="modal-row-title">Ссылка iCalendar из ЕТИС</div>
+                      <div
+                        className="modal-row-sub"
+                        style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
+                      >
+                        {timetable.icalUrl}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="modal-row modal-row-clickable"
+                      onClick={() => void handleCopyIcalLink()}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                        {copiedIcal ? (
+                          <Check size={19} color="var(--color-green)" weight="bold" />
+                        ) : (
+                          <Copy size={19} color="var(--color-accent-primary)" />
+                        )}
+                        <span
+                          className="modal-row-title"
+                          style={copiedIcal ? { color: 'var(--color-green)' } : undefined}
+                        >
+                          {copiedIcal ? 'Скопировано!' : 'Скопировать ссылку'}
+                        </span>
+                      </div>
+                      <CaretRight size={16} color="var(--color-text-secondary)" />
+                    </button>
+                  </>
+                ) : (
+                  <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
+                    <div className="modal-row-title">Ссылка iCalendar в ЕТИС не найдена</div>
+                    <div className="modal-row-sub">
+                      Активируйте экспорт календаря в разделе «Синхронизация календаря» на student.psu.ru, либо скачайте расписание недели в .ics ниже.
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={handleDownloadIcs}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <DownloadSimple size={19} color="var(--color-text-secondary)" />
+                    <span className="modal-row-title">Скачать текущую неделю (.ics)</span>
+                  </div>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
                 </button>
               </div>
             </>
@@ -991,17 +1060,22 @@ export function CalendarSyncModal({
                 </div>
               )}
 
-              <div className="cal-file-fallback">
-                <label className="btn">
-                  <UploadSimple size={15} /> Загрузить .ics файл
-                  <input type="file" accept=".ics,text/calendar" hidden onChange={handleFile} />
-                </label>
-                {existingCount > 0 && (
-                  <button type="button" className="btn" style={{ color: 'var(--color-red)' }} onClick={onClear}>
-                    Очистить события ({existingCount})
+              {existingCount > 0 && externalCalendars.length === 0 && (
+                <div className="modal-group-card">
+                  <button
+                    type="button"
+                    className="modal-row modal-row-clickable"
+                    onClick={onClear}
+                  >
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                      <Trash size={18} color="var(--color-red)" />
+                      <span className="modal-row-title" style={{ color: 'var(--color-red)' }}>
+                        Очистить события ({existingCount})
+                      </span>
+                    </div>
                   </button>
-                )}
-              </div>
+                </div>
+              )}
             </>
           )}
 
