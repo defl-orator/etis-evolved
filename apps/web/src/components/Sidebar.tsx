@@ -292,7 +292,7 @@ export function Sidebar({
   ];
 
   const toggleFolder = (id: string) => {
-    setOpenFolders((prev) => ({ ...prev, [id]: !prev[id] }));
+    setOpenFolders((prev) => (prev[id] ? {} : { [id]: true }));
   };
 
   const go = (page: PageId) => {

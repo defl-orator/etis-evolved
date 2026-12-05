@@ -50,6 +50,10 @@ textarea {
 .reborn-sidebar {
   position: sticky;
   top: 20px;
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   background: var(--color-card);
   border: none;
   border-radius: var(--radius-xl);
@@ -58,6 +62,14 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 2px;
+}
+
+.reborn-sidebar::-webkit-scrollbar {
+  display: none;
+}
+
+.reborn-sidebar > * {
+  flex-shrink: 0;
 }
 
 [data-glass='on'] .reborn-sidebar,
@@ -8877,8 +8889,11 @@ html.is-mobile-device body {
 }
 
 .announce-action-icon-btn {
-  width: 28px;
+  width: 0;
   height: 28px;
+  margin-left: -8px;
+  padding: 0;
+  overflow: hidden;
   border-radius: 999px;
   border: none;
   background: transparent;
@@ -8889,13 +8904,15 @@ html.is-mobile-device body {
   cursor: pointer;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.16s ease, background 0.15s ease, color 0.15s ease;
+  transition: width 0.18s ease, margin-left 0.18s ease, opacity 0.16s ease, background 0.15s ease, color 0.15s ease;
 }
 
 @media (hover: hover) {
   .announce-card:hover .announce-action-icon-btn,
   .announce-card:focus-within .announce-action-icon-btn,
   .announce-action-icon-btn:focus-visible {
+    width: 28px;
+    margin-left: 0;
     opacity: 0.85;
     pointer-events: auto;
   }
