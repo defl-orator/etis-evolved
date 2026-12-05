@@ -1,0 +1,6 @@
+Contact: mailto:bdengerr@gmail.com
+Contact: https://t.me/perdyash
+Contact: https://github.com/defl-orator/etis-evolved/issues
+Expires: 2027-12-05T00:00:00.000Z
+Preferred-Languages: ru, en
+Canonical: https://etisevolved.ru/.well-known/security.txt

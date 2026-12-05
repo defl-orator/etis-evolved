@@ -15,10 +15,10 @@ import {
   Image as ImageIcon,
   MagnifyingGlass,
   MapPin,
+  PaperPlaneTilt,
   PencilSimple,
   Plus,
   ShareNetwork,
-  Star,
   Trash,
   UploadSimple,
   UserPlus,
@@ -1880,98 +1880,89 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
   );
 }
 
-/* ==================== 7. ОСТАВИТЬ ОТЗЫВ / НАШЛИ ОШИБКУ ==================== */
+/* ==================== 7. НАШЛИ ОШИБКУ (КОНТАКТЫ) ==================== */
 interface FeedbackModalProps {
   onClose: () => void;
 }
 
 export function FeedbackModal({ onClose }: FeedbackModalProps) {
-  const [rating, setRating] = useState(5);
-  const [message, setMessage] = useState('');
-  const [copied, setCopied] = useState(false);
+  const [copiedEmail, setCopiedEmail] = useState(false);
 
-  const buildReportBody = () => {
-    const standalone = window.matchMedia('(display-mode: standalone)').matches ? 'PWA' : 'Browser';
-    return [
-      `Оценка: ${'★'.repeat(rating)}${'☆'.repeat(5 - rating)} (${rating}/5)`,
-      `Режим: ${standalone}`,
-      `Экран: ${window.innerWidth}×${window.innerHeight}`,
-      `User-Agent: ${navigator.userAgent}`,
-      '',
-      'Описание:',
-      message.trim(),
-    ].join('\n');
-  };
-
-  const openGithubIssue = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!message.trim()) return;
-    const url = new URL('https://github.com/defl-orator/etis-evolved/issues/new');
-    url.searchParams.set('title', `Отзыв / Ошибка (${rating}/5)`);
-    url.searchParams.set('body', buildReportBody());
-    window.open(url.toString(), '_blank', 'noopener,noreferrer');
-    onClose();
-  };
-
-  const copyReport = async () => {
-    if (!message.trim()) return;
-    await navigator.clipboard.writeText(buildReportBody());
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+  const copyEmail = async () => {
+    try {
+      await navigator.clipboard.writeText('bdengerr@gmail.com');
+      setCopiedEmail(true);
+      window.setTimeout(() => setCopiedEmail(false), 1800);
+    } catch {
+      // ignore
+    }
   };
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
-      <div className="modal-panel" onClick={(e) => e.stopPropagation()} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+      <div
+        className="modal-panel"
+        onClick={(e) => e.stopPropagation()}
+        style={{ display: 'flex', flexDirection: 'column', gap: 14, maxWidth: 460 }}
+      >
         <div className="drawer-handle modal-sheet-handle" />
         <div className="modal-header" style={{ marginBottom: 0 }}>
-          <h3 className="modal-pane-title">Отзыв о ЕТИС EVOLVED</h3>
-          <button className="modal-sheet-close-btn modal-mobile-close" onClick={onClose}><X size={20} /></button>
+          <h3 className="modal-pane-title">Нашли ошибку?</h3>
+          <button
+            type="button"
+            className="modal-sheet-close-btn modal-mobile-close"
+            onClick={onClose}
+            title="Закрыть"
+          >
+            <X size={20} />
+          </button>
         </div>
 
-        <form onSubmit={openGithubIssue} style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-          <div className="modal-group-card" style={{ padding: 14, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span className="modal-row-title">Оценка приложения</span>
-            <div style={{ display: 'flex', gap: 4 }}>
-              {[1, 2, 3, 4, 5].map((star) => (
-                <button
-                  key={star}
-                  type="button"
-                  style={{ border: 'none', background: 'transparent', cursor: 'pointer', padding: 2 }}
-                  onClick={() => setRating(star)}
-                >
-                  <Star
-                    size={22}
-                    weight={star <= rating ? 'fill' : 'regular'}
-                    color={star <= rating ? '#FFCC00' : 'var(--color-text-secondary)'}
-                  />
-                </button>
-              ))}
+        <p className="muted" style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.48 }}>
+          Если что-то работает некорректно или есть предложение по улучшению — напишите разработчику напрямую:
+        </p>
+
+        <div className="modal-group-card">
+          <a
+            href="https://t.me/perdyash"
+            target="_blank"
+            rel="noreferrer"
+            className="modal-row modal-row-clickable"
+            style={{ textDecoration: 'none', color: 'inherit' }}
+          >
+            <div className="modal-row-leading">
+              <PaperPlaneTilt size={20} color="var(--color-accent-primary)" />
+              <div>
+                <div className="modal-row-title">Telegram</div>
+                <div className="modal-row-sub">@perdyash</div>
+              </div>
             </div>
-          </div>
+            <ArrowSquareOut size={17} color="var(--color-text-secondary)" />
+          </a>
 
-          <textarea
-            className="textarea"
-            rows={4}
-            placeholder="Опишите найденную ошибку, пожелание или отзыв…"
-            value={message}
-            onChange={(e) => setMessage(e.target.value)}
-            required
-          />
-
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
-            <button type="button" className="btn" onClick={copyReport} disabled={!message.trim()}>
-              {copied ? <Check size={15} /> : <Copy size={15} />}
-              {copied ? 'Скопировано!' : 'Копировать отчёт'}
+          <div className="modal-row">
+            <a
+              href="mailto:bdengerr@gmail.com"
+              className="modal-row-leading"
+              style={{ textDecoration: 'none', color: 'inherit', flex: 1, minWidth: 0 }}
+            >
+              <EnvelopeSimple size={20} color="var(--color-accent-primary)" />
+              <div>
+                <div className="modal-row-title">Почта</div>
+                <div className="modal-row-sub">bdengerr@gmail.com</div>
+              </div>
+            </a>
+            <button
+              type="button"
+              className="btn-soft-accent"
+              style={{ padding: '6px 11px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              onClick={copyEmail}
+            >
+              {copiedEmail ? <Check size={14} /> : <Copy size={14} />}
+              {copiedEmail ? 'Скопировано' : 'Копировать'}
             </button>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button type="button" className="btn" onClick={onClose}>Отмена</button>
-              <button type="submit" className="btn btn-gradient">
-                <ArrowSquareOut size={15} /> Открыть GitHub Issue
-              </button>
-            </div>
           </div>
-        </form>
+        </div>
       </div>
     </div>
   );
