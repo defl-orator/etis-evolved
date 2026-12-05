@@ -149,6 +149,36 @@ export function Sidebar({
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [mobileFolderId, setMobileFolderId] = useState<string | null>(null);
   const [bearTilt, setBearTilt] = useState(0);
+  const [seenAnnounceCount, setSeenAnnounceCount] = useState(0);
+  const [seenMessageCount, setSeenMessageCount] = useState(0);
+
+  const rawAnnounceCount = student?.announceCount ?? 0;
+  const rawMessageCount = student?.messageCount ?? 0;
+
+  useEffect(() => {
+    if (activePage === 'announces' && rawAnnounceCount > 0) {
+      setSeenAnnounceCount(rawAnnounceCount);
+    } else if (activePage === 'messages' && rawMessageCount > 0) {
+      setSeenMessageCount(rawMessageCount);
+    }
+  }, [activePage, rawAnnounceCount, rawMessageCount]);
+
+  useEffect(() => {
+    if (rawAnnounceCount < seenAnnounceCount) setSeenAnnounceCount(rawAnnounceCount);
+  }, [rawAnnounceCount, seenAnnounceCount]);
+
+  useEffect(() => {
+    if (rawMessageCount < seenMessageCount) setSeenMessageCount(rawMessageCount);
+  }, [rawMessageCount, seenMessageCount]);
+
+  const hasUnreadAnnounces = rawAnnounceCount > seenAnnounceCount;
+  const hasUnreadMessages = rawMessageCount > seenMessageCount;
+  const hasUnreadInfo = hasUnreadAnnounces || hasUnreadMessages;
+
+  const hasItemUnreadDot = (id: PageId): boolean =>
+    (id === 'announces' && hasUnreadAnnounces) || (id === 'messages' && hasUnreadMessages);
+  const hasFolderUnreadDot = (folderId: string): boolean =>
+    folderId === 'info' && hasUnreadInfo;
   const bearClicksRef = useRef(0);
   const bearLeftRef = useRef(true);
   const bearTiltTimerRef = useRef<number | null>(null);
@@ -347,6 +377,12 @@ export function Sidebar({
                 className="sidebar-chevron"
                 style={showReplacedHeader ? { color: '#ffffff' } : undefined}
               >
+                {!isOpen && hasFolderUnreadDot(folder.id) && (
+                  <span
+                    className="tab-unread-dot"
+                    title="Есть новые объявления или сообщения"
+                  />
+                )}
                 <CaretRight size={15} weight="bold" />
               </span>
             </button>
@@ -390,6 +426,9 @@ export function Sidebar({
                           {item.icon(isItemActive)}
                         </span>
                         <span>{item.label}</span>
+                        {hasItemUnreadDot(item.id) && (
+                          <span className="tab-unread-dot" style={{ marginLeft: 'auto' }} />
+                        )}
                       </button>
                     );
                   })}
@@ -494,7 +533,10 @@ export function Sidebar({
                 >
                   {item.icon(isActive)}
                   <span>{item.label}</span>
-                  <CaretRight size={16} color={isActive ? '#ffffff' : 'var(--color-text-muted)'} />
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                    {hasItemUnreadDot(item.id) && <span className="tab-unread-dot" />}
+                    <CaretRight size={16} color={isActive ? '#ffffff' : 'var(--color-text-muted)'} />
+                  </span>
                 </button>
               );
             })}
@@ -578,10 +620,13 @@ export function Sidebar({
               >
                 {activeChild ? activeChild.icon(true) : folder.icon}
                 <span>{activeChild ? activeChild.label : folder.label}</span>
-                <CaretRight
-                  size={16}
-                  color={activeChild ? '#ffffff' : 'var(--color-text-muted)'}
-                />
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                  {hasFolderUnreadDot(folder.id) && <span className="tab-unread-dot" />}
+                  <CaretRight
+                    size={16}
+                    color={activeChild ? '#ffffff' : 'var(--color-text-muted)'}
+                  />
+                </span>
               </button>
             );
           })}
@@ -704,6 +749,7 @@ export function Sidebar({
           title="Меню"
         >
           <SquaresFour size={24} weight={mobileDrawerOpen ? 'fill' : 'regular'} />
+          {(hasUnreadInfo || unreadCount > 0) && <span className="dock-unread-dot" />}
         </button>
       </nav>
 

@@ -8152,41 +8152,65 @@ textarea {
   }
 }
 
-/* Симулятор баллов («что если») в Оценках */
-.sim-banner {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 12px 16px;
-  border: 1px solid var(--color-accent-primary);
+/* Красные индикаторы новых объявлений и сообщений у вкладок */
+.tab-unread-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-red);
+  flex-shrink: 0;
+  box-shadow: 0 0 0 2px var(--color-card);
 }
 
-.sim-input-wrap {
+.sidebar-chevron {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
+  gap: 6px;
 }
 
-.sim-score-input {
-  width: 62px;
-  padding: 5px 8px;
-  border-radius: 10px;
-  border: 1.5px solid var(--color-accent-primary);
-  background: var(--color-card);
-  color: var(--color-text-primary);
-  font-family: inherit;
-  font-size: 0.88rem;
-  font-weight: 700;
-  text-align: center;
-  outline: none;
+.dock-menu-btn {
+  position: relative;
 }
 
-.sim-max-label {
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--color-text-secondary);
+.dock-unread-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--color-red);
+  box-shadow: 0 0 0 2px var(--color-card);
+  pointer-events: none;
+}
+
+/* Блокировка скролла фона при открытом модальном окне, шторке или меню */
+html:has(.modal-backdrop),
+body:has(.modal-backdrop),
+html:has(.mobile-drawer-backdrop.open),
+body:has(.mobile-drawer-backdrop.open) {
+  overflow: hidden !important;
+  overscroll-behavior: none;
+}
+
+.modal-backdrop,
+.mobile-drawer-backdrop.open {
+  overscroll-behavior: contain;
+  touch-action: none;
+}
+
+.modal-panel,
+.evolved-modal-shell,
+.gsearch-modal-shell,
+.gsearch-content,
+.reborn-analytics-modal,
+.reborn-analytics-body,
+.mobile-drawer-sheet,
+.modal-content-pane,
+.modal-sidebar {
+  overscroll-behavior: contain;
+  touch-action: pan-y;
 }
 
 /* Месячный мини-календарь в дневном режиме расписания */
