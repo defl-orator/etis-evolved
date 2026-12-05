@@ -274,7 +274,7 @@ export function SettingsModal({
                   className={`modal-nav-btn ${active ? 'active' : ''}`}
                   onClick={() => selectSection(item.id)}
                 >
-                  <span className="modal-nav-icon">{item.icon(active)}</span>
+                  <span className="modal-nav-icon">{item.icon(active && !mobileAtRoot)}</span>
                   <span className="modal-nav-label">{item.label}</span>
                   <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
                 </button>

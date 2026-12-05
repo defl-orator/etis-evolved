@@ -1789,7 +1789,7 @@ textarea {
 .mobile-sheet-row {
   position: relative;
   display: grid;
-  grid-template-columns: 28px 1fr auto;
+  grid-template-columns: 24px 1fr auto;
   align-items: center;
   gap: 14px;
   width: 100%;
@@ -1801,6 +1801,10 @@ textarea {
   font-weight: 500;
   text-align: left;
   cursor: pointer;
+}
+
+.mobile-sheet-row > svg:first-child {
+  justify-self: center;
 }
 
 .mobile-sheet-header {
@@ -7943,6 +7947,30 @@ textarea {
     display: none;
   }
 
+  /* Настройки / Профиль / Дневник на мобильных: полноэкранная страница (как «Меню»), а не шторка */
+  .modal-backdrop:has(.evolved-modal-shell) {
+    background: var(--color-body);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    align-items: stretch;
+    padding: 0;
+  }
+
+  .evolved-modal-shell {
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    border-top: none;
+    box-shadow: none;
+    background: var(--color-body);
+    padding: max(18px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    animation: none;
+  }
+
+  .evolved-modal-shell .drawer-handle {
+    display: none;
+  }
+
   .login-page-wrap {
     min-height: 100dvh;
     justify-content: flex-start;
@@ -8034,37 +8062,73 @@ textarea {
     margin-left: 65px;
   }
 
-  /* Шторки с шапкой (Предпросмотр скриншота, Топ предметов, Аналитика) не должны наследовать padding от .modal-panel */
+  /* Шторки с шапкой (Предпросмотр скриншота, Топ предметов, Аналитика): бесшовная белая шапка без серой полосы сверху */
   .share-preview-modal,
   .reborn-analytics-modal {
     padding: 0 !important;
     max-height: 92dvh;
     overflow: hidden;
+    background: var(--color-card);
   }
 
   .share-preview-modal .modal-sheet-handle,
   .reborn-analytics-modal .modal-sheet-handle {
-    margin: 10px auto 2px;
+    margin: 8px auto 0;
   }
 
   .share-preview-body {
     max-height: none;
     padding: 12px 14px 8px;
+    background: var(--color-body);
   }
 
   .share-preview-actions {
     padding: 10px 14px max(22px, env(safe-area-inset-bottom));
+    background: var(--color-card);
   }
 
   .reborn-analytics-header {
-    padding: 12px 16px;
+    padding: 8px 16px 12px;
+    background: var(--color-card);
   }
 
   .reborn-analytics-body {
     max-height: none;
     flex: 1;
     min-height: 0;
+    background: var(--color-body);
     padding: 14px 14px max(24px, env(safe-area-inset-bottom));
+  }
+}
+
+/* Отключаем ложные :hover-реакции на тач-устройствах при скроллинге */
+@media (hover: none), (pointer: coarse) {
+  .pair-row:hover,
+  .mobile-sheet-row:not(.is-active-row):hover,
+  .modal-nav-btn:hover,
+  .marks-row:hover,
+  .sidebar-nav-item:not(.active):hover,
+  .sidebar-sub-item:not(.active):hover,
+  .week-btn:not(.active):hover,
+  .mobile-subview-back-btn:hover {
+    background: transparent;
+    transform: none;
+  }
+
+  .reborn-card:hover,
+  .day-card:hover,
+  .gsearch-card-item:not(.active):hover,
+  .ann-card:hover,
+  .msg-card:hover {
+    background: var(--color-card);
+    transform: none;
+  }
+
+  .pair-row:hover .pair-hover-actions,
+  .day-card:hover .day-hover-actions,
+  .day-header:hover .day-hover-actions {
+    opacity: 0;
+    pointer-events: none;
   }
 }
 

@@ -509,11 +509,6 @@ export function TimetableView({
         const r = dayCard.getBoundingClientRect();
         originalRect = { top: r.top, left: r.left, right: r.right, height: r.height };
       }
-
-      if (currentTarget) {
-        currentTarget.style.transition = 'none';
-        currentTarget.style.animation = 'none';
-      }
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -528,13 +523,12 @@ export function TimetableView({
         if (Math.abs(diffX) < 8 && Math.abs(diffY) < 8) return;
         isScrollDetermined = true;
         if (Math.abs(diffY) >= Math.abs(diffX)) {
-          currentTarget.style.transition = '';
-          currentTarget.style.animation = '';
           currentTarget = null;
           return;
         }
         isSwiping = true;
         clickPrevented = true;
+        currentTarget.style.transition = 'none';
         bubble!.className = '';
       }
 
@@ -604,10 +598,6 @@ export function TimetableView({
 
     const resetSwipe = (e: TouchEvent) => {
       if (!currentTarget || !isSwiping) {
-        if (currentTarget) {
-          currentTarget.style.transition = '';
-          currentTarget.style.animation = '';
-        }
         currentTarget = null;
         isSwiping = false;
         return;
@@ -625,7 +615,6 @@ export function TimetableView({
       window.setTimeout(() => {
         target.style.transition = '';
         target.style.transform = '';
-        target.style.animation = '';
       }, 320);
 
       bubble!.style.opacity = '0';

@@ -1111,7 +1111,7 @@ export function ProfileModal({
               }}
             >
               <span className="modal-nav-icon">
-                <UserCircle size={20} weight={section === 'profile' ? 'fill' : 'regular'} />
+                <UserCircle size={20} weight={section === 'profile' && !mobileAtRoot ? 'fill' : 'regular'} />
               </span>
               <span className="modal-nav-label">Мой профиль</span>
               <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
@@ -1126,7 +1126,7 @@ export function ProfileModal({
               }}
             >
               <span className="modal-nav-icon">
-                <Database size={20} weight={section === 'data' ? 'fill' : 'regular'} />
+                <Database size={20} weight={section === 'data' && !mobileAtRoot ? 'fill' : 'regular'} />
               </span>
               <span className="modal-nav-label">Мои данные</span>
               <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
@@ -1141,7 +1141,7 @@ export function ProfileModal({
               }}
             >
               <span className="modal-nav-icon">
-                <PlugsConnected size={20} weight={section === 'mcp' ? 'fill' : 'regular'} />
+                <PlugsConnected size={20} weight={section === 'mcp' && !mobileAtRoot ? 'fill' : 'regular'} />
               </span>
               <span className="modal-nav-label">MCP для ИИ</span>
               <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
@@ -1157,7 +1157,7 @@ export function ProfileModal({
                 }}
               >
                 <span className="modal-nav-icon">
-                  <ShieldCheck size={20} weight={section === 'admin' ? 'fill' : 'regular'} />
+                  <ShieldCheck size={20} weight={section === 'admin' && !mobileAtRoot ? 'fill' : 'regular'} />
                 </span>
                 <span className="modal-nav-label">Админ-панель</span>
                 <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
@@ -2782,7 +2782,7 @@ export function DiaryModal({
               }}
             >
               <span className="modal-nav-icon">
-                <CheckSquare size={20} weight={section === 'tasks' ? 'fill' : 'regular'} />
+                <CheckSquare size={20} weight={section === 'tasks' && !mobileAtRoot ? 'fill' : 'regular'} />
               </span>
               <span className="modal-nav-label">Задания</span>
               <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
@@ -2797,7 +2797,7 @@ export function DiaryModal({
               }}
             >
               <span className="modal-nav-icon">
-                <Alarm size={20} weight={section === 'deadlines' ? 'fill' : 'regular'} />
+                <Alarm size={20} weight={section === 'deadlines' && !mobileAtRoot ? 'fill' : 'regular'} />
               </span>
               <span className="modal-nav-label">Дедлайны</span>
               <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />

@@ -42,7 +42,6 @@ import {
   User,
   UserCircle,
   Users,
-  X,
 } from '@phosphor-icons/react';
 import type { StudentInfo } from '@etis-pwa/core';
 import { emitPush } from '../features/push';
@@ -460,14 +459,6 @@ export function Sidebar({
               </button>
               <span className="mobile-subview-title">{activeMobileFolder.label}</span>
             </div>
-            <button
-              type="button"
-              className="modal-sheet-close-btn"
-              onClick={() => onToggleMobileDrawer(false)}
-              title="Закрыть"
-            >
-              <X size={21} />
-            </button>
           </div>
 
           {activeMobileFolder.showStudentCard && student && (
