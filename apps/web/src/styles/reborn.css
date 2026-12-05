@@ -8002,6 +8002,7 @@ textarea {
     -webkit-backdrop-filter: none;
     align-items: stretch;
     padding: 0;
+    animation: none;
   }
 
   .evolved-modal-shell {

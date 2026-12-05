@@ -638,7 +638,6 @@ export function Sidebar({
             type="button"
             className="mobile-sheet-row"
             onClick={() => {
-              onToggleMobileDrawer(false);
               onOpenSettings(true);
             }}
           >
@@ -650,7 +649,6 @@ export function Sidebar({
             type="button"
             className="mobile-sheet-row"
             onClick={() => {
-              onToggleMobileDrawer(false);
               onOpenProfile(true);
             }}
           >
@@ -662,7 +660,6 @@ export function Sidebar({
             type="button"
             className="mobile-sheet-row"
             onClick={() => {
-              onToggleMobileDrawer(false);
               onOpenDiary(true);
             }}
           >
