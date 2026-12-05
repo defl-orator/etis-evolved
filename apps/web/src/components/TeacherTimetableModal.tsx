@@ -3,7 +3,6 @@ import {
   CalendarBlank,
   CaretLeft,
   CaretRight,
-  Clock,
   Export,
   MapPin,
   SpinnerGap,
@@ -22,6 +21,75 @@ interface TeacherTimetableModalProps {
   initialWeek?: number;
   settings: RebornSettings;
   onClose: () => void;
+}
+
+const MONTHS_GEN_RU = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+] as const;
+
+const WEEKDAY_INDEX_RU: Record<string, number> = {
+  понедельник: 0,
+  вторник: 1,
+  среда: 2,
+  четверг: 3,
+  пятница: 4,
+  суббота: 5,
+  воскресенье: 6,
+};
+
+function getAcademicFirstMonday(now = new Date()): Date {
+  const year = now.getFullYear();
+  const sept1 = new Date(year, 8, 1);
+  const dow = (sept1.getDay() + 6) % 7;
+  const academicStart = new Date(year, 8, 1 - dow);
+  const eduYear = now >= academicStart ? year : year - 1;
+  const startSept1 = new Date(eduYear, 8, 1);
+  const startDow = (startSept1.getDay() + 6) % 7;
+  return new Date(eduYear, 8, 1 - startDow);
+}
+
+function getWeekDayDateLabel(weekNum: number, weekday: string): string {
+  const idx = WEEKDAY_INDEX_RU[weekday.trim().toLowerCase()];
+  if (idx === undefined) return '';
+  const firstMonday = getAcademicFirstMonday();
+  const d = new Date(
+    firstMonday.getFullYear(),
+    firstMonday.getMonth(),
+    firstMonday.getDate() + (weekNum - 1) * 7 + idx,
+  );
+  return `${d.getDate()} ${MONTHS_GEN_RU[d.getMonth()]}`;
+}
+
+function getShortWeekRange(weekNum: number): string {
+  const firstMonday = getAcademicFirstMonday();
+  const mon = new Date(
+    firstMonday.getFullYear(),
+    firstMonday.getMonth(),
+    firstMonday.getDate() + (weekNum - 1) * 7,
+  );
+  const sat = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 5);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${mon.getDate()}.${pad(mon.getMonth() + 1)}–${sat.getDate()}.${pad(sat.getMonth() + 1)}`;
+}
+
+function formatTeacherAudience(audience?: string, building?: string): string {
+  const cleanAud = (audience ?? '').replace(/^[.,;:\-–—]+|[.,;:\-–—]+$/g, '').trim();
+  if (!cleanAud || !/[0-9а-яa-z]/i.test(cleanAud)) return '';
+  if (/дистанц|online|онлайн/i.test(cleanAud)) return 'Дистанционно';
+  const cleanBld = (building ?? '').trim();
+  const full = cleanBld && !cleanAud.includes('/') ? `${cleanAud}/${cleanBld}` : cleanAud;
+  return /^ауд/i.test(full) ? full : `ауд. ${full}`;
 }
 
 /**
@@ -236,13 +304,13 @@ export function TeacherTimetableModal({
               <div className="peo-week-label">
                 <CalendarBlank size={16} color="var(--color-accent-primary)" />
                 <strong>{week} неделя</strong>
-                {timetable?.dateRange && <span className="muted">· {timetable.dateRange}</span>}
+                <span className="muted">· {getShortWeekRange(week)}</span>
               </div>
               <button
                 type="button"
                 className="round-icon-btn"
-                onClick={() => setWeek((w) => Math.min(25, w + 1))}
-                disabled={week >= 25 || loadingTt}
+                onClick={() => setWeek((w) => Math.min(47, w + 1))}
+                disabled={week >= 47 || loadingTt}
                 title="Следующая неделя"
               >
                 <CaretRight size={17} weight="bold" />
@@ -272,18 +340,21 @@ export function TeacherTimetableModal({
           {!searching &&
             !loadingTt &&
             !error &&
-            activeDays.map((day) => (
-              <div key={`${day.weekday}-${day.dateLabel}`} className="reborn-card day-card">
+            activeDays.map((day) => {
+              const displayDate = day.dateLabel || getWeekDayDateLabel(week, day.weekday);
+              return (
+              <div key={`${day.weekday}-${displayDate}`} className="reborn-card day-card">
                 <header className="day-header">
                   <div className="day-title-group">
                     <span>{day.weekday}</span>
                   </div>
-                  <span className="day-date">{day.dateLabel}</span>
+                  {displayDate && <span className="day-date">{displayDate}</span>}
                 </header>
                 <div className="day-body">
                   {day.pairs.map((pair, idx) => {
                     const groups = parsePairGroups(pair.teacher);
                     const hasManyGroups = groups.length > 1;
+                    const roomLabel = formatTeacherAudience(pair.audience, pair.building);
                     return (
                       <div key={pair.id} className="pair-block">
                         <div className="pair-row">
@@ -294,39 +365,34 @@ export function TeacherTimetableModal({
                           </div>
                           <div style={{ minWidth: 0 }}>
                             <div className="pair-subject">{pair.subject}</div>
-                            <div className="pair-meta-line">
-                              {pair.audience && (
-                                <span className="pair-meta-item">
-                                  <MapPin size={16} />
-                                  {pair.audience}
-                                  {pair.building ? `/${pair.building}` : ''}
-                                </span>
-                              )}
-                              {pair.timeEnd && (
-                                <span className="pair-meta-item">
-                                  <Clock size={15} />
-                                  {pair.timeStart}–{pair.timeEnd}
-                                </span>
-                              )}
-                              {groups.length > 0 &&
-                                (hasManyGroups ? (
-                                  <button
-                                    type="button"
-                                    className="peo-groups-pill"
-                                    onClick={() =>
-                                      setGroupsModal({ subject: pair.subject, groups })
-                                    }
-                                  >
-                                    <UsersThree size={14} weight="bold" />
-                                    {groups[0]} +{groups.length - 1}
-                                  </button>
-                                ) : (
-                                  <span className="pair-meta-item">
-                                    <UsersThree size={15} />
-                                    {groups[0]}
+                            {(roomLabel || groups.length > 0) && (
+                              <div className="guest-pair-meta-row">
+                                {roomLabel && (
+                                  <span className="guest-aud-pill">
+                                    <MapPin size={13} weight="bold" />
+                                    {roomLabel}
                                   </span>
-                                ))}
-                            </div>
+                                )}
+                                {groups.length > 0 &&
+                                  (hasManyGroups ? (
+                                    <button
+                                      type="button"
+                                      className="peo-groups-pill"
+                                      onClick={() =>
+                                        setGroupsModal({ subject: pair.subject, groups })
+                                      }
+                                    >
+                                      <UsersThree size={14} weight="bold" />
+                                      {groups[0]} +{groups.length - 1}
+                                    </button>
+                                  ) : (
+                                    <span className="guest-meta-text">
+                                      <UsersThree size={14} />
+                                      <span>{groups[0]}</span>
+                                    </span>
+                                  ))}
+                              </div>
+                            )}
                           </div>
                         </div>
                         {idx < day.pairs.length - 1 && <div className="pair-indented-divider" />}
@@ -335,7 +401,8 @@ export function TeacherTimetableModal({
                   })}
                 </div>
               </div>
-            ))}
+              );
+            })}
         </div>
 
         {/* Подмодалка списка групп (+N групп) */}

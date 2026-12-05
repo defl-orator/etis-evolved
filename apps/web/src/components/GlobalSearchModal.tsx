@@ -119,7 +119,20 @@ function getWeekDateRangeLabel(weekNum: number): string {
     firstMonday.getDate() + (weekNum - 1) * 7,
   );
   const sat = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 5);
-  return `с ${mon.getDate()} ${MONTHS_GEN_RU[mon.getMonth()]} по ${sat.getDate()} ${MONTHS_GEN_RU[sat.getMonth()]}`;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${mon.getDate()}.${pad(mon.getMonth() + 1)}–${sat.getDate()}.${pad(sat.getMonth() + 1)}`;
+}
+
+function parseGroupList(raw?: string): string[] {
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      raw
+        .split(/[,;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
 }
 
 function formatGuestAudience(audience?: string, building?: string): string {
@@ -355,6 +368,7 @@ export function GlobalSearchModal({
   const [timetable, setTimetable] = useState<ITimeTable | null>(null);
   const [loadingTt, setLoadingTt] = useState(false);
   const [ttError, setTtError] = useState<string | null>(null);
+  const [expandedGroupsId, setExpandedGroupsId] = useState<string | null>(null);
 
   useEffect(() => {
     if (mainTab !== 'schedule') return;
@@ -946,9 +960,7 @@ export function GlobalSearchModal({
                     })()}
                   </div>
                   <div className="week-date-chip">
-                    {timetable?.dateRange && !/^Неделя\s+\d+$/i.test(timetable.dateRange)
-                      ? timetable.dateRange
-                      : getWeekDateRangeLabel(week)}
+                    {getWeekDateRangeLabel(week)}
                   </div>
                 </div>
 
@@ -985,11 +997,11 @@ export function GlobalSearchModal({
                                 const roomLabel = isAudienceMode
                                   ? ''
                                   : formatGuestAudience(p.audience, p.building);
-                                const groupsText = isAudienceMode
-                                  ? (p.audience || '').trim()
-                                  : isTeacherMode
-                                    ? (p.teacher || '').trim()
-                                    : '';
+                                const groupsList = parseGroupList(
+                                  isAudienceMode ? p.audience : isTeacherMode ? p.teacher : '',
+                                );
+                                const hasManyGroups = groupsList.length > 1;
+                                const isExpanded = expandedGroupsId === p.id;
                                 const teacherText = !isTeacherMode ? (p.teacher || '').trim() : '';
 
                                 return (
@@ -1002,7 +1014,7 @@ export function GlobalSearchModal({
                                       </div>
                                       <div style={{ minWidth: 0 }}>
                                         <div className="pair-subject">{p.subject}</div>
-                                        {(roomLabel || teacherText || groupsText) && (
+                                        {(roomLabel || teacherText || groupsList.length > 0) && (
                                           <div className="guest-pair-meta-row">
                                             {roomLabel && (
                                               <span className="guest-aud-pill">
@@ -1016,12 +1028,44 @@ export function GlobalSearchModal({
                                                 <span>{teacherText}</span>
                                               </span>
                                             )}
-                                            {groupsText && (
-                                              <span className="guest-meta-text">
-                                                <UsersThree size={14} />
-                                                <span>{groupsText}</span>
+                                            {groupsList.length > 0 &&
+                                              (hasManyGroups ? (
+                                                <button
+                                                  type="button"
+                                                  className="peo-groups-pill"
+                                                  onClick={() =>
+                                                    setExpandedGroupsId(isExpanded ? null : p.id)
+                                                  }
+                                                >
+                                                  <UsersThree size={13} weight="bold" />
+                                                  {groupsList[0]} +{groupsList.length - 1}
+                                                </button>
+                                              ) : (
+                                                <span className="guest-meta-text">
+                                                  <UsersThree size={14} />
+                                                  <span>{groupsList[0]}</span>
+                                                </span>
+                                              ))}
+                                          </div>
+                                        )}
+                                        {isExpanded && hasManyGroups && (
+                                          <div
+                                            className="guest-meta-text"
+                                            style={{ marginTop: 6, flexWrap: 'wrap', gap: 6 }}
+                                          >
+                                            {groupsList.map((g) => (
+                                              <span
+                                                key={g}
+                                                style={{
+                                                  padding: '2px 8px',
+                                                  borderRadius: 999,
+                                                  background: 'var(--color-highlight)',
+                                                  fontSize: '0.76rem',
+                                                }}
+                                              >
+                                                {g}
                                               </span>
-                                            )}
+                                            ))}
                                           </div>
                                         )}
                                       </div>

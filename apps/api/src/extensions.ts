@@ -591,6 +591,11 @@ function formatIsoDate(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function formatShortDateRange(mon: Date, sat: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${mon.getDate()}.${pad(mon.getMonth() + 1)}–${sat.getDate()}.${pad(sat.getMonth() + 1)}`;
+}
+
 function compactPairsToTimeTable(
   entries: CompactIndexPair[],
   week: number,
@@ -644,7 +649,7 @@ function compactPairsToTimeTable(
 
   return {
     week,
-    dateRange: `с ${formatRuDayMonth(monDate)} по ${formatRuDayMonth(satDate)}`,
+    dateRange: formatShortDateRange(monDate, satDate),
     weekInfo: { first: 1, last: 47, selected: week },
     days,
   };

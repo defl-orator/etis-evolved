@@ -50,6 +50,8 @@ export default defineConfig({
         ],
       },
       workbox: {
+        skipWaiting: true,
+        clientsClaim: true,
         globPatterns: ['**/*.{js,css,html,svg,woff2}', 'bear-logo.png', 'apple-touch-icon.png', 'pwa-icon-*.png'],
         globIgnores: ['img/**', 'index.html', 'robots.txt', 'sitemap.xml', 'llms.txt'],
         navigateFallback: '/app/index.html',
