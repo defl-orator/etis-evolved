@@ -19,6 +19,36 @@ if (typeof window !== 'undefined') {
     },
     { passive: false },
   );
+
+  // Автоматическое применение обновлений PWA (особенно важно для iOS standalone-режима)
+  if ('serviceWorker' in navigator) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    let reloaded = false;
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController || reloaded) return;
+      reloaded = true;
+      window.location.reload();
+    });
+
+    const checkSwUpdate = () => {
+      navigator.serviceWorker
+        .getRegistration('/')
+        .then((reg) => {
+          if (reg) return reg.update();
+          return navigator.serviceWorker.register('/sw.js', {
+            scope: '/',
+            updateViaCache: 'none',
+          });
+        })
+        .catch(() => {});
+    };
+
+    window.addEventListener('load', checkSwUpdate);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkSwUpdate();
+    });
+    window.setInterval(checkSwUpdate, 10 * 60 * 1000);
+  }
 }
 
 const queryClient = new QueryClient({

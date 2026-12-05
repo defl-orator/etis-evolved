@@ -1125,6 +1125,28 @@ export function SettingsModal({
                     <div className="modal-row-title">Последнее обновление</div>
                     <div className="modal-row-sub">{formatBuildDate()}</div>
                   </div>
+                  <button
+                    type="button"
+                    className="btn-soft-accent"
+                    style={{ padding: '6px 12px', fontSize: '0.82rem' }}
+                    onClick={async () => {
+                      try {
+                        if ('serviceWorker' in navigator) {
+                          const regs = await navigator.serviceWorker.getRegistrations();
+                          await Promise.all(regs.map((r) => r.unregister()));
+                        }
+                        if ('caches' in window) {
+                          const keys = await caches.keys();
+                          await Promise.all(keys.map((k) => caches.delete(k)));
+                        }
+                      } catch {
+                        // ignore
+                      }
+                      window.location.reload();
+                    }}
+                  >
+                    Обновить
+                  </button>
                 </div>
                 <div className="modal-row">
                   <div>
