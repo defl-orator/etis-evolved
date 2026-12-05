@@ -1,7 +1,7 @@
 User-agent: *
 Allow: /
-Allow: /app/
 Disallow: /api/
+Disallow: /mcp
 
 Host: https://etisevolved.ru
 Sitemap: https://etisevolved.ru/sitemap.xml

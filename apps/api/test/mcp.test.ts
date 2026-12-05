@@ -111,4 +111,10 @@ describe('Remote MCP endpoint (/mcp)', () => {
     assert.equal(subj.checkpoints[1].status, 'not_graded_yet');
     assert.equal(subj.checkpoints[1].points, null);
   });
+
+  it('returns 404 for unknown /app/* routes to avoid Soft 404', async () => {
+    const res = await app.request('http://localhost/app/non-existent-route-xyz');
+    assert.equal(res.status, 404);
+    assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
+  });
 });

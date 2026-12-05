@@ -642,22 +642,87 @@ app.get('/api/file', async (c) => {
 
 /* ==================== SPA МАРШРУТИЗАЦИЯ ДЛЯ /app/* НА CLOUDFLARE ASSETS ==================== */
 function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerBindings }) {
+  const reqUrl = new URL(c.req.url);
+  if (/\.[a-z0-9]{1,8}$/i.test(reqUrl.pathname) && !reqUrl.pathname.endsWith('/index.html')) {
+    return c.env?.ASSETS ? c.env.ASSETS.fetch(c.req.raw) : new Response('Not Found', { status: 404 });
+  }
+
+  const cleanPath = reqUrl.pathname.replace(/\/+$/, '') || '/app';
+  const matched = resolveAppRouteFromPath(reqUrl.pathname);
+  const isKnownRoute = cleanPath === '/app' || Boolean(matched);
+
+  if (!isKnownRoute) {
+    return new Response(
+      `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="robots" content="noindex, nofollow"><title>Страница не найдена — ЕТИС EVOLVED</title></head><body style="font-family:system-ui,-apple-system,sans-serif;padding:40px 20px;max-width:560px;margin:0 auto;line-height:1.5"><h1>404 — Страница не найдена</h1><p>Запрошенный раздел не существует в ЕТИС EVOLVED.</p><p><a href="/">На главную</a> · <a href="/app/">Открыть приложение</a> · <a href="/app/guest">Поиск расписания</a></p></body></html>`,
+      {
+        status: 404,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'X-Robots-Tag': 'noindex, nofollow',
+        },
+      },
+    );
+  }
+
   const assets = c.env?.ASSETS;
   if (!assets) {
     return new Response('App static assets unavailable', { status: 404 });
   }
-  const reqUrl = new URL(c.req.url);
-  if (/\.[a-z0-9]{1,8}$/i.test(reqUrl.pathname) && !reqUrl.pathname.endsWith('/index.html')) {
-    return assets.fetch(c.req.raw);
-  }
+
   const shellUrl = new URL('/app/index.html', reqUrl.origin);
   return assets.fetch(new Request(shellUrl.toString(), { method: 'GET' })).then(async (res) => {
     if (!res.ok) return res;
-    const html = await res.text();
-    const matched = resolveAppRouteFromPath(reqUrl.pathname);
-    const title = matched ? formatAppDocumentTitle(matched.title) : formatAppDocumentTitle();
-    const patched = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`);
-    return new Response(patched, {
+    let html = await res.text();
+
+    if (matched?.id === 'guest-search') {
+      const guestTitle = 'Поиск расписания ПГНИУ (группы, преподаватели, аудитории) — ЕТИС EVOLVED';
+      const guestDesc =
+        'Бесплатный гостевой поиск расписания занятий ПГНИУ по учебным группам, преподавателям и аудиториям без входа в ЕТИС.';
+      const guestUrl = 'https://etisevolved.ru/app/guest';
+      html = html
+        .replace(/<title>[\s\S]*?<\/title>/i, `<title>${guestTitle}</title>`)
+        .replace(
+          /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="description" content="${guestDesc}" />`,
+        )
+        .replace(
+          /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+          `<link rel="canonical" href="${guestUrl}" />`,
+        )
+        .replace(
+          /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:url" content="${guestUrl}" />`,
+        )
+        .replace(
+          /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:title" content="${guestTitle}" />`,
+        )
+        .replace(
+          /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta property="og:description" content="${guestDesc}" />`,
+        )
+        .replace(
+          /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="twitter:url" content="${guestUrl}" />`,
+        )
+        .replace(
+          /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="twitter:title" content="${guestTitle}" />`,
+        )
+        .replace(
+          /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i,
+          `<meta name="twitter:description" content="${guestDesc}" />`,
+        )
+        .replace(
+          '<div id="root"></div>',
+          `<div id="root"><main style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 16px"><h1>Поиск расписания ПГНИУ без входа</h1><p>${guestDesc}</p><p><a href="/">О проекте ЕТИС EVOLVED</a> · <a href="/app/">Войти в личный кабинет ЕТИС</a></p></main></div>`,
+        );
+    } else {
+      const title = matched ? formatAppDocumentTitle(matched.title) : formatAppDocumentTitle();
+      html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`);
+    }
+
+    return new Response(html, {
       status: 200,
       headers: {
         'Content-Type': 'text/html; charset=utf-8',
