@@ -27,7 +27,13 @@ import {
   VideoCamera,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair, ITimeTable, ITimeTableDay } from '@etis-pwa/core';
-import type { CustomPairItem, PairOverride, RebornSettings } from '../features/store';
+import type {
+  ConsultationItem,
+  CustomPairItem,
+  PairOverride,
+  RebornSettings,
+} from '../features/store';
+import { getConsultationPairsForDay } from '../features/consultationsSchedule';
 import { icsEventOccursOnDate, type ImportedCalendarEvent } from '../features/ics';
 import { useCenterActiveTab } from '../features/centerActiveTab';
 import { RebornEmptyState } from './RebornEmptyState';
@@ -53,6 +59,8 @@ interface TimetableViewProps {
   notes: DiaryNote[];
   customPairs: CustomPairItem[];
   icsEvents: ImportedCalendarEvent[];
+  consultations?: ConsultationItem[];
+  consultationTabsHidden?: string[];
   pairOverrides: Record<string, PairOverride>;
   importantPairIds: string[];
   onToggleImportantPair: (pairId: string) => void;
@@ -204,6 +212,8 @@ export function TimetableView({
   notes,
   customPairs,
   icsEvents,
+  consultations = [],
+  consultationTabsHidden = [],
   pairOverrides,
   importantPairIds,
   onToggleImportantPair,
@@ -381,9 +391,15 @@ export function TimetableView({
         const extraIcs = icsEvents
           .filter((e) => icsEventOccursOnDate(e, day.isoDate, day.weekday))
           .map((e) => e.pair);
+        const extraConsultations = getConsultationPairsForDay(
+          consultations,
+          consultationTabsHidden,
+          timetable.week,
+          day.weekday,
+        );
 
         // Числовая сортировка по минутам начала пары (устраняет баг "11:30" раньше "9:45")
-        const merged = [...day.pairs, ...extraCustom, ...extraIcs]
+        const merged = [...day.pairs, ...extraCustom, ...extraIcs, ...extraConsultations]
           .map((p) => {
             const ov = pairOverrides[p.id];
             return ov ? { ...p, ...ov } : p;
@@ -397,7 +413,17 @@ export function TimetableView({
 
         return { ...day, pairs: merged };
       });
-  }, [timetable.days, timetable.week, customPairs, icsEvents, pairOverrides, settings.showSunday, todayIso]);
+  }, [
+    timetable.days,
+    timetable.week,
+    customPairs,
+    icsEvents,
+    consultations,
+    consultationTabsHidden,
+    pairOverrides,
+    settings.showSunday,
+    todayIso,
+  ]);
 
   const displayDays = useMemo<DisplayDayGroup[]>(() => {
     if (settings.scheduleViewMode === 'day') {

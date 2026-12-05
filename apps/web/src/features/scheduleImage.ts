@@ -786,49 +786,176 @@ export async function renderAnalyticsToPngBlob(
 }
 
 /**
- * Генерирует PNG-карточку объявления или сообщения (аналог Reborn message-share.js).
+ * Рисует мини-иконку рупора (объявления) или пользователя (сообщения) в цвете акцента.
+ */
+function drawMessageHeaderIcon(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  isAnnounce: boolean,
+  color: string,
+) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.fillStyle = color;
+  ctx.lineWidth = 1.75;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  if (isAnnounce) {
+    // Рупор (Megaphone) 18×18
+    ctx.beginPath();
+    ctx.moveTo(x + 2.5, y + 7.5);
+    ctx.lineTo(x + 7, y + 7.5);
+    ctx.lineTo(x + 14.5, y + 3.5);
+    ctx.lineTo(x + 14.5, y + 14.5);
+    ctx.lineTo(x + 7, y + 10.5);
+    ctx.lineTo(x + 2.5, y + 10.5);
+    ctx.closePath();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(x + 5.5, y + 10.5);
+    ctx.lineTo(x + 6.8, y + 15);
+    ctx.stroke();
+  } else {
+    // Пользователь (User) 18×18
+    ctx.beginPath();
+    ctx.arc(x + 9, y + 5.5, 3.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(x + 9, y + 15.8, 5.8, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+/**
+ * Рисует мини-иконку скрепки для вложения.
+ */
+function drawPaperclipIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.5;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x + 10.5, y + 4.5);
+  ctx.lineTo(x + 5.2, y + 9.8);
+  ctx.arc(x + 6.6, y + 11.2, 2, Math.PI * 0.75, Math.PI * 1.75, true);
+  ctx.lineTo(x + 12.2, y + 5.6);
+  ctx.arc(x + 10.2, y + 3.6, 2.8, Math.PI * 1.75, Math.PI * 0.75, true);
+  ctx.lineTo(x + 4.4, y + 9.4);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/**
+ * Генерирует PNG-карточку объявления или сообщения 1-в-1 с реальной `.announce-card`.
  */
 export async function renderMessageToPngBlob(options: {
   author: string;
   date: string;
   title?: string;
   body: string;
+  isAnnounce?: boolean;
+  attachments?: Array<{ name: string }>;
   watermark: boolean;
   isDark: boolean;
   isOled?: boolean;
   accentPrimary: string;
 }): Promise<Blob> {
-  const { author, date, title, body, watermark, isDark, isOled, accentPrimary } = options;
+  const {
+    author,
+    date,
+    title,
+    body,
+    isAnnounce = true,
+    attachments = [],
+    watermark,
+    isDark,
+    isOled,
+    accentPrimary,
+  } = options;
+
   const width = 760;
-  const pad = 32;
+  const pad = 28;
   const cardW = width - pad * 2;
-  const innerW = cardW - 44;
+  const padX = 26;
+  const padY = 24;
+  const innerW = cardW - padX * 2;
 
   const mCanvas = document.createElement('canvas');
   const mctx = mCanvas.getContext('2d');
   if (!mctx) throw new Error('Canvas 2D недоступен');
 
-  mctx.font = `700 18px ${FONT_FAMILY}`;
-  const titleLines = title ? wrapTextLines(mctx, title, innerW, 3) : [];
+  mctx.font = `500 13.5px ${FONT_FAMILY}`;
+  const dateW = date ? mctx.measureText(date).width : 0;
 
-  mctx.font = `400 15.5px ${FONT_FAMILY}`;
+  mctx.font = `800 16.5px ${FONT_FAMILY}`;
+  const titleLines = title ? wrapTextLines(mctx, title, innerW, 4) : [];
+
+  mctx.font = `400 15px ${FONT_FAMILY}`;
   const bodyLines: string[] = [];
   for (const para of body.split(/\n+/)) {
     const clean = para.trim();
     if (!clean) continue;
-    const wrapped = wrapTextLines(mctx, clean, innerW, 18);
+    const wrapped = wrapTextLines(mctx, clean, innerW, 24);
     bodyLines.push(...wrapped, '');
   }
   while (bodyLines.length > 0 && bodyLines[bodyLines.length - 1] === '') {
     bodyLines.pop();
   }
-  const clippedBody = bodyLines.slice(0, 32);
+  const clippedBody = bodyLines.slice(0, 64);
 
-  const headerH = 56;
-  const titleH = titleLines.length > 0 ? titleLines.length * 24 + 12 : 0;
-  const bodyH = Math.max(40, clippedBody.reduce((acc, ln) => acc + (ln === '' ? 10 : 22), 0));
-  const cardH = headerH + 22 + titleH + bodyH + 26;
-  const footerH = watermark ? 30 : 0;
+  // Расчёт чипов вложений (flow-wrap)
+  mctx.font = `600 13px ${FONT_FAMILY}`;
+  const pillH = 32;
+  const pillGapX = 8;
+  const pillGapY = 8;
+  interface PillLayout {
+    x: number;
+    y: number;
+    w: number;
+    label: string;
+  }
+  const pillLayouts: PillLayout[] = [];
+  let attHeight = 0;
+  if (attachments.length > 0) {
+    let curX = 0;
+    let curY = 0;
+    const maxPillW = innerW;
+    for (const att of attachments.slice(0, 8)) {
+      let label = att.name.trim() || 'Файл';
+      const iconPad = 14 + 18 + 14; // left pad + paperclip + right pad
+      let textW = mctx.measureText(label).width;
+      if (textW + iconPad > maxPillW) {
+        while (label.length > 4 && mctx.measureText(`${label}…`).width + iconPad > maxPillW) {
+          label = label.slice(0, -1);
+        }
+        label = `${label}…`;
+        textW = mctx.measureText(label).width;
+      }
+      const pw = Math.min(maxPillW, Math.ceil(textW + iconPad));
+      if (curX > 0 && curX + pw > innerW) {
+        curX = 0;
+        curY += pillH + pillGapY;
+      }
+      pillLayouts.push({ x: curX, y: curY, w: pw, label });
+      curX += pw + pillGapX;
+    }
+    attHeight = 16 + curY + pillH;
+  }
+
+  const headerRowH = 24;
+  const hasSubject = titleLines.length > 0;
+  const headerBlockH = hasSubject
+    ? headerRowH + 12 + titleLines.length * 23 + 12 + 1 + 14
+    : headerRowH + 12 + 1 + 14;
+  const bodyH = Math.max(24, clippedBody.reduce((acc, ln) => acc + (ln === '' ? 10 : 23.5), 0));
+  const cardH = padY + headerBlockH + bodyH + attHeight + padY;
+  const footerH = watermark ? 28 : 0;
   const totalHeight = pad + cardH + footerH + pad;
 
   const scale = computeSafeScale(width, totalHeight, 2);
@@ -841,7 +968,7 @@ export async function renderMessageToPngBlob(options: {
 
   const bg = isDark ? (isOled ? '#000000' : '#141416') : '#F2F2F6';
   const cardBg = isDark ? (isOled ? '#121316' : '#1E1F23') : '#FFFFFF';
-  const cardHeaderBg = isDark ? (isOled ? '#191B1F' : '#24262B') : '#F8F9FB';
+  const pillBg = isDark ? 'rgba(255,255,255,0.06)' : '#F5F5F7';
   const textPrimary = isDark ? '#F3F5F8' : '#1C1C1E';
   const textSecondary = isDark ? '#8E949B' : '#71717A';
   const divider = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
@@ -849,51 +976,86 @@ export async function renderMessageToPngBlob(options: {
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, totalHeight);
 
-  drawRoundedRect(ctx, pad, pad, cardW, cardH, 22);
+  // Мягкая тень и единый фон карточки (как `.reborn-card.announce-card`)
+  ctx.save();
+  ctx.shadowColor = isDark ? 'rgba(0,0,0,0.38)' : 'rgba(15,23,42,0.07)';
+  ctx.shadowBlur = 22;
+  ctx.shadowOffsetY = 6;
+  drawRoundedRect(ctx, pad, pad, cardW, cardH, 24);
   ctx.fillStyle = cardBg;
   ctx.fill();
+  ctx.restore();
 
-  drawTopRoundedRect(ctx, pad, pad, cardW, headerH, 22);
-  ctx.fillStyle = cardHeaderBg;
-  ctx.fill();
-
-  drawRoundedRect(ctx, pad, pad, cardW, cardH, 22);
+  drawRoundedRect(ctx, pad, pad, cardW, cardH, 24);
   ctx.strokeStyle = divider;
   ctx.lineWidth = 1;
   ctx.stroke();
 
-  ctx.fillStyle = divider;
-  ctx.fillRect(pad, pad + headerH, cardW, 1);
+  const leftX = pad + padX;
+  let y = pad + padY;
+
+  // Строка шапки: иконка + автор слева, дата справа
+  drawMessageHeaderIcon(ctx, leftX, y + 2, isAnnounce, accentPrimary);
 
   ctx.fillStyle = accentPrimary;
-  ctx.font = `700 16px ${FONT_FAMILY}`;
-  const authorLines = wrapTextLines(ctx, author || 'ЕТИС ПГНИУ', innerW - 140, 1);
-  ctx.fillText(authorLines[0] || author, pad + 22, pad + 34);
+  ctx.font = `700 15.5px ${FONT_FAMILY}`;
+  const authorMaxW = innerW - 26 - (dateW > 0 ? dateW + 14 : 0);
+  const authorLines = wrapTextLines(ctx, author || 'ЕТИС ПГНИУ', Math.max(120, authorMaxW), 1);
+  ctx.fillText(authorLines[0] || author, leftX + 26, y + 16);
 
-  ctx.fillStyle = textSecondary;
-  ctx.font = `500 13.5px ${FONT_FAMILY}`;
-  const dateW = ctx.measureText(date).width;
-  ctx.fillText(date, pad + cardW - 22 - dateW, pad + 34);
-
-  let y = pad + headerH + 28;
-  if (titleLines.length > 0) {
-    ctx.fillStyle = textPrimary;
-    ctx.font = `700 18px ${FONT_FAMILY}`;
-    for (const ln of titleLines) {
-      ctx.fillText(ln, pad + 22, y);
-      y += 24;
-    }
-    y += 10;
+  if (date) {
+    ctx.fillStyle = textSecondary;
+    ctx.font = `500 13.5px ${FONT_FAMILY}`;
+    ctx.fillText(date, pad + cardW - padX - dateW, y + 16);
   }
 
+  y += headerRowH + 12;
+
+  // Тема (если есть) + тонкий разделитель под темой (или под шапкой, если темы нет)
+  if (hasSubject) {
+    ctx.fillStyle = textPrimary;
+    ctx.font = `800 16.5px ${FONT_FAMILY}`;
+    for (const ln of titleLines) {
+      ctx.fillText(ln, leftX, y + 15);
+      y += 23;
+    }
+    y += 12;
+  }
+
+  // Тонкий разделитель (как `.announce-subject` / `.announce-header-row.has-bottom-border`)
+  ctx.fillStyle = divider;
+  ctx.fillRect(leftX, y, innerW, 1);
+  y += 15;
+
+  // Текст объявления
   ctx.fillStyle = textPrimary;
-  ctx.font = `400 15.5px ${FONT_FAMILY}`;
+  ctx.font = `400 15px ${FONT_FAMILY}`;
   for (const ln of clippedBody) {
     if (ln === '') {
       y += 10;
     } else {
-      ctx.fillText(ln, pad + 22, y);
-      y += 22;
+      ctx.fillText(ln, leftX, y + 15);
+      y += 23.5;
+    }
+  }
+
+  // Чипы вложений
+  if (pillLayouts.length > 0) {
+    const attTop = y + 16;
+    ctx.font = `600 13px ${FONT_FAMILY}`;
+    for (const p of pillLayouts) {
+      const px = leftX + p.x;
+      const py = attTop + p.y;
+      drawRoundedRect(ctx, px, py, p.w, pillH, 999);
+      ctx.fillStyle = pillBg;
+      ctx.fill();
+      ctx.strokeStyle = divider;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      drawPaperclipIcon(ctx, px + 11, py + 9, textSecondary);
+      ctx.fillStyle = textPrimary;
+      ctx.fillText(p.label, px + 29, py + 20.5);
     }
   }
 

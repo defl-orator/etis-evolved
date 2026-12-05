@@ -9,15 +9,18 @@ import {
   Check,
   CheckCircle,
   CopySimple,
+  DownloadSimple,
   EnvelopeSimple,
   Export,
   FilePdf,
+  Image as ImageIcon,
   Info,
   LockSimple,
   MagnifyingGlass,
   Megaphone,
   Paperclip,
   PaperPlaneTilt,
+  ShareNetwork,
   SpinnerGap,
   Star,
   User,
@@ -369,11 +372,26 @@ export function SectionsView({
   const [localDemoReplies, setLocalDemoReplies] = useState<Record<string, string[]>>({});
   const [importingConsUrl, setImportingConsUrl] = useState<Record<string, 'loading' | 'error'>>({});
   const [sharingMsgId, setSharingMsgId] = useState<string | null>(null);
+  const [sharePreview, setSharePreview] = useState<{
+    blob: Blob;
+    url: string;
+    fileName: string;
+    title: string;
+    text: string;
+  } | null>(null);
+  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
   const [eventModal, setEventModal] = useState<{
     event: ParsedEventMatch;
     title: string;
     author: string;
   } | null>(null);
+
+  useEffect(() => {
+    const url = sharePreview?.url;
+    return () => {
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [sharePreview?.url]);
   const feedContainerRef = useRef<HTMLDivElement | null>(null);
   const feedItemsLookupRef = useRef<Map<string, IMessage>>(new Map());
   const feedSwipeHandlersRef = useRef<{
@@ -1301,35 +1319,92 @@ export function SectionsView({
             ? settings.accent.darkColors
             : (settings?.accent.lightColors ?? ['#5856D6', '#8E8CF0']);
 
-        const bodyText = (msg.paragraphs?.length ? msg.paragraphs : [msg.text]).join('\n');
+        const hasSubj = Boolean(msg.subject && msg.subject !== 'Объявление');
+        const subjFull = hasSubj ? `${msg.subject}${msg.theme ? ` · ${msg.theme}` : ''}` : undefined;
+        const cleanParagraphs = (msg.paragraphs?.length ? msg.paragraphs : [msg.text]).filter(
+          (p) => !/^прикрепл[её]нные\s+файлы:?\s*$/i.test(p.trim()),
+        );
+        const bodyText = cleanParagraphs.join('\n');
         const blob = await renderMessageToPngBlob({
           author: msg.author,
           date: msg.date || '',
-          title: msg.subject && msg.subject !== 'Объявление' ? msg.subject : undefined,
+          title: subjFull,
           body: bodyText,
+          isAnnounce: page === 'announces',
+          attachments: msg.attachments,
           watermark: settings?.screenshotWatermark ?? false,
           isDark,
           isOled,
           accentPrimary: palette[0],
         });
 
-        const fileName = `etis-message-${msg.id.slice(-6)}.png`;
-        const file = new File([blob], fileName, { type: 'image/png' });
-        if (window.innerWidth <= 960 && navigator.canShare && navigator.canShare({ files: [file] })) {
-          await navigator.share({ files: [file], title: msg.subject || msg.author }).catch(() => {});
-        } else {
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = fileName;
-          a.click();
-          URL.revokeObjectURL(url);
-        }
-        emitPush('Карточка сохранена в PNG', msg.author, 'success');
+        const fileName = `etis-${page === 'announces' ? 'announce' : 'message'}-${msg.id.slice(-6)}.png`;
+        const url = URL.createObjectURL(blob);
+        const fullText = [
+          `${msg.author}${msg.date ? ` (${msg.date})` : ''}`,
+          subjFull ?? '',
+          bodyText,
+        ]
+          .filter(Boolean)
+          .join('\n\n');
+
+        setShareFeedback(null);
+        setSharePreview({
+          blob,
+          url,
+          fileName,
+          title: subjFull || msg.author || 'Объявление ЕТИС',
+          text: fullText,
+        });
       } catch {
         emitPush('Не удалось создать скриншот', undefined, 'error');
       } finally {
         setSharingMsgId(null);
+      }
+    };
+
+    const handleDownloadSharePreview = () => {
+      if (!sharePreview) return;
+      const a = document.createElement('a');
+      a.href = sharePreview.url;
+      a.download = sharePreview.fileName;
+      a.click();
+      setShareFeedback('Сохранено');
+      window.setTimeout(() => setShareFeedback(null), 1800);
+    };
+
+    const handleSharePreviewAction = async () => {
+      if (!sharePreview) return;
+      const file = new File([sharePreview.blob], sharePreview.fileName, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({
+            files: [file],
+            title: sharePreview.title,
+          });
+          setShareFeedback('Отправлено');
+          window.setTimeout(() => setShareFeedback(null), 1800);
+          return;
+        } catch {
+          // fallback к буферу обмена
+        }
+      }
+      if (typeof ClipboardItem !== 'undefined' && navigator.clipboard?.write) {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({ 'image/png': sharePreview.blob })]);
+          setShareFeedback('Скопировано');
+          window.setTimeout(() => setShareFeedback(null), 1800);
+          return;
+        } catch {
+          // fallback к тексту
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(sharePreview.text);
+        setShareFeedback('Текст скопирован');
+        window.setTimeout(() => setShareFeedback(null), 1800);
+      } catch {
+        emitPush('Не удалось поделиться', undefined, 'error');
       }
     };
 
@@ -1671,6 +1746,61 @@ export function SectionsView({
                   </div>
                 );
               })}
+            </div>
+          </div>
+        )}
+
+        {sharePreview && (
+          <div className="modal-backdrop" onClick={() => setSharePreview(null)}>
+            <div
+              className="modal-panel share-preview-modal"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="drawer-handle modal-sheet-handle" />
+
+              <div className="share-preview-header">
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                  <ImageIcon size={22} weight="duotone" color="var(--color-accent-primary)" />
+                  <h3 className="modal-pane-title">Предпросмотр</h3>
+                </div>
+                <button
+                  type="button"
+                  className="modal-sheet-close-btn"
+                  onClick={() => setSharePreview(null)}
+                  title="Закрыть"
+                >
+                  <X size={21} />
+                </button>
+              </div>
+
+              <div className="share-preview-body">
+                <div className="share-preview-frame">
+                  <img
+                    src={sharePreview.url}
+                    alt={sharePreview.title}
+                    className="share-preview-img"
+                  />
+                </div>
+              </div>
+
+              <div className="share-preview-actions">
+                <button
+                  type="button"
+                  className="share-download-pill"
+                  onClick={handleDownloadSharePreview}
+                >
+                  <DownloadSimple size={18} weight="bold" />
+                  <span>Скачать</span>
+                </button>
+                <button
+                  type="button"
+                  className="share-secondary-pill"
+                  onClick={() => void handleSharePreviewAction()}
+                >
+                  <ShareNetwork size={17} />
+                  <span>{shareFeedback ?? 'Поделиться'}</span>
+                </button>
+              </div>
             </div>
           </div>
         )}

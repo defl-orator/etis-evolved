@@ -1334,18 +1334,38 @@ export function App() {
   const addConsultation = (item: Omit<ConsultationItem, 'id'>) => {
     setLocalData((prev) => ({
       ...prev,
-      consultations: [{ ...item, id: crypto.randomUUID() }, ...prev.consultations],
+      consultations: [
+        { ...item, isActive: item.isActive ?? true, id: crypto.randomUUID() },
+        ...prev.consultations,
+      ],
     }));
   };
 
   const addConsultationsMany = (items: Omit<ConsultationItem, 'id'>[]) => {
-    setLocalData((prev) => ({
-      ...prev,
-      consultations: [
-        ...items.map((item) => ({ ...item, id: crypto.randomUUID() })),
-        ...prev.consultations,
-      ],
-    }));
+    setLocalData((prev) => {
+      const existingTabs = new Set(
+        prev.consultations.map((c) => c.tabName?.trim() || 'Мой список'),
+      );
+      const nextHidden = new Set(prev.consultationTabsHidden ?? []);
+      for (const item of items) {
+        const tab = item.tabName?.trim() || 'Мой список';
+        if (!existingTabs.has(tab)) {
+          nextHidden.add(tab);
+        }
+      }
+      return {
+        ...prev,
+        consultations: [
+          ...items.map((item) => ({
+            ...item,
+            isActive: item.isActive ?? false,
+            id: crypto.randomUUID(),
+          })),
+          ...prev.consultations,
+        ],
+        consultationTabsHidden: Array.from(nextHidden),
+      };
+    });
   };
 
   const updateConsultation = (id: string, patch: Partial<Omit<ConsultationItem, 'id'>>) => {
@@ -1748,6 +1768,8 @@ export function App() {
                 notes={localData.notes}
                 customPairs={localData.customPairs}
                 icsEvents={localData.icsEvents}
+                consultations={localData.consultations}
+                consultationTabsHidden={localData.consultationTabsHidden ?? []}
                 pairOverrides={localData.pairOverrides}
                 importantPairIds={localData.importantPairIds}
                 onToggleImportantPair={toggleImportantPair}
@@ -2084,6 +2106,8 @@ export function App() {
           settings={localData.settings}
           customPairs={localData.customPairs}
           icsEvents={localData.icsEvents}
+          consultations={localData.consultations}
+          consultationTabsHidden={localData.consultationTabsHidden ?? []}
           pairOverrides={localData.pairOverrides}
           onClose={() => setTimetableModal(null)}
         />

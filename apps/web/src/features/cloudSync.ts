@@ -724,6 +724,7 @@ function rebornPlainToEvolvedPayload(
             note: noteParts.length > 0 ? noteParts.join(' · ') : undefined,
             sourceUrl: f.sourceUrl ? String(f.sourceUrl) : undefined,
             tabName,
+            isActive: t.isActive === true,
           });
         }
       }
@@ -965,6 +966,7 @@ function evolvedToRebornFields(
         email: t.email,
         notes: t.note,
         note: t.note,
+        isActive: t.isActive === true,
       })),
     }));
     out.consultation_files = JSON.stringify(files);

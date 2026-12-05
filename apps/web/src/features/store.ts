@@ -74,6 +74,7 @@ export interface ConsultationItem {
   email?: string;
   note?: string;
   sourceUrl?: string;
+  isActive?: boolean;
 }
 
 export interface ExternalCalendarSource {

@@ -39,6 +39,7 @@ import {
   type ImportedCalendarEvent,
 } from '../features/ics';
 import { parseConsultationsDocx } from '../features/docx';
+import { getConsultationPairsForDay } from '../features/consultationsSchedule';
 import { BELL_SCHEDULES } from '../features/bellSchedule';
 import { renderScheduleToPngBlob } from '../features/scheduleImage';
 import { resolveTheme } from '../features/theme';
@@ -606,7 +607,15 @@ export function ConsultationsModal({
             <>
               <div className="modal-group-card">
                 <div className="modal-row">
-                  <span className="modal-row-title">Отображать в расписании</span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                    <span className="modal-row-title">Отображать в расписании</span>
+                    {isTabVisible && activeTabItems.length > 0 && (
+                      <span className="modal-row-sub">
+                        Выберите преподавателей ниже (выбрано:{' '}
+                        {activeTabItems.filter((item) => item.isActive === true).length})
+                      </span>
+                    )}
+                  </div>
                   <IosSwitch
                     checked={isTabVisible}
                     onChange={(v) => onToggleTabVisible(activeView, v)}
@@ -789,8 +798,24 @@ export function ConsultationsModal({
                 <div className="cons-cards-list">
                   {activeTabItems.map((c) => {
                     const scheduleSlots = getConcreteScheduleSlots(c.schedule);
+                    const isTeacherActive = c.isActive === true;
+                    const cardOpacity = !isTabVisible || isTeacherActive ? 1 : 0.48;
                     return (
-                      <article key={c.id} className="cons-teacher-card">
+                      <article
+                        key={c.id}
+                        className="cons-teacher-card"
+                        style={{
+                          opacity: cardOpacity,
+                          transition: 'opacity 0.2s ease',
+                          cursor: isTabVisible ? 'pointer' : undefined,
+                        }}
+                        onClick={(e) => {
+                          if (!isTabVisible) return;
+                          const target = e.target as HTMLElement | null;
+                          if (target?.closest('button, a, input, label')) return;
+                          onUpdate(c.id, { isActive: !isTeacherActive });
+                        }}
+                      >
                         <div className="cons-card-top">
                           <div style={{ minWidth: 0 }}>
                             <div className="cons-teacher-name">{c.teacher}</div>
@@ -801,7 +826,10 @@ export function ConsultationsModal({
                               type="button"
                               className="cons-icon-btn"
                               title="Редактировать"
-                              onClick={() => openEditTeacher(c)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                openEditTeacher(c);
+                              }}
                             >
                               <PencilSimple size={17} />
                             </button>
@@ -809,10 +837,21 @@ export function ConsultationsModal({
                               type="button"
                               className="cons-icon-btn danger"
                               title="Удалить"
-                              onClick={() => onDelete(c.id)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDelete(c.id);
+                              }}
                             >
                               <Trash size={17} />
                             </button>
+                            {isTabVisible && (
+                              <div style={{ marginLeft: 4, display: 'inline-flex', alignItems: 'center' }}>
+                                <IosSwitch
+                                  checked={isTeacherActive}
+                                  onChange={(v) => onUpdate(c.id, { isActive: v })}
+                                />
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -1379,6 +1418,8 @@ interface ShareScheduleModalProps {
   settings: RebornSettings;
   customPairs?: CustomPairItem[];
   icsEvents?: ImportedCalendarEvent[];
+  consultations?: ConsultationItem[];
+  consultationTabsHidden?: string[];
   pairOverrides?: Record<string, PairOverride>;
   onClose: () => void;
 }
@@ -1389,6 +1430,8 @@ export function ShareScheduleModal({
   settings,
   customPairs = [],
   icsEvents = [],
+  consultations = [],
+  consultationTabsHidden = [],
   pairOverrides = {},
   onClose,
 }: ShareScheduleModalProps) {
@@ -1414,8 +1457,14 @@ export function ShareScheduleModal({
         const extraIcs: IPair[] = icsEvents
           .filter((e) => e.weekday === day.weekday)
           .map((e) => e.pair);
+        const extraConsultations: IPair[] = getConsultationPairsForDay(
+          consultations,
+          consultationTabsHidden,
+          timetable.week,
+          day.weekday,
+        );
 
-        const merged = [...day.pairs, ...extraCustom, ...extraIcs]
+        const merged = [...day.pairs, ...extraCustom, ...extraIcs, ...extraConsultations]
           .map((p) => {
             const ov = pairOverrides[p.id];
             return ov ? { ...p, ...ov } : p;
@@ -1428,7 +1477,16 @@ export function ShareScheduleModal({
           });
         return { ...day, pairs: merged };
       });
-  }, [timetable.days, settings.showSunday, customPairs, icsEvents, pairOverrides]);
+  }, [
+    timetable.days,
+    timetable.week,
+    settings.showSunday,
+    customPairs,
+    icsEvents,
+    consultations,
+    consultationTabsHidden,
+    pairOverrides,
+  ]);
 
   const selectedDays = useMemo(
     () => (scope === 'week' ? enrichedDays : enrichedDays.filter((d) => d.weekday === scope)),
