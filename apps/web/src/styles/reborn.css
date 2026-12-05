@@ -2806,6 +2806,28 @@ textarea {
   }
 }
 
+@keyframes mobileFolderIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes mobileFolderBack {
+  from {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
 /* ==================== RESPONSIVE MOBILE (BOTTOM SHEETS КАК В REBORN!) ==================== */
 @media (max-width: 860px) {
   .reborn-layout {
@@ -7967,8 +7989,23 @@ textarea {
     animation: none;
   }
 
-  .evolved-modal-shell .drawer-handle {
+  .evolved-modal-shell .drawer-handle,
+  .evolved-modal-shell .modal-sheet-close-btn {
     display: none;
+  }
+
+  .mobile-menu-page-anim {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .mobile-menu-page-forward {
+    animation: mobileFolderIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .mobile-menu-page-back {
+    animation: mobileFolderBack 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 
   .login-page-wrap {

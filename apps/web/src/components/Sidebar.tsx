@@ -446,7 +446,7 @@ export function Sidebar({
   const renderMobileSheet = () => {
     if (activeMobileFolder) {
       return (
-        <>
+        <div key={`folder-${activeMobileFolder.id}`} className="mobile-menu-page-anim mobile-menu-page-forward">
           <div className="mobile-subview-header">
             <div className="modal-pane-title-wrap">
               <button
@@ -514,12 +514,12 @@ export function Sidebar({
               </button>
             )}
           </div>
-        </>
+        </div>
       );
     }
 
     return (
-      <>
+      <div key="mobile-root" className="mobile-menu-page-anim mobile-menu-page-back">
         <div className="sidebar-header mobile-sheet-header">
           <div
             className="sidebar-brand mobile-sheet-brand"
@@ -532,7 +532,6 @@ export function Sidebar({
           <div className="sidebar-header-pill mobile-sheet-pill">
             <button
               onClick={() => {
-                onToggleMobileDrawer(false);
                 onOpenSearch(true);
               }}
             >
@@ -541,7 +540,6 @@ export function Sidebar({
             <span className="pill-sep" />
             <button
               onClick={() => {
-                onToggleMobileDrawer(false);
                 onOpenNotifications(true);
               }}
             >
@@ -628,7 +626,7 @@ export function Sidebar({
             <CaretRight size={16} color="var(--color-text-muted)" />
           </button>
         </div>
-      </>
+      </div>
     );
   };
 

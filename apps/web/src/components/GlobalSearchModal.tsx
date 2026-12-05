@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowElbowDownLeft,
   ArrowLeft,
@@ -25,6 +25,7 @@ import {
   Megaphone,
   Notebook,
   PushPin,
+  User,
   UsersThree,
   X,
 } from '@phosphor-icons/react';
@@ -136,12 +137,11 @@ function parseGroupList(raw?: string): string[] {
 }
 
 function formatGuestAudience(audience?: string, building?: string): string {
-  const cleanAud = (audience ?? '').replace(/^[.,;:\-–—]+|[.,;:\-–—]+$/g, '').trim();
+  const cleanAud = (audience ?? '').replace(/^ауд\.?\s*/i, '').replace(/^[.,;:\-–—]+|[.,;:\-–—]+$/g, '').trim();
   if (!cleanAud || !/[0-9а-яa-z]/i.test(cleanAud)) return '';
   if (/дистанц|online|онлайн/i.test(cleanAud)) return 'Дистанционно';
   const cleanBld = (building ?? '').trim();
-  const full = cleanBld && !cleanAud.includes('/') ? `${cleanAud}/${cleanBld}` : cleanAud;
-  return /^ауд/i.test(full) ? full : `ауд. ${full}`;
+  return cleanBld && !cleanAud.includes('/') ? `${cleanAud}/${cleanBld}` : cleanAud;
 }
 
 type GuestTab = 'group' | 'teacher' | 'audience';
@@ -369,6 +369,7 @@ export function GlobalSearchModal({
   const [loadingTt, setLoadingTt] = useState(false);
   const [ttError, setTtError] = useState<string | null>(null);
   const [expandedGroupsId, setExpandedGroupsId] = useState<string | null>(null);
+  const ttReqIdRef = useRef(0);
 
   useEffect(() => {
     if (mainTab !== 'schedule') return;
@@ -421,8 +422,10 @@ export function GlobalSearchModal({
   }, [mainTab, guestTab, guestQuery, facultyId, building]);
 
   const loadTargetTimetable = async (target: SavedGuestTarget, targetWeek: number) => {
+    const reqId = ++ttReqIdRef.current;
     setActiveTarget(target);
     setWeek(targetWeek);
+    setExpandedGroupsId(null);
     setRecentGuest(saveRecentGuest(target));
     setLoadingTt(true);
     setTtError(null);
@@ -446,12 +449,16 @@ export function GlobalSearchModal({
       } else {
         data = await fetchGuestAudienceTimetable(Number(target.id), targetWeek);
       }
+      if (reqId !== ttReqIdRef.current) return;
       setTimetable(data);
     } catch (err) {
+      if (reqId !== ttReqIdRef.current) return;
       setTtError(err instanceof Error ? err.message : 'Не удалось загрузить расписание');
       setTimetable(null);
     } finally {
-      setLoadingTt(false);
+      if (reqId === ttReqIdRef.current) {
+        setLoadingTt(false);
+      }
     }
   };
 
@@ -1015,17 +1022,17 @@ export function GlobalSearchModal({
                                       <div style={{ minWidth: 0 }}>
                                         <div className="pair-subject">{p.subject}</div>
                                         {(roomLabel || teacherText || groupsList.length > 0) && (
-                                          <div className="guest-pair-meta-row">
+                                          <div className="pair-meta-line">
                                             {roomLabel && (
-                                              <span className="guest-aud-pill">
-                                                <MapPin size={13} weight="bold" />
+                                              <span className="pair-meta-item">
+                                                <MapPin size={18} weight="regular" />
                                                 {roomLabel}
                                               </span>
                                             )}
                                             {teacherText && (
-                                              <span className="guest-meta-text">
-                                                <ChalkboardTeacher size={14} />
-                                                <span>{teacherText}</span>
+                                              <span className="pair-meta-item">
+                                                <User size={18} weight="regular" />
+                                                {teacherText}
                                               </span>
                                             )}
                                             {groupsList.length > 0 &&
@@ -1037,13 +1044,13 @@ export function GlobalSearchModal({
                                                     setExpandedGroupsId(isExpanded ? null : p.id)
                                                   }
                                                 >
-                                                  <UsersThree size={13} weight="bold" />
+                                                  <UsersThree size={15} weight="regular" />
                                                   {groupsList[0]} +{groupsList.length - 1}
                                                 </button>
                                               ) : (
-                                                <span className="guest-meta-text">
-                                                  <UsersThree size={14} />
-                                                  <span>{groupsList[0]}</span>
+                                                <span className="pair-meta-item">
+                                                  <UsersThree size={18} weight="regular" />
+                                                  {groupsList[0]}
                                                 </span>
                                               ))}
                                           </div>

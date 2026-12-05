@@ -84,12 +84,11 @@ function getShortWeekRange(weekNum: number): string {
 }
 
 function formatTeacherAudience(audience?: string, building?: string): string {
-  const cleanAud = (audience ?? '').replace(/^[.,;:\-–—]+|[.,;:\-–—]+$/g, '').trim();
+  const cleanAud = (audience ?? '').replace(/^ауд\.?\s*/i, '').replace(/^[.,;:\-–—]+|[.,;:\-–—]+$/g, '').trim();
   if (!cleanAud || !/[0-9а-яa-z]/i.test(cleanAud)) return '';
   if (/дистанц|online|онлайн/i.test(cleanAud)) return 'Дистанционно';
   const cleanBld = (building ?? '').trim();
-  const full = cleanBld && !cleanAud.includes('/') ? `${cleanAud}/${cleanBld}` : cleanAud;
-  return /^ауд/i.test(full) ? full : `ауд. ${full}`;
+  return cleanBld && !cleanAud.includes('/') ? `${cleanAud}/${cleanBld}` : cleanAud;
 }
 
 /**
@@ -366,10 +365,10 @@ export function TeacherTimetableModal({
                           <div style={{ minWidth: 0 }}>
                             <div className="pair-subject">{pair.subject}</div>
                             {(roomLabel || groups.length > 0) && (
-                              <div className="guest-pair-meta-row">
+                              <div className="pair-meta-line">
                                 {roomLabel && (
-                                  <span className="guest-aud-pill">
-                                    <MapPin size={13} weight="bold" />
+                                  <span className="pair-meta-item">
+                                    <MapPin size={18} weight="regular" />
                                     {roomLabel}
                                   </span>
                                 )}
@@ -382,13 +381,13 @@ export function TeacherTimetableModal({
                                         setGroupsModal({ subject: pair.subject, groups })
                                       }
                                     >
-                                      <UsersThree size={14} weight="bold" />
+                                      <UsersThree size={15} weight="regular" />
                                       {groups[0]} +{groups.length - 1}
                                     </button>
                                   ) : (
-                                    <span className="guest-meta-text">
-                                      <UsersThree size={14} />
-                                      <span>{groups[0]}</span>
+                                    <span className="pair-meta-item">
+                                      <UsersThree size={18} weight="regular" />
+                                      {groups[0]}
                                     </span>
                                   ))}
                               </div>
