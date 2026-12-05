@@ -145,7 +145,9 @@ export function ConsultationsModal({
   const [activeView, setActiveView] = useState<'etis' | 'create' | string>(() =>
     tabs.length > 0 ? tabs[0] : 'etis',
   );
-  const [mobileAtRoot, setMobileAtRoot] = useState(true);
+  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  );
   const [search, setSearch] = useState('');
 
   // Импорт DOCX и создание вкладки
@@ -925,7 +927,9 @@ export function CalendarSyncModal({
   onClose,
 }: CalendarSyncModalProps) {
   const [section, setSection] = useState<'export' | 'import'>('export');
-  const [mobileAtRoot, setMobileAtRoot] = useState(true);
+  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  );
   const [urlInput, setUrlInput] = useState('');
   const [busy, setBusy] = useState(false);
   const [copiedIcal, setCopiedIcal] = useState(false);

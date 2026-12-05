@@ -85,6 +85,7 @@ function IosToggle({ checked, onChange }: { checked: boolean; onChange: (val: bo
 interface SettingsModalProps {
   localData: RebornLocalData;
   appConfig?: AppPublicConfig | null;
+  initialSection?: SettingsSection;
   onUpdateSettings: (patch: Partial<RebornSettings>) => void;
   onRestoreData?: (restored: RebornLocalData) => void;
   onOpenFeedback?: () => void;
@@ -137,14 +138,17 @@ function formatBuildDate(): string {
 export function SettingsModal({
   localData,
   appConfig,
+  initialSection,
   onUpdateSettings,
   onOpenFeedback,
   onBackToDrawer,
   onClose,
 }: SettingsModalProps) {
-  const [section, setSection] = useState<SettingsSection>('general');
+  const [section, setSection] = useState<SettingsSection>(() => initialSection ?? 'general');
   const [subView, setSubView] = useState<SubView>(null);
-  const [mobileAtRoot, setMobileAtRoot] = useState(true);
+  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  );
   const [paletteTarget, setPaletteTarget] = useState<'light' | 'dark'>(() =>
     resolveTheme(localData.settings.theme, {
       themeSwitchMode: localData.settings.themeSwitchMode,

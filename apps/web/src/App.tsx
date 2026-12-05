@@ -1896,6 +1896,13 @@ export function App() {
         <SettingsModal
           localData={localData}
           appConfig={appConfig}
+          initialSection={
+            activePage === 'timetable'
+              ? 'timetable'
+              : activePage === 'marks'
+                ? 'marks'
+                : 'general'
+          }
           onUpdateSettings={updateSettings}
           onRestoreData={setLocalData}
           onOpenFeedback={() => {

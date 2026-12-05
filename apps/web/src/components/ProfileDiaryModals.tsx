@@ -190,7 +190,9 @@ export function ProfileModal({
 }: ProfileModalProps) {
   const [section, setSection] = useState<'profile' | 'data' | 'mcp' | 'admin'>('profile');
   const [subView, setSubView] = useState<'none' | 'achievements' | 'sync' | 'enter_key'>('none');
-  const [mobileAtRoot, setMobileAtRoot] = useState(true);
+  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  );
   const [copiedKey, setCopiedKey] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
 
@@ -2476,7 +2478,9 @@ export function DiaryModal({
 }: DiaryModalProps) {
   const todayDayIdx = (new Date().getDay() + 6) % 7; // 0 = Пн ... 6 = Вс
   const [section, setSection] = useState<'tasks' | 'deadlines'>('tasks');
-  const [mobileAtRoot, setMobileAtRoot] = useState(true);
+  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  );
   const [selectedWeek, setSelectedWeek] = useState(currentWeek);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(todayDayIdx);
   const diaryWeeksRef = useCenterActiveTab([selectedWeek, section]);
