@@ -557,12 +557,51 @@ async function getWeeklyPsuPairsMap(
   return kind === 'aud' ? built.audPairs : built.grpPairs;
 }
 
+const MONTHS_GEN_RU = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+] as const;
+
+function getWeekDayDate(week: number, dayIndex: number, eduYear = getCurrentEduYear()): Date {
+  const sept1 = new Date(eduYear, 8, 1);
+  const dow = (sept1.getDay() + 6) % 7;
+  const firstMonday = new Date(eduYear, 8, 1 - dow);
+  return new Date(
+    firstMonday.getFullYear(),
+    firstMonday.getMonth(),
+    firstMonday.getDate() + (week - 1) * 7 + dayIndex,
+  );
+}
+
+function formatRuDayMonth(d: Date): string {
+  return `${d.getDate()} ${MONTHS_GEN_RU[d.getMonth()]}`;
+}
+
+function formatIsoDate(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
 function compactPairsToTimeTable(
   entries: CompactIndexPair[],
   week: number,
   mode: 'audience' | 'group',
 ): ITimeTable {
+  const eduYear = getCurrentEduYear();
+  const monDate = getWeekDayDate(week, 0, eduYear);
+  const satDate = getWeekDayDate(week, 5, eduYear);
+
   const days = WEEKDAYS_MON_SAT.map((weekday, dIdx) => {
+    const dayDate = getWeekDayDate(week, dIdx, eduYear);
     const dayItems = entries
       .filter((e) => e.d === dIdx)
       .sort((a, b) => a.t.localeCompare(b.t));
@@ -570,6 +609,15 @@ function compactPairsToTimeTable(
     const pairs: IPair[] = dayItems.map((item, idx) => {
       const slot = PAIR_END_BY_START[item.t];
       const meta = parseSubjectTypeMeta(item.s);
+      let audience = mode === 'audience' ? (item.g || '') : (item.a || '');
+      let building = '';
+      if (mode === 'group' && audience) {
+        const bm = audience.match(/\/(\d+[а-яa-z]?)$/i);
+        if (bm) {
+          building = bm[1];
+          audience = audience.replace(/\/\d+[а-яa-z]?$/i, '');
+        }
+      }
       return {
         id: `${mode}-${week}-${dIdx}-${idx}`,
         position: slot?.pos ?? idx + 1,
@@ -580,22 +628,23 @@ function compactPairsToTimeTable(
         typeLabel: meta.typeLabel,
         shortType: meta.shortType,
         teacher: item.p || '',
-        audience: mode === 'audience' ? (item.g || '') : (item.a || ''),
-        building: '',
+        audience,
+        building,
         source: 'etis',
       };
     });
 
     return {
       weekday,
-      dateLabel: '',
+      dateLabel: formatRuDayMonth(dayDate),
+      isoDate: formatIsoDate(dayDate),
       pairs,
     };
   });
 
   return {
     week,
-    dateRange: `Неделя ${week}`,
+    dateRange: `с ${formatRuDayMonth(monDate)} по ${formatRuDayMonth(satDate)}`,
     weekInfo: { first: 1, last: 47, selected: week },
     days,
   };

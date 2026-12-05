@@ -26,7 +26,7 @@ import {
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair, ITimeTable, ITimeTableDay } from '@etis-pwa/core';
 import type { CustomPairItem, PairOverride, RebornSettings } from '../features/store';
-import type { ImportedCalendarEvent } from '../features/ics';
+import { icsEventOccursOnDate, type ImportedCalendarEvent } from '../features/ics';
 import { useCenterActiveTab } from '../features/centerActiveTab';
 import { RebornEmptyState } from './RebornEmptyState';
 
@@ -347,10 +347,23 @@ export function TimetableView({
       .filter((day) => settings.showSunday || !day.weekday.toLowerCase().includes('воскрес'))
       .map((day) => {
         const extraCustom = customPairs
-          .filter((c) => c.weekday === day.weekday)
+          .filter((c) => {
+            if (c.weekday !== day.weekday) return false;
+            const rec = c.recurrence ?? 'every';
+            if (rec === 'once') {
+              return c.addedWeek === undefined || c.addedWeek === timetable.week;
+            }
+            if (rec === 'biweekly') {
+              return (
+                c.addedWeek === undefined ||
+                (timetable.week >= c.addedWeek && (timetable.week - c.addedWeek) % 2 === 0)
+              );
+            }
+            return true;
+          })
           .map((c) => c.pair);
         const extraIcs = icsEvents
-          .filter((e) => e.weekday === day.weekday)
+          .filter((e) => icsEventOccursOnDate(e, day.isoDate, day.weekday))
           .map((e) => e.pair);
 
         // Числовая сортировка по минутам начала пары (устраняет баг "11:30" раньше "9:45")
@@ -368,7 +381,7 @@ export function TimetableView({
 
         return { ...day, pairs: merged };
       });
-  }, [timetable.days, customPairs, icsEvents, pairOverrides, settings.showSunday, todayIso]);
+  }, [timetable.days, timetable.week, customPairs, icsEvents, pairOverrides, settings.showSunday, todayIso]);
 
   const displayDays = useMemo<DisplayDayGroup[]>(() => {
     if (settings.scheduleViewMode === 'day') {

@@ -55,6 +55,21 @@ export async function fetchWithOfflineCache<T>(
   }
 }
 
+export function clearWeekOfflineCache(): void {
+  try {
+    const toRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith(`${CACHE_PREFIX}week:`)) {
+        toRemove.push(k);
+      }
+    }
+    for (const k of toRemove) localStorage.removeItem(k);
+  } catch {
+    // ignore
+  }
+}
+
 export function clearAllOfflineCache(): void {
   try {
     const toRemove: string[] = [];

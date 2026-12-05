@@ -29,6 +29,7 @@ import {
 } from '@etis-pwa/core';
 import {
   checkAuth,
+  fetchExternalIcs,
   fetchLiveAnnounces,
   fetchLiveMarks,
   fetchLiveMarksHistory,
@@ -56,9 +57,10 @@ import {
   type RebornSettings,
   type SyncPreferences,
 } from './features/store';
-import type { ImportedCalendarEvent } from './features/ics';
+import { parseIcsCalendar, type ImportedCalendarEvent } from './features/ics';
 import {
   clearAllOfflineCache,
+  clearWeekOfflineCache,
   readOfflineCache,
   writeOfflineCache,
 } from './features/offlineCache';
@@ -149,6 +151,7 @@ export function App() {
   const [authStatus, setAuthStatus] = useState<'checking' | 'authenticated' | 'unauthenticated'>('checking');
   const [demoMode, setDemoMode] = useState(false);
   const [isOffline, setIsOffline] = useState(() => !navigator.onLine);
+  const [etisUnavailable, setEtisUnavailable] = useState(false);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
   const [reauthOpen, setReauthOpen] = useState(false);
@@ -433,6 +436,7 @@ export function App() {
         if (!active) return;
         if (res?.student) {
           setStudent(res.student);
+          setEtisUnavailable(false);
           setAuthStatus('authenticated');
         } else {
           setAuthStatus('unauthenticated');
@@ -440,10 +444,12 @@ export function App() {
       })
       .catch(() => {
         if (!active) return;
-        // Если нет интернета, но есть кэшированное расписание — даём войти в оффлайн-просмотр
+        // Если нет интернета ИЛИ сам student.psu.ru временно недоступен (502/таймаут),
+        // но есть кэшированный профиль — открываем оффлайн-просмотр вместо экрана входа (как ETIS-mobile)
         const cachedStudent = readOfflineCache<StudentInfo>('student')?.data;
-        if (!navigator.onLine && cachedStudent) {
+        if (cachedStudent) {
           setStudent(cachedStudent);
+          if (navigator.onLine) setEtisUnavailable(true);
           setAuthStatus('authenticated');
         } else {
           setAuthStatus('unauthenticated');
@@ -621,13 +627,21 @@ export function App() {
     queryKey: ['live-timetable', demoMode ? 'demo' : 'live', selectedWeek],
     queryFn: async () => {
       if (demoMode) return buildDemoTimetable(selectedWeek ?? 12);
-      const res = await fetchLiveTimeTable(selectedWeek);
-      writeOfflineCache(`week:${res.timetable.week}`, res);
-      if (selectedWeek === undefined) {
-        writeOfflineCache('week:current', res);
+      try {
+        const res = await fetchLiveTimeTable(selectedWeek);
+        setEtisUnavailable(false);
+        writeOfflineCache(`week:${res.timetable.week}`, res);
+        if (selectedWeek === undefined) {
+          writeOfflineCache('week:current', res);
+        }
+        writeOfflineCache('student', res.student);
+        return res;
+      } catch (err) {
+        if (navigator.onLine && readOfflineCache(`week:${selectedWeek ?? 'current'}`)) {
+          setEtisUnavailable(true);
+        }
+        throw err;
       }
-      writeOfflineCache('student', res.student);
-      return res;
     },
     initialData: () => {
       if (demoMode) return buildDemoTimetable(selectedWeek ?? 12);
@@ -990,6 +1004,121 @@ export function App() {
     };
   }, [authStatus, sessionExpired, demoMode]);
 
+  // Фоновая предзагрузка соседних недель, оценок и объявлений для надёжного оффлайн-режима (как ETIS-mobile prefetch)
+  const prefetchedOnceRef = useRef(false);
+  useEffect(() => {
+    if (
+      authStatus !== 'authenticated' ||
+      demoMode ||
+      sessionExpired ||
+      !navigator.onLine ||
+      prefetchedOnceRef.current
+    ) {
+      return;
+    }
+    const tt = timetableQuery.data?.timetable;
+    if (!tt || timetableQuery.isFetching) return;
+    prefetchedOnceRef.current = true;
+
+    const firstWeek = tt.weekInfo.first;
+    const lastWeek = tt.weekInfo.last;
+    const curWeek = tt.week;
+
+    // Если начался новый семестр (изменился firstWeek), чистим устаревший кэш прошлых недель
+    const prevFirst = readOfflineCache<number>('semester:firstWeek')?.data;
+    if (prevFirst !== undefined && prevFirst !== firstWeek) {
+      clearWeekOfflineCache();
+      writeOfflineCache(`week:${curWeek}`, timetableQuery.data);
+      writeOfflineCache('week:current', timetableQuery.data);
+    }
+    writeOfflineCache('semester:firstWeek', firstWeek);
+
+    const timer = window.setTimeout(() => {
+      const adjacent = [curWeek - 1, curWeek + 1].filter((w) => w >= firstWeek && w <= lastWeek);
+      void (async () => {
+        for (const w of adjacent) {
+          const cached = readOfflineCache(`week:${w}`);
+          if (cached && Date.now() - cached.updatedAt < 15 * 60 * 1000) continue;
+          try {
+            const res = await fetchLiveTimeTable(w);
+            writeOfflineCache(`week:${w}`, res);
+            queryClient.setQueryData(['live-timetable', 'live', w], res);
+          } catch {
+            // silent prefetch error
+          }
+        }
+        const marksCached = readOfflineCache('marks:cur');
+        if (!marksCached || Date.now() - marksCached.updatedAt > 15 * 60 * 1000) {
+          fetchLiveMarks()
+            .then((m) => {
+              writeOfflineCache('marks:cur', m);
+              queryClient.setQueryData(['live-marks', 'live', undefined], m);
+            })
+            .catch(() => {});
+        }
+        const annCached = readOfflineCache('announces');
+        if (!annCached || Date.now() - annCached.updatedAt > 15 * 60 * 1000) {
+          fetchLiveAnnounces()
+            .then((a) => {
+              writeOfflineCache('announces', a);
+              queryClient.setQueryData(['live-announces', 'live'], a);
+            })
+            .catch(() => {});
+        }
+      })();
+    }, 1500);
+
+    return () => window.clearTimeout(timer);
+  }, [authStatus, demoMode, sessionExpired, timetableQuery.data, timetableQuery.isFetching, queryClient]);
+
+  // Автообновление подключённых внешних .ics календарей (Google / Apple / Яндекс) раз за сессию
+  const extCalsRefreshedRef = useRef(false);
+  useEffect(() => {
+    const sources = localData.externalCalendars ?? [];
+    if (
+      authStatus !== 'authenticated' ||
+      demoMode ||
+      !navigator.onLine ||
+      sources.length === 0 ||
+      extCalsRefreshedRef.current
+    ) {
+      return;
+    }
+    extCalsRefreshedRef.current = true;
+    let cancelled = false;
+
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        for (const src of sources) {
+          if (cancelled || !src.url) continue;
+          try {
+            const rawIcs = await fetchExternalIcs(src.url);
+            if (cancelled || !rawIcs) continue;
+            const parsed = parseIcsCalendar(rawIcs);
+            const tagged = parsed.map((ev) => ({ ...ev, id: `${src.id}:${ev.id}` }));
+            setLocalData((prev) => ({
+              ...prev,
+              externalCalendars: (prev.externalCalendars ?? []).map((c) =>
+                c.id === src.id ? { ...c, count: parsed.length } : c,
+              ),
+              icsEvents: [
+                ...prev.icsEvents.filter((ev) => !ev.id.startsWith(`${src.id}:`)),
+                ...tagged,
+              ],
+            }));
+          } catch {
+            // silent background refresh error
+          }
+        }
+      })();
+    }, 2200);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [authStatus, demoMode, localData.externalCalendars]);
+
   const updateSettings = (patch: Partial<RebornSettings>) => {
     setLocalData((prev) => ({
       ...prev,
@@ -1158,9 +1287,13 @@ export function App() {
   };
 
   const addCustomPair = (item: CustomPairItem) => {
+    const withWeek: CustomPairItem = {
+      ...item,
+      addedWeek: item.addedWeek ?? timetable?.week ?? selectedWeek ?? actualCurrentWeek,
+    };
     setLocalData((prev) => ({
       ...prev,
-      customPairs: [...prev.customPairs, item],
+      customPairs: [...prev.customPairs, withWeek],
     }));
   };
 
@@ -1497,10 +1630,27 @@ export function App() {
       />
 
       <main className="reborn-main">
-        {isOffline && (
+        {(isOffline || etisUnavailable) && (
           <div className="offline-banner">
             <WifiSlash size={17} weight="bold" />
-            <span>Нет подключения к интернету — отображаются данные из оффлайн-кэша</span>
+            <span>
+              {isOffline
+                ? 'Нет подключения к интернету — отображаются данные из оффлайн-кэша'
+                : 'ЕТИС временно недоступен — показаны сохранённые данные из кэша'}
+            </span>
+            {!isOffline && etisUnavailable && (
+              <button
+                type="button"
+                className="btn-soft-accent"
+                style={{ padding: '4px 12px', fontSize: '0.8rem', marginLeft: 'auto' }}
+                onClick={() => {
+                  setEtisUnavailable(false);
+                  void queryClient.invalidateQueries();
+                }}
+              >
+                Повторить
+              </button>
+            )}
           </div>
         )}
 
@@ -1780,6 +1930,7 @@ export function App() {
       {searchOpen && (
         <GlobalSearchModal
           items={searchItems}
+          currentWeek={actualCurrentWeek ?? selectedWeek}
           onBack={
             searchFromDrawer
               ? () => {

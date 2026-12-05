@@ -45,6 +45,7 @@ import {
   searchGuestTeachers,
 } from '../api/client';
 import { useCenterActiveTab } from '../features/centerActiveTab';
+import { RebornEmptyState } from './RebornEmptyState';
 
 export interface GlobalSearchItem {
   id: string;
@@ -56,7 +57,32 @@ export interface GlobalSearchItem {
 }
 
 type ModalMainTab = 'etis' | 'schedule';
-function getCurrentEduWeek(now = new Date()): number {
+const MONTHS_GEN_RU = [
+  'января',
+  'февраля',
+  'марта',
+  'апреля',
+  'мая',
+  'июня',
+  'июля',
+  'августа',
+  'сентября',
+  'октября',
+  'ноября',
+  'декабря',
+] as const;
+
+const WEEKDAY_INDEX_RU: Record<string, number> = {
+  понедельник: 0,
+  вторник: 1,
+  среда: 2,
+  четверг: 3,
+  пятница: 4,
+  суббота: 5,
+  воскресенье: 6,
+};
+
+function getAcademicFirstMonday(now = new Date()): Date {
   const year = now.getFullYear();
   const sept1 = new Date(year, 8, 1);
   const dow = (sept1.getDay() + 6) % 7;
@@ -64,9 +90,45 @@ function getCurrentEduWeek(now = new Date()): number {
   const eduYear = now >= academicStart ? year : year - 1;
   const startSept1 = new Date(eduYear, 8, 1);
   const startDow = (startSept1.getDay() + 6) % 7;
-  const firstMonday = new Date(eduYear, 8, 1 - startDow);
+  return new Date(eduYear, 8, 1 - startDow);
+}
+
+function getCurrentEduWeek(now = new Date()): number {
+  const firstMonday = getAcademicFirstMonday(now);
   const diffDays = Math.floor((now.getTime() - firstMonday.getTime()) / (24 * 60 * 60 * 1000));
   return Math.max(1, Math.min(47, Math.floor(diffDays / 7) + 1));
+}
+
+function getWeekDayDateLabel(weekNum: number, weekday: string): string {
+  const idx = WEEKDAY_INDEX_RU[weekday.trim().toLowerCase()];
+  if (idx === undefined) return '';
+  const firstMonday = getAcademicFirstMonday();
+  const d = new Date(
+    firstMonday.getFullYear(),
+    firstMonday.getMonth(),
+    firstMonday.getDate() + (weekNum - 1) * 7 + idx,
+  );
+  return `${d.getDate()} ${MONTHS_GEN_RU[d.getMonth()]}`;
+}
+
+function getWeekDateRangeLabel(weekNum: number): string {
+  const firstMonday = getAcademicFirstMonday();
+  const mon = new Date(
+    firstMonday.getFullYear(),
+    firstMonday.getMonth(),
+    firstMonday.getDate() + (weekNum - 1) * 7,
+  );
+  const sat = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + 5);
+  return `с ${mon.getDate()} ${MONTHS_GEN_RU[mon.getMonth()]} по ${sat.getDate()} ${MONTHS_GEN_RU[sat.getMonth()]}`;
+}
+
+function formatGuestAudience(audience?: string, building?: string): string {
+  const cleanAud = (audience ?? '').replace(/^[.,;:\-–—]+|[.,;:\-–—]+$/g, '').trim();
+  if (!cleanAud || !/[0-9а-яa-z]/i.test(cleanAud)) return '';
+  if (/дистанц|online|онлайн/i.test(cleanAud)) return 'Дистанционно';
+  const cleanBld = (building ?? '').trim();
+  const full = cleanBld && !cleanAud.includes('/') ? `${cleanAud}/${cleanBld}` : cleanAud;
+  return /^ауд/i.test(full) ? full : `ауд. ${full}`;
 }
 
 type GuestTab = 'group' | 'teacher' | 'audience';
@@ -198,6 +260,7 @@ interface GlobalSearchModalProps {
   items: GlobalSearchItem[];
   initialTab?: ModalMainTab;
   guestOnly?: boolean;
+  currentWeek?: number;
   onBack?: () => void;
   onClose: () => void;
 }
@@ -206,6 +269,7 @@ export function GlobalSearchModal({
   items,
   initialTab = 'etis',
   guestOnly = false,
+  currentWeek,
   onBack,
   onClose,
 }: GlobalSearchModalProps) {
@@ -281,7 +345,10 @@ export function GlobalSearchModal({
     setPinnedGuest(togglePinnedGuest(target));
   };
 
-  const defaultWeek = useMemo(() => getCurrentEduWeek(), []);
+  const defaultWeek = useMemo(
+    () => (currentWeek && currentWeek > 0 ? currentWeek : getCurrentEduWeek()),
+    [currentWeek],
+  );
   const [activeTarget, setActiveTarget] = useState<SavedGuestTarget | null>(null);
   const [week, setWeek] = useState(defaultWeek);
   const guestWeeksRef = useCenterActiveTab([week, activeTarget?.id]);
@@ -858,39 +925,73 @@ export function GlobalSearchModal({
 
                 <div className="week-bar-unified">
                   <div className="week-capsule-inner" ref={guestWeeksRef}>
-                    {Array.from({ length: 18 }, (_, i) => i + 1).map((w) => (
-                      <button
-                        key={w}
-                        type="button"
-                        className={`week-btn ${w === week ? 'active' : ''}`}
-                        onClick={() => loadTargetTimetable(activeTarget, w)}
-                      >
-                        {w === week ? `${w} нед.` : w}
-                      </button>
-                    ))}
+                    {(() => {
+                      const firstW = timetable?.weekInfo?.first ?? 1;
+                      const lastW = Math.max(
+                        18,
+                        defaultWeek + 2,
+                        week,
+                        timetable?.weekInfo?.last ?? 18,
+                      );
+                      return Array.from({ length: lastW - firstW + 1 }, (_, i) => firstW + i).map((w) => (
+                        <button
+                          key={w}
+                          type="button"
+                          className={`week-btn ${w === week ? 'active' : ''} ${w === defaultWeek && w !== week ? 'actual-week' : ''}`}
+                          onClick={() => loadTargetTimetable(activeTarget, w)}
+                        >
+                          {w === week ? `${w} нед.` : w}
+                        </button>
+                      ));
+                    })()}
                   </div>
-                  {timetable?.dateRange && <div className="week-date-chip">{timetable.dateRange}</div>}
+                  <div className="week-date-chip">
+                    {timetable?.dateRange && !/^Неделя\s+\d+$/i.test(timetable.dateRange)
+                      ? timetable.dateRange
+                      : getWeekDateRangeLabel(week)}
+                  </div>
                 </div>
 
                 {loadingTt && <div className="gsearch-empty">Загружаем расписание…</div>}
                 {ttError && <div className="gsearch-empty" style={{ color: 'var(--color-red)' }}>{ttError}</div>}
 
-                {timetable && (
-                  <div className="gsearch-cards-list">
-                    {timetable.days.map((day) => {
-                      let seq = 0;
-                      return (
-                        <article key={day.weekday} className="reborn-card day-card">
-                          <header className="day-header">
-                            <span className="day-title-group">{day.weekday}</span>
-                            {day.dateLabel && <span className="day-date">{day.dateLabel}</span>}
-                          </header>
-                          <div className="day-body">
-                            {day.pairs.length === 0 ? (
-                              <div className="muted" style={{ padding: '12px 18px' }}>Занятий нет</div>
-                            ) : (
-                              day.pairs.map((p, idx) => {
+                {timetable && !loadingTt && (() => {
+                  const activeDays = timetable.days.filter((d) => d.pairs.length > 0);
+                  if (activeDays.length === 0) {
+                    return (
+                      <RebornEmptyState
+                        icon={<CalendarBlank size={40} weight="regular" />}
+                        title="На этой неделе занятий нет"
+                        subtitle="Выберите другую неделю в переключателе выше."
+                      />
+                    );
+                  }
+                  return (
+                    <div className="gsearch-cards-list">
+                      {activeDays.map((day) => {
+                        let seq = 0;
+                        const displayDate = day.dateLabel || getWeekDayDateLabel(week, day.weekday);
+                        return (
+                          <article key={day.weekday} className="reborn-card day-card">
+                            <header className="day-header">
+                              <span className="day-title-group">{day.weekday}</span>
+                              {displayDate && <span className="day-date">{displayDate}</span>}
+                            </header>
+                            <div className="day-body">
+                              {day.pairs.map((p, idx) => {
                                 const num = ++seq;
+                                const isAudienceMode = activeTarget.kind === 'audience';
+                                const isTeacherMode = activeTarget.kind === 'teacher';
+                                const roomLabel = isAudienceMode
+                                  ? ''
+                                  : formatGuestAudience(p.audience, p.building);
+                                const groupsText = isAudienceMode
+                                  ? (p.audience || '').trim()
+                                  : isTeacherMode
+                                    ? (p.teacher || '').trim()
+                                    : '';
+                                const teacherText = !isTeacherMode ? (p.teacher || '').trim() : '';
+
                                 return (
                                   <div key={p.id} className="pair-block">
                                     <div className="pair-row">
@@ -899,25 +1000,43 @@ export function GlobalSearchModal({
                                         <div className="pair-pos">{num} пара</div>
                                         <div className="pair-time">{p.timeStart}</div>
                                       </div>
-                                      <div>
+                                      <div style={{ minWidth: 0 }}>
                                         <div className="pair-subject">{p.subject}</div>
-                                        <div className="pair-meta-line">
-                                          {p.audience && <span className="pair-meta-item">{p.audience}</span>}
-                                          {p.teacher && <span className="pair-meta-item">{p.teacher}</span>}
-                                        </div>
+                                        {(roomLabel || teacherText || groupsText) && (
+                                          <div className="guest-pair-meta-row">
+                                            {roomLabel && (
+                                              <span className="guest-aud-pill">
+                                                <MapPin size={13} weight="bold" />
+                                                {roomLabel}
+                                              </span>
+                                            )}
+                                            {teacherText && (
+                                              <span className="guest-meta-text">
+                                                <ChalkboardTeacher size={14} />
+                                                <span>{teacherText}</span>
+                                              </span>
+                                            )}
+                                            {groupsText && (
+                                              <span className="guest-meta-text">
+                                                <UsersThree size={14} />
+                                                <span>{groupsText}</span>
+                                              </span>
+                                            )}
+                                          </div>
+                                        )}
                                       </div>
                                     </div>
                                     {idx < day.pairs.length - 1 && <div className="pair-indented-divider" />}
                                   </div>
                                 );
-                              })
-                            )}
-                          </div>
-                        </article>
-                      );
-                    })}
-                  </div>
-                )}
+                              })}
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </>
             )}
           </div>

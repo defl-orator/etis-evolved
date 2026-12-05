@@ -4038,6 +4038,46 @@ textarea {
   gap: 12px;
 }
 
+.gsearch-content > * {
+  flex-shrink: 0;
+}
+
+.guest-pair-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 6px;
+}
+
+.guest-aud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--color-highlight);
+  color: var(--color-text-primary);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.guest-meta-text {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 5px;
+  font-size: 0.81rem;
+  line-height: 1.35;
+  color: var(--color-text-secondary);
+}
+
+.guest-meta-text svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  opacity: 0.8;
+}
+
 .gsearch-input-pill {
   display: flex;
   align-items: center;

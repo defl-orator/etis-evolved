@@ -602,6 +602,11 @@ export function parsePublicTimetableHtml(html: string, requestedWeek = 1): ITime
           .split(/<br\s*\/?>/i)
           .map((l) => clean(cheerio.load(`<div>${l}</div>`)('div').text()));
 
+        const sanitizeAud = (raw: string): string => {
+          const cleaned = raw.replace(/^[.,;:\-–—]+|[.,;:\-–—]+$/g, '').trim();
+          return /[0-9а-яa-z]/i.test(cleaned) ? cleaned : '';
+        };
+
         let matchesWeek = fpLines.length === 0;
         for (const fl of fpLines) {
           const wm = fl.match(/^([\d,\s]+)\s*[-–—]\s*(.*)$/);
@@ -615,11 +620,14 @@ export function parsePublicTimetableHtml(html: string, requestedWeek = 1): ITime
               const loc = wm[2];
               const am = loc.match(/ауд\.?\s*([^\s(,]+)/i);
               if (am) {
-                audience = am[1];
-                const bm = audience.match(/\/(\d+)$/);
-                if (bm) {
-                  building = bm[1];
-                  audience = audience.replace(/\/\d+$/, '');
+                const candidate = sanitizeAud(am[1]);
+                if (candidate) {
+                  audience = candidate;
+                  const bm = audience.match(/\/(\d+[а-яa-z]?)$/i);
+                  if (bm) {
+                    building = bm[1];
+                    audience = audience.replace(/\/\d+[а-яa-z]?$/i, '');
+                  }
                 }
               } else if (/online|дистанц/i.test(loc)) {
                 audience = 'Дистанционно';
@@ -629,7 +637,10 @@ export function parsePublicTimetableHtml(html: string, requestedWeek = 1): ITime
           } else if (fl) {
             matchesWeek = true;
             const am = fl.match(/ауд\.?\s*([^\s(,]+)/i);
-            if (am) audience = am[1];
+            if (am) {
+              const candidate = sanitizeAud(am[1]);
+              if (candidate) audience = candidate;
+            }
           }
         }
         if (!matchesWeek && requestedWeek > 0 && fpText) {
@@ -642,7 +653,10 @@ export function parsePublicTimetableHtml(html: string, requestedWeek = 1): ITime
 
         if (!audience) {
           const fallbackAud = cellText.match(/ауд\.?\s*([^\s(,]+)/i);
-          if (fallbackAud) audience = fallbackAud[1];
+          if (fallbackAud) {
+            const candidate = sanitizeAud(fallbackAud[1]);
+            if (candidate) audience = candidate;
+          }
         }
 
         const rawTitle = boldTitles.length > 0 ? clean($(boldTitles[0]).text()) : cellText.slice(0, 80);
