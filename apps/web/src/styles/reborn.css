@@ -2967,9 +2967,23 @@ textarea {
     padding: 2px 4px 4px;
   }
 
-  .profile-top-grid,
+  .profile-top-grid {
+    grid-template-columns: 1.55fr 1fr;
+    gap: 8px;
+  }
+
   .profile-badges-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .profile-tile {
+    padding: 14px 10px;
+  }
+
+  .profile-badge-tile {
+    padding: 12px 6px;
+    font-size: 0.78rem;
   }
 
   .color-grid-6x10 {

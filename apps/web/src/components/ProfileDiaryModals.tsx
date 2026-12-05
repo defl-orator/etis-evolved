@@ -62,6 +62,7 @@ import {
   type SyncPreferences,
 } from '../features/store';
 import { DEFAULT_ACCENT_CONFIG } from '../features/theme';
+import { declineDirection, DirectionIcon } from '../features/direction';
 import { decryptE2EE, encryptE2EE } from '../features/crypto';
 import {
   detectDeviceInfo,
@@ -1218,9 +1219,11 @@ export function ProfileModal({
                 </div>
 
                 <div className="profile-major-pill">
-                  <Bank size={18} color="var(--color-accent-primary)" />
+                  <DirectionIcon direction={student.faculty} size={18} color="var(--color-accent-primary)" />
                   <span className="muted">изучаю</span>
-                  <strong style={{ color: 'var(--color-accent-primary)' }}>{student.faculty}</strong>
+                  <strong style={{ color: 'var(--color-accent-primary)' }}>
+                    {declineDirection(student.faculty)}
+                  </strong>
                 </div>
 
                 <div className="profile-badges-grid">
@@ -1231,16 +1234,20 @@ export function ProfileModal({
                       return b.level - a.level;
                     })
                     .slice(0, 3)
-                    .map((a) => (
-                      <div
-                        key={a.id}
-                        className={`profile-badge-tile ${a.featured ? 'featured' : ''}`}
-                        style={!a.unlocked ? { opacity: 0.45 } : undefined}
-                      >
-                        <span style={{ fontSize: '1.35rem' }}>{a.emoji}</span>
-                        <span>{a.title}</span>
-                      </div>
-                    ))}
+                    .map((a, idx) => {
+                      const label =
+                        idx === 0 ? `Я ${a.title}` : idx === 2 ? `и ${a.title}` : a.title;
+                      return (
+                        <div
+                          key={a.id}
+                          className={`profile-badge-tile ${a.featured ? 'featured' : ''}`}
+                          style={!a.unlocked ? { opacity: 0.45 } : undefined}
+                        >
+                          <span style={{ fontSize: '1.35rem' }}>{a.emoji}</span>
+                          <span>{label}</span>
+                        </div>
+                      );
+                    })}
                 </div>
               </div>
 
