@@ -297,8 +297,28 @@ const LIB_TABS: { id: 'recommend' | 'catalog' | 'history'; label: string }[] = [
   { id: 'history', label: 'История выдачи' },
 ];
 
-export function LibrarySection({ demoMode }: { demoMode?: boolean }) {
-  const [mode, setMode] = useState<'recommend' | 'catalog' | 'history'>('recommend');
+export function LibrarySection({
+  demoMode,
+  activeMode,
+  onModeChange,
+}: {
+  demoMode?: boolean;
+  activeMode?: 'recommend' | 'catalog' | 'history' | null;
+  onModeChange?: (mode: 'recommend' | 'catalog' | 'history') => void;
+}) {
+  const [localMode, setLocalMode] = useState<'recommend' | 'catalog' | 'history'>(
+    activeMode ?? 'recommend',
+  );
+  const mode = activeMode ?? localMode;
+  const setMode = (next: 'recommend' | 'catalog' | 'history') => {
+    setLocalMode(next);
+    onModeChange?.(next);
+  };
+  useEffect(() => {
+    if (activeMode && activeMode !== localMode) {
+      setLocalMode(activeMode);
+    }
+  }, [activeMode, localMode]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState('');
   const [submittedCatalogQ, setSubmittedCatalogQ] = useState('');

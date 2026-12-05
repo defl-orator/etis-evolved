@@ -16,8 +16,10 @@ import {
   formatAppDocumentTitle,
   getAppRouteMeta,
   getAppRoutePath,
+  getAppSubRouteMeta,
   inferActualWeekFromTimetable,
   resolveAppRouteFromPath,
+  resolveAppSubRouteFromPath,
   type DiaryNote,
   type IMessage,
   type IMessagesPage,
@@ -169,6 +171,29 @@ export function App() {
   const [activePage, setActivePage] = useState<PageId>(() =>
     initialRoute?.kind === 'page' ? (initialRoute.id as PageId) : 'timetable',
   );
+  const DEFAULT_SUB_TAB: Partial<Record<PageId, string>> = {
+    marks: 'semester',
+    'teach-plan': 'short',
+    library: 'recommend',
+  };
+  const [activeSubTab, setActiveSubTab] = useState<string | null>(() => {
+    const initialPage: PageId =
+      initialRoute?.kind === 'page' ? (initialRoute.id as PageId) : 'timetable';
+    const fromPath =
+      typeof window !== 'undefined'
+        ? resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null
+        : null;
+    return fromPath ?? DEFAULT_SUB_TAB[initialPage] ?? null;
+  });
+
+  // При смене раздела приводим activeSubTab к валидной подвкладке этого раздела
+  useEffect(() => {
+    const valid = getAppSubRouteMeta(activePage, activeSubTab);
+    if (!valid) {
+      const def = DEFAULT_SUB_TAB[activePage] ?? null;
+      if (activeSubTab !== def) setActiveSubTab(def);
+    }
+  }, [activePage, activeSubTab]);
   const [selectedWeek, setSelectedWeek] = useState<number | undefined>(undefined);
   const [actualCurrentWeek, setActualCurrentWeek] = useState<number | undefined>(() => {
     const raw = localStorage.getItem('etis_actual_week');
@@ -257,8 +282,9 @@ export function App() {
       nextPath = getAppRoutePath('search');
       titleSection = 'Поиск';
     } else {
-      nextPath = getAppRoutePath(activePage);
-      titleSection = getAppRouteMeta(activePage)?.title ?? 'Личный кабинет';
+      const subMeta = getAppSubRouteMeta(activePage, activeSubTab);
+      nextPath = getAppRoutePath(activePage, subMeta?.id ?? null);
+      titleSection = subMeta?.title ?? getAppRouteMeta(activePage)?.title ?? 'Личный кабинет';
 
       if (timetableModal) {
         titleSection = MODAL_TIMETABLE_TITLES[timetableModal] ?? titleSection;
@@ -296,6 +322,7 @@ export function App() {
     notificationsOpen,
     searchOpen,
     activePage,
+    activeSubTab,
     timetableModal,
     teacherTtName,
     activeEvalRef,
@@ -322,17 +349,24 @@ export function App() {
       setSearchOpen(route?.id === 'search');
 
       if (route?.kind === 'page') {
+        const nextPage = route.id as PageId;
+        const nextSub =
+          resolveAppSubRouteFromPath(window.location.pathname)?.id ??
+          DEFAULT_SUB_TAB[nextPage] ??
+          null;
         setActiveSubjectPair(null);
         setActiveThemeRef(null);
         setActiveSectionSubjectRef(null);
         setActiveEvalRef(null);
-        setActivePage(route.id as PageId);
+        setActivePage(nextPage);
+        setActiveSubTab(nextSub);
       } else if (!route || route.kind === 'auth') {
         setActiveSubjectPair(null);
         setActiveThemeRef(null);
         setActiveSectionSubjectRef(null);
         setActiveEvalRef(null);
         setActivePage('timetable');
+        setActiveSubTab(null);
       }
     };
 
@@ -1757,6 +1791,15 @@ export function App() {
                 semesterLoading={marksQuery.isFetching && marksQuery.isPlaceholderData}
                 selectedTerm={selectedTerm ?? marksQuery.data.currentSession}
                 onSelectTerm={setSelectedTerm}
+                activeSubTab={
+                  activeSubTab === 'sessions' ||
+                  activeSubTab === 'semester' ||
+                  activeSubTab === 'rating' ||
+                  activeSubTab === 'diploma'
+                    ? activeSubTab
+                    : 'semester'
+                }
+                onSubTabChange={(tab) => setActiveSubTab(tab)}
                 onOpenTheme={(href, title) => setActiveThemeRef({ href, title })}
                 onDiplomaGpaLoaded={(val) =>
                   setLocalData((prev) => (prev.diplomaGpa === val ? prev : { ...prev, diplomaGpa: val }))
@@ -1783,6 +1826,8 @@ export function App() {
           <SectionsView
             key={activePage}
             page={activePage}
+            activeSubTab={activeSubTab}
+            onSubTabChange={(sub) => setActiveSubTab(sub)}
             messagesPage={messagesQuery.data}
             announces={announcesQuery.data ?? []}
             messagesLoading={messagesLoading}

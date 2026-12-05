@@ -83,6 +83,8 @@ import { RebornEmptyState } from './RebornEmptyState';
 
 interface SectionsViewProps {
   page: Exclude<PageId, 'timetable' | 'marks'>;
+  activeSubTab?: string | null;
+  onSubTabChange?: (subTab: string) => void;
   messagesPage?: IMessagesPage;
   announces: IMessage[];
   messagesLoading?: boolean;
@@ -319,6 +321,8 @@ function RenderGenericBlocks({
 
 export function SectionsView({
   page,
+  activeSubTab,
+  onSubTabChange,
   messagesPage,
   announces,
   messagesLoading,
@@ -338,7 +342,20 @@ export function SectionsView({
 }: SectionsViewProps) {
   const queryClient = useQueryClient();
   const [query, setQuery] = useState('');
-  const [tpMode, setTpMode] = useState('short');
+  const validTpIds = useMemo(() => new Set(TEACH_PLAN_MODES.map((m) => m.id)), []);
+  const resolvedTpMode =
+    page === 'teach-plan' && activeSubTab && validTpIds.has(activeSubTab) ? activeSubTab : null;
+  const [localTpMode, setLocalTpMode] = useState(resolvedTpMode ?? 'short');
+  const tpMode = resolvedTpMode ?? localTpMode;
+  const setTpMode = (next: string) => {
+    setLocalTpMode(next);
+    if (page === 'teach-plan') onSubTabChange?.(next);
+  };
+  useEffect(() => {
+    if (resolvedTpMode && resolvedTpMode !== localTpMode) {
+      setLocalTpMode(resolvedTpMode);
+    }
+  }, [resolvedTpMode, localTpMode]);
   const [tpSearchOpen, setTpSearchOpen] = useState(false);
   const [subHref, setSubHref] = useState<string | undefined>(undefined);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -2001,7 +2018,17 @@ export function SectionsView({
     );
   }
   if (isLibrary) {
-    return <LibrarySection demoMode={demoMode} />;
+    const libMode =
+      activeSubTab === 'recommend' || activeSubTab === 'catalog' || activeSubTab === 'history'
+        ? activeSubTab
+        : null;
+    return (
+      <LibrarySection
+        demoMode={demoMode}
+        activeMode={libMode}
+        onModeChange={(next) => onSubTabChange?.(next)}
+      />
+    );
   }
   if (isCertificates) {
     return <CertificatesSection demoMode={demoMode} />;

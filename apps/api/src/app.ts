@@ -19,6 +19,7 @@ import {
   parseTeachPlanDetails,
   parseTimeTable,
   resolveAppRouteFromPath,
+  resolveAppSubRouteFromPath,
 } from '@etis-pwa/core';
 import {
   fetchEtisBinary,
@@ -718,7 +719,12 @@ function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerB
           `<div id="root"><main style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 16px"><h1>Поиск расписания ПГНИУ без входа</h1><p>${guestDesc}</p><p><a href="/">О проекте ЕТИС EVOLVED</a> · <a href="/app/">Войти в личный кабинет ЕТИС</a></p></main></div>`,
         );
     } else {
-      const title = matched ? formatAppDocumentTitle(matched.title) : formatAppDocumentTitle();
+      const subMatched = resolveAppSubRouteFromPath(reqUrl.pathname);
+      const title = subMatched
+        ? formatAppDocumentTitle(subMatched.title)
+        : matched
+          ? formatAppDocumentTitle(matched.title)
+          : formatAppDocumentTitle();
       html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`);
     }
 

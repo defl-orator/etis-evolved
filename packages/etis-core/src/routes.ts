@@ -1,11 +1,19 @@
 export type AppRouteKind = 'page' | 'modal' | 'auth';
 
+export interface AppSubRouteMeta {
+  id: string;
+  slug: string;
+  title: string;
+  aliases?: string[];
+}
+
 export interface AppRouteMeta {
   id: string;
   slug: string;
   title: string;
   kind: AppRouteKind;
   aliases?: string[];
+  subRoutes?: AppSubRouteMeta[];
 }
 
 export const APP_BRAND_TITLE = 'ЕТИС EVOLVED';
@@ -13,8 +21,33 @@ export const APP_BRAND_TITLE = 'ЕТИС EVOLVED';
 export const APP_ROUTES: AppRouteMeta[] = [
   // Основные разделы
   { id: 'timetable', slug: 'schedule', title: 'Расписание', kind: 'page', aliases: ['timetable'] },
-  { id: 'marks', slug: 'marks', title: 'Мои оценки', kind: 'page', aliases: ['grades', 'signs'] },
-  { id: 'teach-plan', slug: 'teach-plan', title: 'Учебный план', kind: 'page', aliases: ['plan'] },
+  {
+    id: 'marks',
+    slug: 'marks',
+    title: 'Мои оценки',
+    kind: 'page',
+    aliases: ['grades', 'signs'],
+    subRoutes: [
+      { id: 'semester', slug: 'semester', title: 'Оценки в семестре', aliases: ['current'] },
+      { id: 'sessions', slug: 'sessions', title: 'Оценки за сессии', aliases: ['session'] },
+      { id: 'rating', slug: 'rating', title: 'Итоговый рейтинг' },
+      { id: 'diploma', slug: 'diploma', title: 'Оценки в диплом', aliases: ['diplom'] },
+    ],
+  },
+  {
+    id: 'teach-plan',
+    slug: 'teach-plan',
+    title: 'Учебный план',
+    kind: 'page',
+    aliases: ['plan'],
+    subRoutes: [
+      { id: 'short', slug: 'short', title: 'Учебный план — Кратко' },
+      { id: 'advanced', slug: 'advanced', title: 'Учебный план — Подробно', aliases: ['detailed'] },
+      { id: 'fcl', slug: 'fcl', title: 'Факультативы — Учебный план', aliases: ['facultatives'] },
+      { id: 'ebl', slug: 'ebl', title: 'Элективы — Учебный план', aliases: ['electives'] },
+      { id: 'choose_dis', slug: 'choose-dis', title: 'Дисциплины по выбору — Учебный план', aliases: ['choose_dis'] },
+    ],
+  },
 
   // Информация
   { id: 'announces', slug: 'announces', title: 'Объявления', kind: 'page' },
@@ -28,7 +61,17 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { id: 'pe-slots', slug: 'pe', title: 'Запись на физкультуру', kind: 'page', aliases: ['pe-slots'] },
 
   // Ресурсы
-  { id: 'library', slug: 'library', title: 'Библиотека', kind: 'page' },
+  {
+    id: 'library',
+    slug: 'library',
+    title: 'Библиотека',
+    kind: 'page',
+    subRoutes: [
+      { id: 'recommend', slug: 'recommend', title: 'Рекомендуемая литература — Библиотека' },
+      { id: 'catalog', slug: 'catalog', title: 'Поиск по каталогу — Библиотека' },
+      { id: 'history', slug: 'history', title: 'История выдач — Библиотека' },
+    ],
+  },
   { id: 'resources', slug: 'resources', title: 'Электронные ресурсы', kind: 'page', aliases: ['electronic-resources'] },
   { id: 'advice', slug: 'advice', title: 'Рекомендации и советы', kind: 'page' },
   { id: 'edu-standard', slug: 'edu-standard', title: 'Образовательный стандарт', kind: 'page' },
@@ -82,19 +125,49 @@ export function extractAppSlug(pathname: string): string {
   return '';
 }
 
+export function extractAppSubSlug(pathname: string): string {
+  const clean = pathname.replace(/\/+$/, '');
+  if (!clean.startsWith('/app/')) return '';
+  const parts = clean.slice('/app/'.length).split('/');
+  return (parts[1] ?? '').toLowerCase();
+}
+
 export function resolveAppRouteFromPath(pathname: string): AppRouteMeta | null {
   const slug = extractAppSlug(pathname);
   if (!slug) return null;
   return ROUTE_BY_SLUG.get(slug) ?? null;
 }
 
+export function resolveAppSubRouteFromPath(pathname: string): AppSubRouteMeta | null {
+  const route = resolveAppRouteFromPath(pathname);
+  if (!route?.subRoutes?.length) return null;
+  const subSlug = extractAppSubSlug(pathname);
+  if (!subSlug) return null;
+  return (
+    route.subRoutes.find(
+      (s) => s.slug === subSlug || s.id === subSlug || Boolean(s.aliases?.includes(subSlug)),
+    ) ?? null
+  );
+}
+
 export function getAppRouteMeta(id: string): AppRouteMeta | undefined {
   return ROUTE_BY_ID.get(id);
 }
 
-export function getAppRoutePath(id: string): string {
+export function getAppSubRouteMeta(routeId: string, subId?: string | null): AppSubRouteMeta | undefined {
+  if (!subId) return undefined;
+  const route = ROUTE_BY_ID.get(routeId);
+  if (!route?.subRoutes?.length) return undefined;
+  return route.subRoutes.find(
+    (s) => s.id === subId || s.slug === subId || Boolean(s.aliases?.includes(subId)),
+  );
+}
+
+export function getAppRoutePath(id: string, subId?: string | null): string {
   const meta = ROUTE_BY_ID.get(id);
-  return meta ? `/app/${meta.slug}` : '/app/schedule';
+  if (!meta) return '/app/schedule';
+  const sub = getAppSubRouteMeta(id, subId);
+  return sub ? `/app/${meta.slug}/${sub.slug}` : `/app/${meta.slug}`;
 }
 
 export function formatAppDocumentTitle(sectionTitle?: string | null): string {

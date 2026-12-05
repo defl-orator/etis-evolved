@@ -43,6 +43,8 @@ interface MarksViewProps {
   semesterLoading?: boolean;
   selectedTerm?: number;
   onSelectTerm?: (term: number) => void;
+  activeSubTab?: GradesTab | null;
+  onSubTabChange?: (tab: GradesTab) => void;
   onOpenTheme?: (href: string, title: string) => void;
   onDiplomaGpaLoaded?: (val: string) => void;
   settings: RebornSettings;
@@ -259,12 +261,24 @@ export function MarksView({
   semesterLoading,
   selectedTerm,
   onSelectTerm,
+  activeSubTab,
+  onSubTabChange,
   onOpenTheme,
   onDiplomaGpaLoaded,
   settings,
   demoMode,
 }: MarksViewProps) {
-  const [subTab, setSubTab] = useState<GradesTab>('semester');
+  const [localSubTab, setLocalSubTab] = useState<GradesTab>(activeSubTab ?? 'semester');
+  const subTab: GradesTab = activeSubTab ?? localSubTab;
+  const setSubTab = (next: GradesTab) => {
+    setLocalSubTab(next);
+    onSubTabChange?.(next);
+  };
+  useEffect(() => {
+    if (activeSubTab && activeSubTab !== localSubTab) {
+      setLocalSubTab(activeSubTab);
+    }
+  }, [activeSubTab, localSubTab]);
   const [localSem, setLocalSem] = useState<number>(marks.currentSession || 1);
   const selectedSem = selectedTerm ?? localSem;
   const handleSelectSem = (sem: number) => {
