@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
+  Calculator,
   ChartLineUp,
   Export,
   FolderOpen,
@@ -286,6 +287,8 @@ export function MarksView({
     onSelectTerm?.(sem);
   };
   const [searchOpen, setSearchOpen] = useState(false);
+  const [simMode, setSimMode] = useState(false);
+  const [simScores, setSimScores] = useState<Record<string, number>>({});
   const [query, setQuery] = useState('');
   const searchInputRef = useRef<HTMLInputElement | null>(null);
   const topTabsRef = useCenterActiveTab([subTab]);
@@ -725,13 +728,22 @@ export function MarksView({
                 })}
               </div>
 
-              <div className={`semester-actions-inner-pill ${topSubjects.length === 0 ? 'single' : ''}`}>
+              <div className="semester-actions-inner-pill">
                 <button
                   type="button"
                   onClick={() => setSearchOpen(true)}
                   title="Поиск по предметам и темам (Ctrl+F)"
                 >
                   <MagnifyingGlass size={16} weight="regular" />
+                </button>
+                <span className="pill-sep" />
+                <button
+                  type="button"
+                  onClick={() => setSimMode((v) => !v)}
+                  title="Симулятор баллов («что если»)"
+                  style={simMode ? { color: 'var(--color-accent-primary)' } : undefined}
+                >
+                  <Calculator size={16} weight={simMode ? 'fill' : 'regular'} />
                 </button>
                 {topSubjects.length > 0 && (
                   <>
@@ -857,6 +869,36 @@ export function MarksView({
       {/* Вкладка 2: Оценки в семестре (1-в-1 как в ЕТИС REBORN!) */}
       {subTab === 'semester' && (
         <div key={`marks-sem-${selectedSem}`} className="reborn-stagger tt-days-stack">
+          {simMode && (
+            <div className="reborn-card sim-banner">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                <Calculator size={18} weight="fill" color="var(--color-accent-primary)" />
+                <span style={{ fontSize: '0.86rem', fontWeight: 600 }}>
+                  Симулятор баллов — введите прогноз по КТ для расчёта итоговой оценки
+                </span>
+              </div>
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                {Object.keys(simScores).length > 0 && (
+                  <button
+                    type="button"
+                    className="btn-soft-accent"
+                    style={{ padding: '5px 10px', fontSize: '0.8rem' }}
+                    onClick={() => setSimScores({})}
+                  >
+                    Сбросить
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn-soft-accent"
+                  style={{ padding: '5px 10px', fontSize: '0.8rem' }}
+                  onClick={() => setSimMode(false)}
+                >
+                  Готово
+                </button>
+              </div>
+            </div>
+          )}
           {semesterLoading ? (
             <MarksSkeletonList />
           ) : (
@@ -881,13 +923,25 @@ export function MarksView({
               {filteredCurrent.map((subject) => {
                 // Динамический подсчёт текущего и максимального балла ТОЛЬКО по рейтинговым КТ
                 // (исключаем входное тестирование и КТ с макс. баллом в рейтинг = 0, как в Reborn!)
-                const ratingGradedCheckpoints = subject.checkpoints.filter(
-                  (cp) =>
-                    !cp.isUnknown &&
-                    cp.maxScore > 0 &&
-                    !/входн/i.test(cp.theme) &&
-                    !/входн/i.test(cp.controlType ?? ''),
-                );
+                const ratingGradedCheckpoints = subject.checkpoints
+                  .map((cp, idx) => {
+                    const simKey = `${subject.id}:${idx}`;
+                    const simVal = simMode ? simScores[simKey] : undefined;
+                    if (simVal !== undefined) {
+                      return { ...cp, points: simVal, isUnknown: false, isAbsent: false };
+                    }
+                    return cp;
+                  })
+                  .filter(
+                    (cp) =>
+                      !cp.isUnknown &&
+                      cp.maxScore > 0 &&
+                      !/входн/i.test(cp.theme) &&
+                      !/входн/i.test(cp.controlType ?? ''),
+                  );
+                const hasSimulatedInSubject =
+                  simMode &&
+                  subject.checkpoints.some((_, idx) => simScores[`${subject.id}:${idx}`] !== undefined);
                 const hasAnyGrades = ratingGradedCheckpoints.length > 0;
                 const calculatedCurrent = Math.round(
                   ratingGradedCheckpoints.reduce((acc, cp) => acc + (cp.isAbsent ? 0 : cp.points), 0) * 10,
@@ -914,7 +968,11 @@ export function MarksView({
                     style={{ background: pillStyle.bg, color: pillStyle.color }}
                     tabIndex={0}
                   >
-                    <span>{showEmptyPill ? 'Нет оценок' : `${finalPoints} / ${finalMax}`}</span>
+                    <span>
+                      {showEmptyPill
+                        ? 'Нет оценок'
+                        : `${hasSimulatedInSubject ? '~' : ''}${finalPoints} / ${finalMax}`}
+                    </span>
                     {tooltipMeta && (
                       <div className="reborn-score-tooltip" role="tooltip">
                         <strong style={{ color: tooltipMeta.markColor }}>{tooltipMeta.mark}</strong>
@@ -950,24 +1008,53 @@ export function MarksView({
                           ) : (
                             <span className="topic-link">{cp.theme}</span>
                           )}
-                          <div className="reborn-tooltip-host">
-                            <button
-                              type="button"
-                              className={`cp-score-pill ${cp.isUnknown ? 'unknown' : ''} ${clickable ? 'clickable' : ''}`}
-                              style={{ background: badge.bg, color: badge.color, border: 'none' }}
-                              disabled={!clickable}
-                              onClick={() => openPointUpdates(subject.name, cp)}
-                            >
-                              {cp.isAbsent ? 'н' : cp.isUnknown ? 'Неизвестно' : cp.points}
-                            </button>
-                            {hasScoreTooltip && (
-                              <div className="reborn-score-tooltip" role="tooltip">
-                                {badge.mark && <strong style={{ color: badge.color }}>{badge.mark}</strong>}
-                                {badge.mark && <span className="reborn-tooltip-dot">•</span>}
-                                <span>{cp.points} из {cp.maxScore}</span>
-                              </div>
-                            )}
-                          </div>
+                          {simMode && cp.maxScore > 0 && !/входн/i.test(cp.theme) ? (
+                            <div className="sim-input-wrap">
+                              <input
+                                type="number"
+                                min={0}
+                                max={cp.maxScore}
+                                step="0.5"
+                                className="sim-score-input"
+                                placeholder={cp.isUnknown ? '0' : String(cp.isAbsent ? 0 : cp.points)}
+                                value={simScores[`${subject.id}:${idx}`] ?? ''}
+                                onChange={(e) => {
+                                  const raw = e.target.value;
+                                  const key = `${subject.id}:${idx}`;
+                                  setSimScores((prev) => {
+                                    if (raw === '') {
+                                      const next = { ...prev };
+                                      delete next[key];
+                                      return next;
+                                    }
+                                    const num = Math.max(0, Math.min(cp.maxScore, Number(raw)));
+                                    if (!Number.isFinite(num)) return prev;
+                                    return { ...prev, [key]: num };
+                                  });
+                                }}
+                              />
+                              <span className="sim-max-label">/ {cp.maxScore}</span>
+                            </div>
+                          ) : (
+                            <div className="reborn-tooltip-host">
+                              <button
+                                type="button"
+                                className={`cp-score-pill ${cp.isUnknown ? 'unknown' : ''} ${clickable ? 'clickable' : ''}`}
+                                style={{ background: badge.bg, color: badge.color, border: 'none' }}
+                                disabled={!clickable}
+                                onClick={() => openPointUpdates(subject.name, cp)}
+                              >
+                                {cp.isAbsent ? 'н' : cp.isUnknown ? 'Неизвестно' : cp.points}
+                              </button>
+                              {hasScoreTooltip && (
+                                <div className="reborn-score-tooltip" role="tooltip">
+                                  {badge.mark && <strong style={{ color: badge.color }}>{badge.mark}</strong>}
+                                  {badge.mark && <span className="reborn-tooltip-dot">•</span>}
+                                  <span>{cp.points} из {cp.maxScore}</span>
+                                </div>
+                              )}
+                            </div>
+                          )}
                         </div>
                       );
                     })}

@@ -370,6 +370,16 @@ export function GlobalSearchModal({
   const [ttError, setTtError] = useState<string | null>(null);
   const [expandedGroupsId, setExpandedGroupsId] = useState<string | null>(null);
   const ttReqIdRef = useRef(0);
+  const autoOpenedGuestRef = useRef(false);
+
+  // В гостевом режиме (без входа) сразу открываем закреплённое расписание группы/преподавателя
+  useEffect(() => {
+    if (!guestOnly || autoOpenedGuestRef.current || activeTarget || pinnedGuest.length === 0) {
+      return;
+    }
+    autoOpenedGuestRef.current = true;
+    void loadTargetTimetable(pinnedGuest[0], defaultWeek);
+  }, [guestOnly, pinnedGuest, activeTarget, defaultWeek]);
 
   useEffect(() => {
     if (mainTab !== 'schedule') return;

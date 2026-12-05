@@ -5,6 +5,8 @@ import {
   BellRinging,
   CalendarBlank,
   CalendarDots,
+  CaretLeft,
+  CaretRight,
   ChartPieSlice,
   ChatCenteredText,
   Check,
@@ -212,6 +214,12 @@ export function TimetableView({
   onOpenEval,
 }: TimetableViewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [monthCalOpen, setMonthCalOpen] = useState(false);
+  const [monthCalView, setMonthCalView] = useState(() => {
+    const d = new Date();
+    return { year: d.getFullYear(), month: d.getMonth() };
+  });
+  const [pendingSelectIso, setPendingSelectIso] = useState<string | null>(null);
   const [moreStatus, setMoreStatus] = useState<'idle' | 'loading' | 'done'>('idle');
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(() => {
     const idx = timetable.days.findIndex((d) => d.isToday);
@@ -243,10 +251,18 @@ export function TimetableView({
   }, []);
 
   useEffect(() => {
+    if (pendingSelectIso) {
+      const idx = timetable.days.findIndex((d) => d.isoDate === pendingSelectIso);
+      if (idx >= 0) {
+        setSelectedDayIndex(idx);
+        setPendingSelectIso(null);
+        return;
+      }
+    }
     const todayIdx = timetable.days.findIndex((d) => d.isToday);
     if (todayIdx >= 0) setSelectedDayIndex(todayIdx);
     else setSelectedDayIndex(0);
-  }, [timetable.week, timetable.days]);
+  }, [timetable.week, timetable.days, pendingSelectIso]);
 
   useEffect(() => {
     if (isWeekFetching) {
@@ -820,31 +836,183 @@ export function TimetableView({
         </div>
       </div>
 
-      {/* Режим «По дням» */}
-      {settings.scheduleViewMode === 'day' && enrichedDays.length > 0 && (
-        <div className="segmented-capsule" ref={dayTabsRef} style={{ padding: 4 }}>
-          {enrichedDays.map((d, idx) => {
-            const shortName = d.weekday.slice(0, 2);
-            const active = idx === selectedDayIndex;
-            const showSep = idx > 0 && idx !== selectedDayIndex && idx - 1 !== selectedDayIndex;
-            return (
-              <div key={d.weekday} style={{ display: 'contents' }}>
-                {showSep && <span className="tab-sep" />}
-                <button
-                  className={`segment-btn ${active ? 'active' : ''}`}
-                  style={{ padding: '7px 6px', fontSize: '0.84rem' }}
-                  onClick={() => setSelectedDayIndex(idx)}
-                >
-                  {shortName}
-                  {d.pairs.length > 0 && !active && (
-                    <span className="day-mini-count">{d.pairs.length}</span>
-                  )}
-                </button>
+      {/* Режим «По дням» + выпадающий мини-календарь месяца (как ETIS-mobile MonthCalendar) */}
+      {settings.scheduleViewMode === 'day' && enrichedDays.length > 0 && (() => {
+        const selectedDayIso = enrichedDays[selectedDayIndex]?.isoDate ?? todayIso;
+        const noteDatesSet = new Set(
+          notes
+            .filter((n) => !n.done && n.isoDate)
+            .map((n) => n.isoDate as string),
+        );
+        const weekPairDatesSet = new Set(
+          enrichedDays.filter((d) => d.pairs.length > 0 && d.isoDate).map((d) => d.isoDate as string),
+        );
+
+        // Опорный понедельник текущей открытой недели для прыжка на любую дату месяца
+        const firstIsoDay = enrichedDays.find((d) => d.isoDate);
+        const WEEKDAY_OFFSET: Record<string, number> = {
+          Понедельник: 0,
+          Вторник: 1,
+          Среда: 2,
+          Четверг: 3,
+          Пятница: 4,
+          Суббота: 5,
+          Воскресенье: 6,
+        };
+        const currentWeekMonday = (() => {
+          if (firstIsoDay?.isoDate) {
+            const m = firstIsoDay.isoDate.match(/^(\d{4})-(\d{2})-(\d{2})/);
+            if (m) {
+              const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+              const off = WEEKDAY_OFFSET[firstIsoDay.weekday] ?? (d.getDay() + 6) % 7;
+              return new Date(d.getFullYear(), d.getMonth(), d.getDate() - off);
+            }
+          }
+          const d = new Date();
+          return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7));
+        })();
+
+        const MONTHS_NOM = [
+          'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
+          'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь',
+        ];
+        const firstOfMonth = new Date(monthCalView.year, monthCalView.month, 1);
+        const startOffset = (firstOfMonth.getDay() + 6) % 7;
+        const daysInMonth = new Date(monthCalView.year, monthCalView.month + 1, 0).getDate();
+        const calCells: Array<{ iso: string; dayNum: number } | null> = [
+          ...Array.from({ length: startOffset }, () => null),
+          ...Array.from({ length: daysInMonth }, (_, i) => {
+            const dayNum = i + 1;
+            const iso = `${monthCalView.year}-${String(monthCalView.month + 1).padStart(2, '0')}-${String(dayNum).padStart(2, '0')}`;
+            return { iso, dayNum };
+          }),
+        ];
+
+        const handlePickCalendarDate = (iso: string) => {
+          const m = iso.match(/^(\d{4})-(\d{2})-(\d{2})/);
+          if (!m) return;
+          const targetDate = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+          const targetDow = (targetDate.getDay() + 6) % 7;
+          const targetMon = new Date(targetDate.getFullYear(), targetDate.getMonth(), targetDate.getDate() - targetDow);
+          const diffWeeks = Math.round(
+            (targetMon.getTime() - currentWeekMonday.getTime()) / (7 * 24 * 60 * 60 * 1000),
+          );
+          const nextWeek = Math.max(
+            timetable.weekInfo.first,
+            Math.min(timetable.weekInfo.last, timetable.week + diffWeeks),
+          );
+          setMonthCalOpen(false);
+          if (nextWeek === timetable.week) {
+            const idx = enrichedDays.findIndex((d) => d.isoDate === iso);
+            setSelectedDayIndex(idx >= 0 ? idx : Math.min(targetDow, enrichedDays.length - 1));
+          } else {
+            setPendingSelectIso(iso);
+            onSelectWeek(nextWeek);
+          }
+        };
+
+        return (
+          <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <div className="segmented-capsule" ref={dayTabsRef} style={{ padding: 4, flex: 1, minWidth: 0 }}>
+                {enrichedDays.map((d, idx) => {
+                  const shortName = d.weekday.slice(0, 2);
+                  const active = idx === selectedDayIndex;
+                  const showSep = idx > 0 && idx !== selectedDayIndex && idx - 1 !== selectedDayIndex;
+                  return (
+                    <div key={d.weekday} style={{ display: 'contents' }}>
+                      {showSep && <span className="tab-sep" />}
+                      <button
+                        className={`segment-btn ${active ? 'active' : ''}`}
+                        style={{ padding: '7px 6px', fontSize: '0.84rem' }}
+                        onClick={() => setSelectedDayIndex(idx)}
+                      >
+                        {shortName}
+                        {d.pairs.length > 0 && !active && (
+                          <span className="day-mini-count">{d.pairs.length}</span>
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-            );
-          })}
-        </div>
-      )}
+              <button
+                type="button"
+                className={`round-icon-btn ${monthCalOpen ? 'active' : ''}`}
+                style={{ flexShrink: 0, width: 38, height: 38 }}
+                onClick={() => setMonthCalOpen((v) => !v)}
+                title="Календарь месяца"
+              >
+                <CalendarDots size={18} weight={monthCalOpen ? 'fill' : 'regular'} />
+              </button>
+            </div>
+
+            {monthCalOpen && (
+              <div className="reborn-card month-cal-card">
+                <div className="month-cal-head">
+                  <button
+                    type="button"
+                    className="round-icon-btn"
+                    onClick={() =>
+                      setMonthCalView((prev) =>
+                        prev.month === 0
+                          ? { year: prev.year - 1, month: 11 }
+                          : { year: prev.year, month: prev.month - 1 },
+                      )
+                    }
+                    title="Предыдущий месяц"
+                  >
+                    <CaretLeft size={16} weight="bold" />
+                  </button>
+                  <strong>
+                    {MONTHS_NOM[monthCalView.month]} {monthCalView.year}
+                  </strong>
+                  <button
+                    type="button"
+                    className="round-icon-btn"
+                    onClick={() =>
+                      setMonthCalView((prev) =>
+                        prev.month === 11
+                          ? { year: prev.year + 1, month: 0 }
+                          : { year: prev.year, month: prev.month + 1 },
+                      )
+                    }
+                    title="Следующий месяц"
+                  >
+                    <CaretRight size={16} weight="bold" />
+                  </button>
+                </div>
+                <div className="month-cal-weekdays">
+                  {['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'].map((w) => (
+                    <span key={w}>{w}</span>
+                  ))}
+                </div>
+                <div className="month-cal-grid">
+                  {calCells.map((cell, i) =>
+                    cell ? (
+                      <button
+                        key={cell.iso}
+                        type="button"
+                        className={`month-cal-cell ${cell.iso === selectedDayIso ? 'is-selected' : ''} ${cell.iso === todayIso ? 'is-today' : ''}`}
+                        onClick={() => handlePickCalendarDate(cell.iso)}
+                      >
+                        <span>{cell.dayNum}</span>
+                        {(weekPairDatesSet.has(cell.iso) || noteDatesSet.has(cell.iso)) && (
+                          <span
+                            className={`month-cal-dot ${noteDatesSet.has(cell.iso) ? 'is-deadline' : ''}`}
+                          />
+                        )}
+                      </button>
+                    ) : (
+                      <span key={`empty-${i}`} />
+                    ),
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        );
+      })()}
 
       <div ref={daysContainerRef} className="tt-swipe-zone">
       <div key={`tt-week-${timetable.week}-${settings.scheduleViewMode}`} className="reborn-stagger tt-days-stack">
