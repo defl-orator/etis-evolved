@@ -24,7 +24,6 @@ import {
   parseSubjectOrThemePage,
   parseTeachersPage,
   parseTeacherStatsPage,
-  parseTimeTable,
   parseVisitsJournalPage,
   parseVisitsPairPage,
   type IGuestAudience,
@@ -40,24 +39,99 @@ import { kvDelete, kvGet, kvPut, sha256Hex, type WorkerBindings } from './kv.ts'
 export type { WorkerBindings };
 
 const SESSION_COOKIE = 'etis_session';
-const PSUTECH_BASE = 'https://psutech.damego.ru/api';
 const REBORN_FIREBASE_DB_URL = 'https://etisreborn-fab19-default-rtdb.europe-west1.firebasedatabase.app';
 
-const FALLBACK_FACULTIES: IGuestFaculty[] = [
-  { id: '1', name: 'Механико-математический факультет' },
-  { id: '2', name: 'Физический факультет' },
-  { id: '3', name: 'Химический факультет' },
-  { id: '4', name: 'Биологический факультет' },
-  { id: '5', name: 'Геологический факультет' },
-  { id: '6', name: 'Географический факультет' },
-  { id: '7', name: 'Историко-политологический факультет' },
-  { id: '8', name: 'Филологический факультет' },
-  { id: '9', name: 'Юридический факультет' },
-  { id: '10', name: 'Экономический факультет' },
-  { id: '11', name: 'Факультет современных иностранных языков и литератур' },
-  { id: '12', name: 'Философско-социологический факультет' },
-  { id: '13', name: 'Институт компьютерных наук и технологий (ИКНТ)' },
+const PSU_FACULTIES: IGuestFaculty[] = [
+  { id: 'ФМ', name: 'Физико-математический институт (Мехмат / Физфак)' },
+  { id: 'ИКНТ', name: 'Институт компьютерных наук и технологий (ИКНТ)' },
+  { id: 'ХМ', name: 'Химический факультет' },
+  { id: 'БЛ', name: 'Биологический факультет' },
+  { id: 'ГЛ', name: 'Геологический факультет' },
+  { id: 'ГР', name: 'Географический факультет' },
+  { id: 'ИП', name: 'Историко-политологический факультет' },
+  { id: 'ФК', name: 'Филологический факультет' },
+  { id: 'ЮР', name: 'Юридический факультет' },
+  { id: 'ЭК', name: 'Экономический факультет' },
+  { id: 'СФ', name: 'Факультет современных иностранных языков и литератур' },
+  { id: 'ФС', name: 'Философско-социологический факультет' },
+  { id: 'КП', name: 'Колледж профессионального образования (КПО)' },
+  { id: 'ЛЦ', name: 'Лицей ПГНИУ' },
+  { id: 'ПГУ', name: 'Общеуниверситетские и межфакультетские группы' },
 ];
+
+const FACULTY_PREFIX_ALIASES: Record<string, string> = {
+  ИТ: 'ИКНТ',
+  ИКНТ: 'ИКНТ',
+  ФМ: 'ФМ',
+  ММ: 'ФМ',
+  ФЗ: 'ФМ',
+  ХМ: 'ХМ',
+  БЛ: 'БЛ',
+  ГЛ: 'ГЛ',
+  ГР: 'ГР',
+  ИП: 'ИП',
+  ФК: 'ФК',
+  ФЛ: 'ФК',
+  ЮР: 'ЮР',
+  ЭК: 'ЭК',
+  СФ: 'СФ',
+  ФС: 'ФС',
+  КП: 'КП',
+  ЛЦ: 'ЛЦ',
+  ПГУ: 'ПГУ',
+};
+
+const FACULTY_NAME_BY_ID = new Map(PSU_FACULTIES.map((f) => [f.id, f.name]));
+
+const PAIR_END_BY_START: Record<string, { pos: number; end: string }> = {
+  '08:00': { pos: 1, end: '09:35' },
+  '09:45': { pos: 2, end: '11:20' },
+  '11:30': { pos: 3, end: '13:05' },
+  '13:30': { pos: 4, end: '15:05' },
+  '15:15': { pos: 5, end: '16:50' },
+  '17:00': { pos: 6, end: '18:35' },
+  '18:45': { pos: 7, end: '20:15' },
+  '20:25': { pos: 8, end: '21:55' },
+};
+
+const WEEKDAYS_MON_SAT = [
+  'Понедельник',
+  'Вторник',
+  'Среда',
+  'Четверг',
+  'Пятница',
+  'Суббота',
+] as const;
+
+function getCurrentEduYear(now = new Date()): number {
+  const year = now.getFullYear();
+  const sept1 = new Date(year, 8, 1);
+  // Понедельник недели, содержащей 1 сентября
+  const dow = (sept1.getDay() + 6) % 7;
+  const academicStart = new Date(year, 8, 1 - dow);
+  if (now >= academicStart) return year;
+  return year - 1;
+}
+
+function getCurrentEduWeek(now = new Date()): number {
+  const eduYear = getCurrentEduYear(now);
+  const sept1 = new Date(eduYear, 8, 1);
+  const dow = (sept1.getDay() + 6) % 7;
+  const firstMonday = new Date(eduYear, 8, 1 - dow);
+  const diffDays = Math.floor((now.getTime() - firstMonday.getTime()) / (24 * 60 * 60 * 1000));
+  const week = Math.floor(diffDays / 7) + 1;
+  return Math.max(1, Math.min(47, week));
+}
+
+function hashAudienceId(name: string): number {
+  let h = 2166136261;
+  const clean = name.trim().toLowerCase();
+  for (let i = 0; i < clean.length; i++) {
+    h ^= clean.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return 100_000 + ((h >>> 0) % 899_900_000);
+}
 
 function readSession(c: Parameters<typeof getCookie>[0]): string | null {
   const raw = getCookie(c, SESSION_COOKIE);
@@ -73,53 +147,7 @@ function readSession(c: Parameters<typeof getCookie>[0]): string | null {
 let cachedPsuTeachers: IGuestTeacher[] | null = null;
 let cachedPsuTeachersAt = 0;
 const TEACHERS_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
-
-interface IndexedAudienceEntry {
-  id: number;
-  name: string;
-  building: string;
-  byWeek: Map<number, Map<string, IPair[]>>;
-}
-
-const indexedAudiencesByKey = new Map<string, IndexedAudienceEntry>();
-const indexedAudiencesById = new Map<number, IndexedAudienceEntry>();
-let nextIndexedAudienceId = 900_001;
-
-function indexAudiencesFromTimetable(tt: ITimeTable): void {
-  for (const day of tt.days) {
-    for (const pair of day.pairs) {
-      const rawAud = (pair.audience || '').trim();
-      if (!rawAud || /дистанц/i.test(rawAud)) continue;
-      const cleanName = rawAud.replace(/^ауд\.?\s*/i, '').trim();
-      if (!cleanName) continue;
-      const buildingMatch =
-        cleanName.match(/\/\s*(\d+[а-яa-z]?)/i) ??
-        (pair.building || '').match(/(\d+[а-яa-z]?)/i);
-      const building = buildingMatch?.[1] ?? '';
-      const key = `${cleanName.toLowerCase()}::${building.toLowerCase()}`;
-      let entry = indexedAudiencesByKey.get(key);
-      if (!entry) {
-        entry = {
-          id: nextIndexedAudienceId++,
-          name: cleanName,
-          building,
-          byWeek: new Map(),
-        };
-        indexedAudiencesByKey.set(key, entry);
-        indexedAudiencesById.set(entry.id, entry);
-      }
-      if (!entry.byWeek.has(tt.week)) entry.byWeek.set(tt.week, new Map());
-      const weekMap = entry.byWeek.get(tt.week)!;
-      if (!weekMap.has(day.weekday)) weekMap.set(day.weekday, []);
-      const list = weekMap.get(day.weekday)!;
-      if (!list.some((x) => x.timeStart === pair.timeStart && x.subject === pair.subject)) {
-        list.push(pair);
-      }
-    }
-  }
-}
-
-const PSU_TEACHERS_KV_KEY = 'cache:psu_teachers_v1';
+const PSU_TEACHERS_KV_KEY = 'cache:psu_teachers_v2';
 
 async function getLivePsuTeachersDirectory(env?: WorkerBindings): Promise<IGuestTeacher[]> {
   if (cachedPsuTeachers && Date.now() - cachedPsuTeachersAt < TEACHERS_CACHE_TTL_MS) {
@@ -146,8 +174,8 @@ async function getLivePsuTeachersDirectory(env?: WorkerBindings): Promise<IGuest
     const list: IGuestTeacher[] = [];
     const seen = new Set<string>();
 
-    // Лёгкий быстрый regex-парсер без тяжёлого Cheerio DOM на 305 КБ HTML (идеально для Cloudflare Workers!)
-    const rowRe = /<td[^>]*>([\s\S]*?add_rev\((\d+)\)[\s\S]*?)<\/td>/gi;
+    // Строгий regex внутри одного <td>...</td> (без захвата предыдущей ячейки «Нет занятий»)
+    const rowRe = /<td[^>]*>((?:(?!<\/td>)[\s\S])*?add_rev\((\d+)\)(?:(?!<\/td>)[\s\S])*?)<\/td>/gi;
     let m: RegExpExecArray | null;
     while ((m = rowRe.exec(html)) !== null) {
       const tdHtml = m[1];
@@ -165,7 +193,7 @@ async function getLivePsuTeachersDirectory(env?: WorkerBindings): Promise<IGuest
         .replace(/<a[^>]*>[\s\S]*?<\/a>/gi, '')
         .split(/<br\s*\/?>/i)
         .map((s) => s.replace(/<[^>]+>/g, '').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim())
-        .filter((s) => s.length > 2 && !/добавить онлайн/i.test(s));
+        .filter((s) => s.length > 2 && !/добавить онлайн|нет занятий/i.test(s));
 
       list.push({
         id,
@@ -189,29 +217,388 @@ async function getLivePsuTeachersDirectory(env?: WorkerBindings): Promise<IGuest
   }
 }
 
-async function fetchPsutechJson<T>(path: string, params?: Record<string, string | number | undefined>): Promise<T | null> {
-  try {
-    const url = new URL(`${PSUTECH_BASE}${path}`);
-    if (params) {
-      for (const [k, v] of Object.entries(params)) {
-        if (v !== undefined && v !== '') url.searchParams.set(k, String(v));
+/* ==================== ЖИВОЙ ИНДЕКС АУДИТОРИЙ И ГРУПП ПГНИУ (напрямую с student.psu.ru) ==================== */
+interface CompactIndexPair {
+  d: number; // 0..5 (Пн..Сб)
+  t: string; // "08:00"
+  s: string; // subject
+  p: string; // teacher
+  g?: string; // groups (for audience timetable)
+  a?: string; // audience (for group timetable)
+}
+
+interface WeeklyPsuMeta {
+  year: number;
+  week: number;
+  audiences: IGuestAudience[];
+  groups: IGuestGroup[];
+}
+
+interface WeeklyPsuIndex {
+  meta: WeeklyPsuMeta;
+  audPairs: Record<string, CompactIndexPair[]>;
+  grpPairs: Record<string, CompactIndexPair[]>;
+  builtAt: number;
+}
+
+const WEEK_INDEX_MEM_TTL_MS = 60 * 60 * 1000; // 1 час в памяти инстанса
+const WEEK_INDEX_KV_TTL_SEC = 60 * 60 * 12; // 12 часов в Cloudflare KV
+const weekIndexMemCache = new Map<string, WeeklyPsuIndex>();
+const weekMetaMemCache = new Map<string, { meta: WeeklyPsuMeta; at: number }>();
+const inflightWeekBuilds = new Map<string, Promise<WeeklyPsuIndex | null>>();
+
+function parseSubjectTypeMeta(subjectRaw: string): {
+  subject: string;
+  type: IPair['type'];
+  typeLabel: string;
+  shortType: string;
+} {
+  let subject = subjectRaw.trim();
+  let type: IPair['type'] = 'other';
+  let typeLabel = 'Занятие';
+  let shortType = 'ПАРА';
+
+  const typeMatch = subject.match(/\((лек|практ|лаб|сем|конс|экз|зач)[^)]*\)\s*$/i);
+  if (typeMatch) {
+    const tag = typeMatch[1].toLowerCase();
+    subject = subject.slice(0, typeMatch.index).trim();
+    if (tag.startsWith('лек')) {
+      type = 'lecture';
+      typeLabel = 'Лекция';
+      shortType = 'ЛЕК';
+    } else if (tag.startsWith('лаб')) {
+      type = 'lab';
+      typeLabel = 'Лабораторная';
+      shortType = 'ЛАБ';
+    } else if (tag.startsWith('практ') || tag.startsWith('сем')) {
+      type = 'practice';
+      typeLabel = 'Практика';
+      shortType = 'ПРАКТ';
+    } else if (tag.startsWith('конс')) {
+      typeLabel = 'Консультация';
+      shortType = 'КОНС';
+    } else if (tag.startsWith('экз')) {
+      typeLabel = 'Экзамен';
+      shortType = 'ЭКЗ';
+    } else if (tag.startsWith('зач')) {
+      typeLabel = 'Зачёт';
+      shortType = 'ЗАЧ';
+    }
+  }
+  return { subject: subject || subjectRaw.trim(), type, typeLabel, shortType };
+}
+
+function decodeBasicHtmlEntities(s: string): string {
+  return s
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&quot;/gi, '"')
+    .replace(/&laquo;/gi, '«')
+    .replace(/&raquo;/gi, '»')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>');
+}
+
+function parseShowPrepWeekHtml(html: string, year: number, week: number): WeeklyPsuIndex {
+  const rows = html.split(/<tr[^>]*>/i);
+  let currentTeacher = '';
+
+  const audInfoMap = new Map<string, IGuestAudience>();
+  const audPairsMap = new Map<string, CompactIndexPair[]>();
+  const grpInfoMap = new Map<string, IGuestGroup>();
+  const grpPairsMap = new Map<string, CompactIndexPair[]>();
+
+  for (let i = 1; i < rows.length; i++) {
+    const row = rows[i];
+
+    // Строка начала блока преподавателя содержит add_rev(ID)
+    if (row.includes('add_rev(')) {
+      const b = row.match(/<b[^>]*>([\s\S]*?)<\/b>/i);
+      if (b) {
+        currentTeacher = decodeBasicHtmlEntities(b[1].replace(/<[^>]+>/g, ''))
+          .replace(/\s+/g, ' ')
+          .trim();
       }
     }
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 2500);
+
+    const timeMatch = row.match(/<td[^>]*align="center"[^>]*>(\d{1,2}:\d{2})<\/td>/i);
+    if (!timeMatch) continue;
+    const timeStart = timeMatch[1].padStart(5, '0');
+    const afterTime = row.slice((timeMatch.index ?? 0) + timeMatch[0].length);
+    const cells = afterTime.split(/<td[^>]*>/i);
+
+    for (let d = 0; d < 6; d++) {
+      const cell = cells[d + 1];
+      if (!cell || cell.length < 25) continue;
+      const endTd = cell.indexOf('</td>');
+      const cellBody = endTd >= 0 ? cell.slice(0, endTd) : cell;
+      if (!cellBody.includes('<b')) continue;
+
+      const subjMatch = cellBody.match(/<b[^>]*>([\s\S]*?)<\/b>/i);
+      if (!subjMatch) continue;
+      const subject = decodeBasicHtmlEntities(subjMatch[1].replace(/<[^>]+>/g, ''))
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (!subject) continue;
+
+      // Аудитории в ячейке (вида "ауд.512/2" или "ауд.138в/1")
+      const audSet = new Set<string>();
+      const audRe = /ауд\.?\s*([^\s<,&;()]+)/gi;
+      let am: RegExpExecArray | null;
+      while ((am = audRe.exec(cellBody)) !== null) {
+        const cleanAud = am[1].replace(/[.,;]+$/, '').trim();
+        if (cleanAud && /\d/.test(cleanAud)) {
+          audSet.add(cleanAud);
+        }
+      }
+
+      // Группы в ячейке (ссылки с p_fullname=...)
+      const grpList: string[] = [];
+      const grpSet = new Set<string>();
+      const grpRe = /p_fullname=[^>]+>([^<]+)</gi;
+      let gm: RegExpExecArray | null;
+      while ((gm = grpRe.exec(cellBody)) !== null) {
+        const cleanGrp = decodeBasicHtmlEntities(gm[1]).replace(/\s+/g, ' ').trim();
+        if (cleanGrp && !grpSet.has(cleanGrp)) {
+          grpSet.add(cleanGrp);
+          grpList.push(cleanGrp);
+        }
+      }
+
+      const groupsSummary = grpList.slice(0, 5).join(', ') + (grpList.length > 5 ? ` +${grpList.length - 5}` : '');
+      const firstAud = audSet.values().next().value ?? '';
+
+      for (const audName of audSet) {
+        const audId = hashAudienceId(audName);
+        const audKey = String(audId);
+        if (!audInfoMap.has(audKey)) {
+          const bm = audName.match(/\/(\d+[а-яa-z]?)$/i);
+          audInfoMap.set(audKey, {
+            id: audId,
+            name: audName,
+            building: bm?.[1] ?? undefined,
+          });
+        }
+        let arr = audPairsMap.get(audKey);
+        if (!arr) {
+          arr = [];
+          audPairsMap.set(audKey, arr);
+        }
+        if (!arr.some((x) => x.d === d && x.t === timeStart && x.s === subject && x.p === currentTeacher)) {
+          arr.push({ d, t: timeStart, s: subject, p: currentTeacher, g: groupsSummary || undefined });
+        }
+      }
+
+      for (const grpName of grpList) {
+        if (!grpInfoMap.has(grpName)) {
+          const prefMatch = grpName.match(/^([А-ЯЁA-Z0-9]+)\//);
+          const rawPrefix = prefMatch?.[1] ?? '';
+          const facultyId = FACULTY_PREFIX_ALIASES[rawPrefix] ?? undefined;
+          const yearMatch = grpName.match(/-(\d{4})\b/);
+          const entryYear = yearMatch ? Number(yearMatch[1]) : undefined;
+          const course = entryYear ? Math.max(1, Math.min(6, year - entryYear + 1)) : 1;
+          grpInfoMap.set(grpName, {
+            id: grpName,
+            name: grpName,
+            facultyId,
+            facultyName: facultyId ? FACULTY_NAME_BY_ID.get(facultyId) : undefined,
+            course,
+            period: week <= 22 ? 1 : 2,
+            year,
+          });
+        }
+        let arr = grpPairsMap.get(grpName);
+        if (!arr) {
+          arr = [];
+          grpPairsMap.set(grpName, arr);
+        }
+        if (!arr.some((x) => x.d === d && x.t === timeStart && x.s === subject && x.p === currentTeacher)) {
+          arr.push({ d, t: timeStart, s: subject, p: currentTeacher, a: firstAud || undefined });
+        }
+      }
+    }
+  }
+
+  const audiences = Array.from(audInfoMap.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, 'ru', { numeric: true }),
+  );
+  const groups = Array.from(grpInfoMap.values()).sort((a, b) =>
+    a.name.localeCompare(b.name, 'ru', { numeric: true }),
+  );
+
+  return {
+    meta: { year, week, audiences, groups },
+    audPairs: Object.fromEntries(audPairsMap),
+    grpPairs: Object.fromEntries(grpPairsMap),
+    builtAt: Date.now(),
+  };
+}
+
+async function buildAndCacheWeeklyPsuIndex(
+  week: number,
+  env?: WorkerBindings,
+): Promise<WeeklyPsuIndex | null> {
+  const safeWeek = Math.max(1, Math.min(47, Math.round(week) || getCurrentEduWeek()));
+  const eduYear = getCurrentEduYear();
+  const cacheKey = `${eduYear}:${safeWeek}`;
+
+  const mem = weekIndexMemCache.get(cacheKey);
+  if (mem && Date.now() - mem.builtAt < WEEK_INDEX_MEM_TTL_MS) {
+    return mem;
+  }
+
+  const existing = inflightWeekBuilds.get(cacheKey);
+  if (existing) return existing;
+
+  const task = (async (): Promise<WeeklyPsuIndex | null> => {
     try {
-      const res = await fetch(url.toString(), {
-        signal: controller.signal,
-        headers: { Accept: 'application/json', 'User-Agent': 'ETIS-EVOLVED/1.0' },
-      });
-      if (!res.ok) return null;
-      return (await res.json()) as T;
+      const fetchWeek = async (ty: number) => {
+        const html = await fetchPublicEtisPage('tt_pkg.show_prep', {
+          p_term: '',
+          p_week: safeWeek,
+          p_ty_id: ty,
+        });
+        return parseShowPrepWeekHtml(html, ty, safeWeek);
+      };
+
+      let built = await fetchWeek(eduYear);
+      if (built.meta.audiences.length === 0 && built.meta.groups.length === 0) {
+        const prev = await fetchWeek(eduYear - 1);
+        if (prev.meta.audiences.length > 0 || prev.meta.groups.length > 0) {
+          built = prev;
+        }
+      }
+
+      if (built.meta.audiences.length > 0 || built.meta.groups.length > 0) {
+        weekIndexMemCache.set(cacheKey, built);
+        weekMetaMemCache.set(cacheKey, { meta: built.meta, at: built.builtAt });
+        if (env?.ETIS_SYNC_KV) {
+          await Promise.all([
+            env.ETIS_SYNC_KV.put(
+              `cache:psu_week_meta_v1:${cacheKey}`,
+              JSON.stringify(built.meta),
+              { expirationTtl: WEEK_INDEX_KV_TTL_SEC },
+            ),
+            env.ETIS_SYNC_KV.put(
+              `cache:psu_week_aud_v1:${cacheKey}`,
+              JSON.stringify(built.audPairs),
+              { expirationTtl: WEEK_INDEX_KV_TTL_SEC },
+            ),
+            env.ETIS_SYNC_KV.put(
+              `cache:psu_week_grp_v1:${cacheKey}`,
+              JSON.stringify(built.grpPairs),
+              { expirationTtl: WEEK_INDEX_KV_TTL_SEC },
+            ),
+          ]).catch(() => {});
+        }
+      }
+      return built;
+    } catch {
+      return null;
     } finally {
-      clearTimeout(timer);
+      inflightWeekBuilds.delete(cacheKey);
+    }
+  })();
+
+  inflightWeekBuilds.set(cacheKey, task);
+  return task;
+}
+
+async function getWeeklyPsuMeta(week: number, env?: WorkerBindings): Promise<WeeklyPsuMeta | null> {
+  const safeWeek = Math.max(1, Math.min(47, Math.round(week) || getCurrentEduWeek()));
+  const cacheKey = `${getCurrentEduYear()}:${safeWeek}`;
+
+  const mem = weekMetaMemCache.get(cacheKey);
+  if (mem && Date.now() - mem.at < WEEK_INDEX_MEM_TTL_MS) {
+    return mem.meta;
+  }
+
+  try {
+    const kvRaw = await kvGet(env, `cache:psu_week_meta_v1:${cacheKey}`);
+    if (kvRaw) {
+      const parsed = JSON.parse(kvRaw) as WeeklyPsuMeta;
+      if (parsed && Array.isArray(parsed.audiences) && Array.isArray(parsed.groups)) {
+        weekMetaMemCache.set(cacheKey, { meta: parsed, at: Date.now() });
+        return parsed;
+      }
     }
   } catch {
-    return null;
+    // fallback to live build
   }
+
+  const built = await buildAndCacheWeeklyPsuIndex(safeWeek, env);
+  return built?.meta ?? null;
+}
+
+async function getWeeklyPsuPairsMap(
+  kind: 'aud' | 'grp',
+  week: number,
+  env?: WorkerBindings,
+): Promise<Record<string, CompactIndexPair[]> | null> {
+  const safeWeek = Math.max(1, Math.min(47, Math.round(week) || getCurrentEduWeek()));
+  const cacheKey = `${getCurrentEduYear()}:${safeWeek}`;
+
+  const mem = weekIndexMemCache.get(cacheKey);
+  if (mem && Date.now() - mem.builtAt < WEEK_INDEX_MEM_TTL_MS) {
+    return kind === 'aud' ? mem.audPairs : mem.grpPairs;
+  }
+
+  try {
+    const kvRaw = await kvGet(env, `cache:psu_week_${kind}_v1:${cacheKey}`);
+    if (kvRaw) {
+      return JSON.parse(kvRaw) as Record<string, CompactIndexPair[]>;
+    }
+  } catch {
+    // fallback to live build
+  }
+
+  const built = await buildAndCacheWeeklyPsuIndex(safeWeek, env);
+  if (!built) return null;
+  return kind === 'aud' ? built.audPairs : built.grpPairs;
+}
+
+function compactPairsToTimeTable(
+  entries: CompactIndexPair[],
+  week: number,
+  mode: 'audience' | 'group',
+): ITimeTable {
+  const days = WEEKDAYS_MON_SAT.map((weekday, dIdx) => {
+    const dayItems = entries
+      .filter((e) => e.d === dIdx)
+      .sort((a, b) => a.t.localeCompare(b.t));
+
+    const pairs: IPair[] = dayItems.map((item, idx) => {
+      const slot = PAIR_END_BY_START[item.t];
+      const meta = parseSubjectTypeMeta(item.s);
+      return {
+        id: `${mode}-${week}-${dIdx}-${idx}`,
+        position: slot?.pos ?? idx + 1,
+        timeStart: item.t,
+        timeEnd: slot?.end ?? '',
+        subject: meta.subject,
+        type: meta.type,
+        typeLabel: meta.typeLabel,
+        shortType: meta.shortType,
+        teacher: item.p || '',
+        audience: mode === 'audience' ? (item.g || '') : (item.a || ''),
+        building: '',
+        source: 'etis',
+      };
+    });
+
+    return {
+      weekday,
+      dateLabel: '',
+      pairs,
+    };
+  });
+
+  return {
+    week,
+    dateRange: `Неделя ${week}`,
+    weekInfo: { first: 1, last: 47, selected: week },
+    days,
+  };
 }
 
 export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
@@ -795,58 +1182,41 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     }
   });
 
-  /* ==================== 4. ГОСТЕВОЙ ПОИСК РАСПИСАНИЯ (БЕЗ АВТОРИЗАЦИИ) ==================== */
-  app.get('/api/guest/faculties', async (c) => {
-    const raw = await fetchPsutechJson<Array<{ id?: string | number; name?: string; title?: string }>>('/faculties/');
-    if (Array.isArray(raw) && raw.length > 0) {
-      const list: IGuestFaculty[] = raw
-        .map((f) => ({ id: String(f.id ?? ''), name: String(f.name ?? f.title ?? '') }))
-        .filter((f) => f.id && f.name);
-      return c.json({ ok: true, data: list });
-    }
-    return c.json({ ok: true, data: FALLBACK_FACULTIES });
+  /* ==================== 4. ГОСТЕВОЙ ПОИСК РАСПИСАНИЯ (БЕЗ АВТОРИЗАЦИИ — НАПРЯМУЮ С student.psu.ru) ==================== */
+  app.get('/api/guest/faculties', (c) => {
+    return c.json({ ok: true, data: PSU_FACULTIES });
   });
 
   app.get('/api/guest/groups', async (c) => {
     const query = c.req.query('query')?.trim() ?? '';
     const facultyId = c.req.query('facultyId')?.trim() ?? '';
-    const raw = await fetchPsutechJson<Array<Record<string, unknown>>>('/groups/search', {
-      query,
-      faculty_id: facultyId || undefined,
-    });
-    const list: IGuestGroup[] = Array.isArray(raw)
-      ? raw.map((g) => ({
-          id: String(g.id ?? g.group_id ?? ''),
-          name: String(g.name ?? g.title ?? ''),
-          facultyId: g.faculty_id ? String(g.faculty_id) : facultyId || undefined,
-          facultyName: g.faculty_name ? String(g.faculty_name) : undefined,
-          course: typeof g.course === 'number' ? g.course : Number(g.course) || 1,
-          period: typeof g.period === 'number' ? g.period : Number(g.period) || 1,
-          year: typeof g.year === 'number' ? g.year : Number(g.year) || new Date().getFullYear(),
-        })).filter((g) => g.id && g.name)
-      : [];
-    return c.json({ ok: true, data: list });
+    if (!query && !facultyId) return c.json({ ok: true, data: [] });
+
+    const currentWeek = getCurrentEduWeek();
+    let meta = await getWeeklyPsuMeta(currentWeek, c.env);
+    if (!meta || meta.groups.length === 0) {
+      meta = await getWeeklyPsuMeta(Math.max(1, currentWeek - 1), c.env);
+    }
+    const allGroups = meta?.groups ?? [];
+    const q = query.toLowerCase();
+    const matched = allGroups
+      .filter((g) => {
+        const matchFac = !facultyId || g.facultyId === facultyId;
+        const matchQ =
+          !q ||
+          g.name.toLowerCase().includes(q) ||
+          (g.facultyName && g.facultyName.toLowerCase().includes(q));
+        return matchFac && matchQ;
+      })
+      .slice(0, 50);
+
+    return c.json({ ok: true, data: matched });
   });
 
   app.get('/api/guest/teachers', async (c) => {
     const query = c.req.query('query')?.trim() ?? '';
     if (query.length < 2) return c.json({ ok: true, data: [] });
 
-    // 1. Пытаемся сначала через psutech, если сервис снова поднимется
-    const raw = await fetchPsutechJson<Array<Record<string, unknown>>>('/teachers/search', { query });
-    if (Array.isArray(raw) && raw.length > 0) {
-      const list: IGuestTeacher[] = raw
-        .map((t) => ({
-          id: String(t.id ?? t.teacher_id ?? t.peo_id ?? ''),
-          name: String(t.name ?? t.full_name ?? ''),
-          cathedraId: t.cathedra_id ? String(t.cathedra_id) : undefined,
-          cathedraName: t.cathedra_name ? String(t.cathedra_name) : undefined,
-        }))
-        .filter((t) => t.id && t.name);
-      return c.json({ ok: true, data: list });
-    }
-
-    // 2. Прямой живой справочник преподавателей ПГНИУ с student.psu.ru (1200+ преподавателей, работает без psutech!)
     const directory = await getLivePsuTeachersDirectory(c.env);
     const q = query.toLowerCase();
     const matched = directory
@@ -855,7 +1225,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
           t.name.toLowerCase().includes(q) ||
           (t.cathedraName && t.cathedraName.toLowerCase().includes(q)),
       )
-      .slice(0, 40);
+      .slice(0, 50);
     return c.json({ ok: true, data: matched });
   });
 
@@ -863,71 +1233,41 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     const query = c.req.query('query')?.trim() ?? '';
     const building = c.req.query('building')?.trim() ?? '';
     if (!query && !building) return c.json({ ok: true, data: [] });
-    const raw = await fetchPsutechJson<Array<Record<string, unknown>>>('/audience/search', {
-      query,
-      building: building || undefined,
-    });
-    if (Array.isArray(raw) && raw.length > 0) {
-      const list: IGuestAudience[] = raw
-        .map((a) => ({
-          id: Number(a.id ?? 0),
-          name: String(a.string ?? a.name ?? a.number ?? ''),
-          building: a.building ? String(a.building) : building || undefined,
-        }))
-        .filter((a) => a.id > 0 && a.name);
-      return c.json({ ok: true, data: list });
-    }
 
-    // Fallback: если psutech.damego.ru недоступен, индексируем аудитории из расписания текущей сессии и загруженных преподавателей
-    const session = readSession(c);
-    if (session && indexedAudiencesByKey.size === 0) {
-      try {
-        const { html, unauthorized } = await fetchEtisPage('stu.timetable', session);
-        if (!unauthorized) {
-          indexAudiencesFromTimetable(parseTimeTable(html));
-        }
-      } catch {
-        // silent
-      }
+    const currentWeek = getCurrentEduWeek();
+    let meta = await getWeeklyPsuMeta(currentWeek, c.env);
+    if (!meta || meta.audiences.length === 0) {
+      meta = await getWeeklyPsuMeta(Math.max(1, currentWeek - 1), c.env);
     }
-
-    const q = query.toLowerCase();
+    const allAudiences = meta?.audiences ?? [];
+    const q = query.toLowerCase().replace(/^ауд\.?\s*/i, '');
     const b = building.toLowerCase();
-    const fallbackList: IGuestAudience[] = Array.from(indexedAudiencesByKey.values())
+    const matched = allAudiences
       .filter((a) => {
-        const matchQ = !q || a.name.toLowerCase().includes(q) || `ауд.${a.name}`.toLowerCase().includes(q);
-        const matchB = !b || a.building.toLowerCase() === b;
+        const matchQ =
+          !q ||
+          a.name.toLowerCase().includes(q) ||
+          `ауд.${a.name}`.toLowerCase().includes(q);
+        const matchB = !b || (a.building ?? '').toLowerCase() === b;
         return matchQ && matchB;
       })
-      .slice(0, 30)
-      .map((a) => ({ id: a.id, name: a.name, building: a.building || undefined }));
+      .slice(0, 60);
 
-    return c.json({ ok: true, data: fallbackList });
+    return c.json({ ok: true, data: matched });
   });
 
   app.get('/api/guest/timetable/group', async (c) => {
-    const groupId = c.req.query('groupId');
-    const facultyId = c.req.query('facultyId') ?? '1';
-    const course = Number(c.req.query('course') ?? 1);
-    const period = Number(c.req.query('period') ?? 1);
-    const year = Number(c.req.query('year') ?? new Date().getFullYear());
-    const week = Number(c.req.query('week') ?? 1);
+    const groupId = c.req.query('groupId')?.trim();
+    const week = Number(c.req.query('week') ?? getCurrentEduWeek());
     if (!groupId) return c.json({ ok: false, error: 'Не указана группа' }, 400);
 
     try {
-      const html = await fetchPublicEtisPage('tt_pkg.tt_show_for_stu', {
-        P_FOE_ID: '1',
-        P_TEDP_ID: '1',
-        P_LANG: 'N',
-        P_JOU: 'N',
-        P_DIV_ID: facultyId,
-        P_COURSE: course,
-        P_TERM: period,
-        P_TY_ID: year,
-        P_NG_ID: groupId,
-        P_TW: week,
-      });
-      return c.json({ ok: true, data: parsePublicTimetableHtml(html, week) });
+      const grpMap = await getWeeklyPsuPairsMap('grp', week, c.env);
+      if (!grpMap) {
+        return c.json({ ok: false, error: 'Не удалось загрузить расписание ПГНИУ за выбранную неделю' }, 502);
+      }
+      const entries = grpMap[groupId] ?? [];
+      return c.json({ ok: true, data: compactPairsToTimeTable(entries, week, 'group') });
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить расписание группы' }, 502);
     }
@@ -936,33 +1276,29 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   app.get('/api/guest/timetable/teacher', async (c) => {
     const teacherId = c.req.query('teacherId');
     const cathedraId = c.req.query('cathedraId') ?? '';
-    const week = Number(c.req.query('week') ?? 1);
-    const now = new Date();
-    const month = now.getMonth() + 1;
-    const eduYear = month >= 8 ? now.getFullYear() : now.getFullYear() - 1;
-    const defaultTerm = month >= 8 || month === 1 ? '1' : '2';
+    const week = Number(c.req.query('week') ?? getCurrentEduWeek());
+    const eduYear = getCurrentEduYear();
     if (!teacherId) return c.json({ ok: false, error: 'Не указан преподаватель' }, 400);
 
     try {
-      const fetchForYear = async (ty: number, term: string) => {
+      // p_term='' обязателен при передаче p_week (иначе ЕТИС игнорирует неделю и возвращает весь семестр)
+      const fetchForYear = async (ty: number) => {
         const html = await fetchPublicEtisPage('tt_pkg.show_prep', {
-          P_TERM: term,
-          P_WEEK: week,
-          P_SDIV_ID: cathedraId,
-          P_PEO_ID: teacherId,
-          P_TY_ID: ty,
+          p_term: '',
+          p_week: week,
+          p_sdiv_id: cathedraId,
+          p_peo_id: teacherId,
+          p_ty_id: ty,
         });
         return parsePublicTimetableHtml(html, week);
       };
 
-      let parsed = await fetchForYear(eduYear, defaultTerm);
+      let parsed = await fetchForYear(eduYear);
       const hasPairs = (tt: ITimeTable) => tt.days.some((d) => d.pairs.length > 0);
-      // Если в текущем семестре пусто (например, ещё не выгружен новый учебный год), пробуем предыдущий год
       if (!hasPairs(parsed)) {
-        const fallbackPrev = await fetchForYear(eduYear - 1, defaultTerm);
+        const fallbackPrev = await fetchForYear(eduYear - 1);
         if (hasPairs(fallbackPrev)) parsed = fallbackPrev;
       }
-      indexAudiencesFromTimetable(parsed);
       return c.json({ ok: true, data: parsed });
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить расписание преподавателя' }, 502);
@@ -970,75 +1306,20 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.get('/api/guest/timetable/audience', async (c) => {
-    const audienceId = c.req.query('audienceId');
-    const week = Number(c.req.query('week') ?? 1);
+    const audienceId = c.req.query('audienceId')?.trim();
+    const week = Number(c.req.query('week') ?? getCurrentEduWeek());
     if (!audienceId) return c.json({ ok: false, error: 'Не указана аудитория' }, 400);
 
-    const indexed = indexedAudiencesById.get(Number(audienceId));
-    if (indexed) {
-      const weekMap = indexed.byWeek.get(week) ?? Array.from(indexed.byWeek.values())[0];
-      const days = ['Понедельник', 'Вторник', 'Среда', 'Четверг', 'Пятница', 'Суббота'].map(
-        (weekday) => ({
-          weekday,
-          dateLabel: '',
-          pairs: weekMap?.get(weekday) ?? [],
-        }),
-      );
-      return c.json({
-        ok: true,
-        data: {
-          week,
-          dateRange: `Неделя ${week}`,
-          weekInfo: { first: 1, last: 18, selected: week },
-          days,
-        },
-      });
+    try {
+      const audMap = await getWeeklyPsuPairsMap('aud', week, c.env);
+      if (!audMap) {
+        return c.json({ ok: false, error: 'Не удалось загрузить расписание аудиторий с student.psu.ru' }, 502);
+      }
+      const entries = audMap[audienceId] ?? [];
+      return c.json({ ok: true, data: compactPairsToTimeTable(entries, week, 'audience') });
+    } catch (err) {
+      return c.json({ ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить расписание аудитории' }, 502);
     }
-
-    const raw = await fetchPsutechJson<Record<string, unknown>>(`/audience/${encodeURIComponent(audienceId)}/timetable`, { week });
-    if (!raw) {
-      return c.json({ ok: false, error: 'Сервис расписания аудиторий временно недоступен' }, 502);
-    }
-
-    // Нормализуем ответ psutech к нашему формату ITimeTable
-    const rawDays = Array.isArray(raw.days) ? (raw.days as Array<Record<string, unknown>>) : [];
-    const normalized: ITimeTable = {
-      week,
-      dateRange: `Неделя ${week}`,
-      weekInfo: { first: 1, last: 18, selected: week },
-      days: rawDays.map((d, dIdx) => {
-        const rawPairs = Array.isArray(d.pairs) ? (d.pairs as Array<Record<string, unknown>>) : [];
-        const pairs = rawPairs.flatMap((p, pIdx) => {
-          const lessons = Array.isArray(p.lessons) ? (p.lessons as Array<Record<string, unknown>>) : [p];
-          return lessons.map((l, lIdx) => {
-            const subj = (l.subject as Record<string, unknown> | undefined);
-            const title = String(subj?.discipline ?? l.subject ?? l.name ?? 'Занятие');
-            const teacherObj = (l.teacher as Record<string, unknown> | undefined);
-            const teacher = String(teacherObj?.name ?? l.teacher ?? '');
-            return {
-              id: `aud-${week}-${dIdx}-${pIdx}-${lIdx}`,
-              position: Number(p.position ?? pIdx + 1),
-              timeStart: String(p.time ?? l.timeStart ?? '08:00'),
-              timeEnd: String(l.timeEnd ?? ''),
-              subject: title,
-              type: 'other' as const,
-              typeLabel: String(subj?.type ?? 'Занятие'),
-              shortType: 'ПАРА',
-              teacher,
-              audience: String(l.audience ?? ''),
-              building: '',
-              source: 'etis' as const,
-            };
-          });
-        });
-        return {
-          weekday: String(d.date ?? `День ${dIdx + 1}`),
-          dateLabel: '',
-          pairs,
-        };
-      }),
-    };
-    return c.json({ ok: true, data: normalized });
   });
 
   /* ==================== 5. ОБЛАЧНАЯ E2EE-СИНХРОНИЗАЦИЯ (Cloudflare KV + Совместимость с REBORN Firebase) ==================== */

@@ -56,6 +56,19 @@ export interface GlobalSearchItem {
 }
 
 type ModalMainTab = 'etis' | 'schedule';
+function getCurrentEduWeek(now = new Date()): number {
+  const year = now.getFullYear();
+  const sept1 = new Date(year, 8, 1);
+  const dow = (sept1.getDay() + 6) % 7;
+  const academicStart = new Date(year, 8, 1 - dow);
+  const eduYear = now >= academicStart ? year : year - 1;
+  const startSept1 = new Date(eduYear, 8, 1);
+  const startDow = (startSept1.getDay() + 6) % 7;
+  const firstMonday = new Date(eduYear, 8, 1 - startDow);
+  const diffDays = Math.floor((now.getTime() - firstMonday.getTime()) / (24 * 60 * 60 * 1000));
+  return Math.max(1, Math.min(47, Math.floor(diffDays / 7) + 1));
+}
+
 type GuestTab = 'group' | 'teacher' | 'audience';
 
 interface SavedGuestTarget {
@@ -268,8 +281,9 @@ export function GlobalSearchModal({
     setPinnedGuest(togglePinnedGuest(target));
   };
 
+  const defaultWeek = useMemo(() => getCurrentEduWeek(), []);
   const [activeTarget, setActiveTarget] = useState<SavedGuestTarget | null>(null);
-  const [week, setWeek] = useState(1);
+  const [week, setWeek] = useState(defaultWeek);
   const guestWeeksRef = useCenterActiveTab([week, activeTarget?.id]);
   const [timetable, setTimetable] = useState<ITimeTable | null>(null);
   const [loadingTt, setLoadingTt] = useState(false);
@@ -614,7 +628,7 @@ export function GlobalSearchModal({
                               period: g.period,
                               year: g.year,
                             },
-                            1,
+                            defaultWeek,
                           )
                         }
                       >
@@ -645,7 +659,7 @@ export function GlobalSearchModal({
                               subtitle: t.cathedraName,
                               cathedraId: t.cathedraId,
                             },
-                            1,
+                            defaultWeek,
                           )
                         }
                       >
@@ -672,7 +686,7 @@ export function GlobalSearchModal({
                               title: `Аудитория ${a.name}`,
                               subtitle: a.building ? `Корпус ${a.building}` : undefined,
                             },
-                            1,
+                            defaultWeek,
                           )
                         }
                       >
@@ -687,14 +701,18 @@ export function GlobalSearchModal({
                 </div>
 
                 {!searchingGuest &&
-                  guestQuery.trim().length >= 2 &&
+                  (guestQuery.trim().length >= 2 ||
+                    (guestTab === 'group' && Boolean(facultyId)) ||
+                    (guestTab === 'audience' && Boolean(building))) &&
                   ((guestTab === 'group' && groups.length === 0) ||
                     (guestTab === 'teacher' && teachers.length === 0) ||
                     (guestTab === 'audience' && audiences.length === 0)) && (
                     <div className="gsearch-empty">
                       {guestTab === 'teacher'
-                        ? 'Преподаватель не найден — введите фамилию (от 2 букв) или название кафедры.'
-                        : 'Ничего не найдено. Внешний сервис psutech.damego.ru для групп и аудиторий сейчас может быть недоступен — воспользуйтесь вкладкой «Преподаватели», которая работает напрямую через student.psu.ru.'}
+                        ? 'Преподаватель не найден — введите фамилию (от 2 букв) или должность.'
+                        : guestTab === 'group'
+                          ? 'Группа не найдена — попробуйте часть названия (например, «ПМИ» или «БИО») или выберите факультет.'
+                          : 'Аудитория не найдена в расписании текущей недели — введите номер аудитории (например, «512» или «138») или выберите корпус.'}
                     </div>
                   )}
 
@@ -711,7 +729,7 @@ export function GlobalSearchModal({
                           <button
                             type="button"
                             className="gsearch-pin-main"
-                            onClick={() => loadTargetTimetable(item, 1)}
+                            onClick={() => loadTargetTimetable(item, defaultWeek)}
                           >
                             <span className="gsearch-card-icon">
                               {item.kind === 'group' ? (
@@ -771,7 +789,7 @@ export function GlobalSearchModal({
                           key={`${item.kind}-${item.id}`}
                           type="button"
                           className="gsearch-card-item"
-                          onClick={() => loadTargetTimetable(item, 1)}
+                          onClick={() => loadTargetTimetable(item, defaultWeek)}
                         >
                           <span className="gsearch-card-icon">
                             {item.kind === 'group' ? (
