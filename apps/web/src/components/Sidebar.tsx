@@ -282,6 +282,10 @@ export function Sidebar({
     folderId === 'info' && hasUnreadInfo;
   const [bearSay, setBearSay] = useState('');
   const [bearSayVisible, setBearSayVisible] = useState(false);
+  const [bearBubblePos, setBearBubblePos] = useState<{ left: number; top: number }>({
+    left: 60,
+    top: 64,
+  });
   const bearClicksRef = useRef(0);
   const bearLeftRef = useRef(true);
   const bearLastTapRef = useRef(0);
@@ -289,10 +293,16 @@ export function Sidebar({
   const bearResetTimerRef = useRef<number | null>(null);
   const bearHideTimerRef = useRef<number | null>(null);
 
-  const handleBearTap = () => {
+  const handleBearTap = (e: React.PointerEvent<HTMLElement>) => {
     const now = Date.now();
     if (now - bearLastTapRef.current < 50) return;
     bearLastTapRef.current = now;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    setBearBubblePos({
+      left: Math.max(14, Math.min(rect.left + 44, window.innerWidth - 220)),
+      top: rect.bottom + 6,
+    });
 
     const angle = bearLeftRef.current ? -30 : 30;
     bearLeftRef.current = !bearLeftRef.current;
@@ -418,9 +428,6 @@ export function Sidebar({
         >
           <BearLogo size={36} tiltDeg={bearTilt} />
           <span>ЕТИС</span>
-        </div>
-        <div className={`logo-say-hey ${bearSayVisible ? 'active' : ''}`} aria-live="polite">
-          {bearSay}
         </div>
         <div className="sidebar-header-pill">
           <button onClick={() => onOpenSearch(false)} title="Глобальный поиск (⌘K)">
@@ -680,9 +687,6 @@ export function Sidebar({
           >
             <BearLogo size={30} tiltDeg={bearTilt} />
             <span>ЕТИС EVOLVED</span>
-          </div>
-          <div className={`logo-say-hey ${bearSayVisible ? 'active' : ''}`} aria-live="polite">
-            {bearSay}
           </div>
           <div className="sidebar-header-pill mobile-sheet-pill">
             <button
@@ -1047,6 +1051,15 @@ export function Sidebar({
         <div className="mobile-drawer-sheet">
           {renderMobileSheet()}
         </div>
+      </div>
+
+      {/* Облачко пасхалки медведя поверх сайдбара (не обрезается overflow) */}
+      <div
+        className={`logo-say-hey ${bearSayVisible ? 'active' : ''}`}
+        style={{ left: bearBubblePos.left, top: bearBubblePos.top }}
+        aria-live="polite"
+      >
+        {bearSay}
       </div>
     </>
   );

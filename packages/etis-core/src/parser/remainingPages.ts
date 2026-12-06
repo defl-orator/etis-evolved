@@ -71,18 +71,36 @@ export function parseFeedbackPage(html: string): IFeedbackPage {
   let activeTabName = '';
 
   if (submenu.length) {
-    submenu.find('a, b').each((_, el) => {
-      const node = $(el);
-      const label = clean(node.text());
-      if (!label) return;
-      const active = node.is('b');
-      if (active) activeTabName = label.toLowerCase();
-      tabs.push({
-        label,
-        href: node.attr('href')?.trim() ?? '',
-        active,
+    const items = submenu.find('.submenu-item');
+    if (items.length > 0) {
+      items.each((_, el) => {
+        const item = $(el);
+        const a = item.find('a').first();
+        const label = clean(a.length ? a.text() : item.text());
+        if (!label) return;
+        const active = a.length === 0;
+        if (active) activeTabName = label.toLowerCase();
+        tabs.push({
+          label,
+          href: a.length ? (a.attr('href')?.trim() ?? '') : '',
+          active,
+        });
       });
-    });
+    } else {
+      submenu.find('a, b, strong').each((_, el) => {
+        const node = $(el);
+        if (node.is('b, strong') && node.closest('a').length) return;
+        const label = clean(node.text());
+        if (!label) return;
+        const active = !node.is('a');
+        if (active) activeTabName = label.toLowerCase();
+        tabs.push({
+          label,
+          href: node.is('a') ? (node.attr('href')?.trim() ?? '') : '',
+          active,
+        });
+      });
+    }
   }
 
   const ratingTable = $('#rating').length ? $('#rating').first() : root.find('table#rating').first();
@@ -893,16 +911,33 @@ export function parseMarksRatingPage(html: string): IMarksRatingPage {
   const terms: { label: string; term?: string; active: boolean }[] = [];
   const submenus = root.find('.submenu');
   if (submenus.length > 1) {
-    submenus
-      .last()
-      .find('a, b')
-      .each((_, el) => {
+    const targetSub = submenus.last();
+    const items = targetSub.find('.submenu-item');
+    if (items.length > 0) {
+      items.each((_, el) => {
+        const item = $(el);
+        const a = item.find('a').first();
+        const label = clean(a.length ? a.text() : item.text());
+        if (!label) return;
+        if (a.length) {
+          const href = a.attr('href') ?? '';
+          const m = href.match(/p_term=([^&]+)/i);
+          terms.push({
+            label,
+            term: m ? decodeURIComponent(m[1]) : undefined,
+            active: false,
+          });
+        } else {
+          terms.push({ label, active: true });
+        }
+      });
+    } else {
+      targetSub.find('a, b, strong').each((_, el) => {
         const node = $(el);
+        if (node.is('b, strong') && node.closest('a').length) return;
         const label = clean(node.text());
         if (!label) return;
-        if (node.is('b')) {
-          terms.push({ label, active: true });
-        } else {
+        if (node.is('a')) {
           const href = node.attr('href') ?? '';
           const m = href.match(/p_term=([^&]+)/i);
           terms.push({
@@ -910,8 +945,11 @@ export function parseMarksRatingPage(html: string): IMarksRatingPage {
             term: m ? decodeURIComponent(m[1]) : undefined,
             active: false,
           });
+        } else {
+          terms.push({ label, active: true });
         }
       });
+    }
   }
 
   let ratingTable: cheerio.Cheerio<any> | null = null;

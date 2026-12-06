@@ -53,22 +53,44 @@ export function parseAbsencesPage(html: string): IAbsencesPage {
   const terms: IAbsenceTermTab[] = [];
   const submenu = root.find('.submenu').first();
   if (submenu.length) {
-    submenu.find('a, b, span.submenu-item').each((_, el) => {
-      const node = $(el);
-      const label = clean(node.text());
-      if (!label) return;
-      if (node.is('b')) {
-        terms.push({ label, active: true });
-      } else if (node.is('a')) {
-        const href = node.attr('href') ?? '';
-        const termMatch = href.match(/p_term=([^&]+)/i);
-        terms.push({
-          label,
-          term: termMatch ? decodeURIComponent(termMatch[1]) : undefined,
-          active: false,
-        });
-      }
-    });
+    const items = submenu.find('.submenu-item');
+    if (items.length > 0) {
+      items.each((_, el) => {
+        const item = $(el);
+        const a = item.find('a').first();
+        const label = clean(a.length ? a.text() : item.text());
+        if (!label) return;
+        if (a.length) {
+          const href = a.attr('href') ?? '';
+          const termMatch = href.match(/p_term=([^&]+)/i);
+          terms.push({
+            label,
+            term: termMatch ? decodeURIComponent(termMatch[1]) : undefined,
+            active: false,
+          });
+        } else {
+          terms.push({ label, active: true });
+        }
+      });
+    } else {
+      submenu.find('a, b, strong').each((_, el) => {
+        const node = $(el);
+        if (node.is('b, strong') && node.closest('a').length) return;
+        const label = clean(node.text());
+        if (!label) return;
+        if (node.is('a')) {
+          const href = node.attr('href') ?? '';
+          const termMatch = href.match(/p_term=([^&]+)/i);
+          terms.push({
+            label,
+            term: termMatch ? decodeURIComponent(termMatch[1]) : undefined,
+            active: false,
+          });
+        } else {
+          terms.push({ label, active: true });
+        }
+      });
+    }
   }
 
   const table = root.find('table.slimtab_nice').first().length
