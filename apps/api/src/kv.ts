@@ -7,6 +7,7 @@ export interface KvNamespaceLike {
 export type WorkerBindings = {
   ETIS_SYNC_KV?: KvNamespaceLike;
   ASSETS?: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
+  ADMIN_KEY_HASH?: string;
 };
 
 // In-memory fallback для локального Node.js dev-сервера без KV-биндинга
@@ -16,6 +17,17 @@ export async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest('SHA-256', bytes);
   return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export function timingSafeEqualHex(a: string, b: string): boolean {
+  const normA = a.trim().toLowerCase();
+  const normB = b.trim().toLowerCase();
+  if (normA.length === 0 || normA.length !== normB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < normA.length; i++) {
+    diff |= normA.charCodeAt(i) ^ normB.charCodeAt(i);
+  }
+  return diff === 0;
 }
 
 export async function kvGet(env: WorkerBindings | undefined, key: string): Promise<string | null> {

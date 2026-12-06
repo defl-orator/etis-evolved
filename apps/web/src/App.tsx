@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alarm,
@@ -48,7 +48,6 @@ import {
   type AppPublicConfig,
 } from './api/client';
 import { applyVisualSettings } from './features/theme';
-import { DocumentReaderModal } from './components/DocumentReaderModal';
 import {
   DEFAULT_SYNC_PREFS,
   generateRecoveryKey,
@@ -80,34 +79,81 @@ import {
 import { emitPush, subscribePush, type PushToast } from './features/push';
 import { getLastCloudSyncTs, pullCloudSync, pushCloudSync } from './features/cloudSync';
 import { LoginPage } from './components/LoginPage';
-import { GlobalSearchModal, type GlobalSearchItem } from './components/GlobalSearchModal';
+import type { GlobalSearchItem } from './components/GlobalSearchModal';
 import { Sidebar, type PageId } from './components/Sidebar';
 import { TimetableView, type TimetableModalType } from './components/TimetableView';
-import { ScheduleDetailPage } from './components/ScheduleDetailPage';
-import { MarksView } from './components/MarksView';
-import { SectionsView } from './components/SectionsView';
-import {
-  CustomPairModal,
-  NotificationsModal,
-  PairModal,
-  SettingsModal,
-} from './components/Modals';
-import {
-  BellScheduleModal,
-  CalendarSyncModal,
-  ConsultationsModal,
-  DetailedScheduleModal,
-  FeedbackModal,
-  ShareScheduleModal,
-  WeeklySummaryModal,
-} from './components/TimetableModals';
-import { SubjectPageView } from './components/SubjectPageView';
-import { QuestionnaireFormView } from './components/RecordsSections';
-import { TeacherTimetableModal } from './components/TeacherTimetableModal';
-import { AudienceTimetableModal } from './components/AudienceTimetableModal';
-import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
-import { ReauthModal } from './components/ReauthModal';
 import { MarksSkeletonList, TimetableSkeletonList } from './components/Skeletons';
+
+// Code-splitting: тяжёлые разделы и модалки загружаются по требованию
+const DocumentReaderModal = lazy(() =>
+  import('./components/DocumentReaderModal').then((m) => ({ default: m.DocumentReaderModal })),
+);
+const GlobalSearchModal = lazy(() =>
+  import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
+);
+const ScheduleDetailPage = lazy(() =>
+  import('./components/ScheduleDetailPage').then((m) => ({ default: m.ScheduleDetailPage })),
+);
+const MarksView = lazy(() =>
+  import('./components/MarksView').then((m) => ({ default: m.MarksView })),
+);
+const SectionsView = lazy(() =>
+  import('./components/SectionsView').then((m) => ({ default: m.SectionsView })),
+);
+const CustomPairModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.CustomPairModal })),
+);
+const NotificationsModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.NotificationsModal })),
+);
+const PairModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.PairModal })),
+);
+const SettingsModal = lazy(() =>
+  import('./components/Modals').then((m) => ({ default: m.SettingsModal })),
+);
+const BellScheduleModal = lazy(() =>
+  import('./components/TimetableModals').then((m) => ({ default: m.BellScheduleModal })),
+);
+const CalendarSyncModal = lazy(() =>
+  import('./components/TimetableModals').then((m) => ({ default: m.CalendarSyncModal })),
+);
+const ConsultationsModal = lazy(() =>
+  import('./components/TimetableModals').then((m) => ({ default: m.ConsultationsModal })),
+);
+const DetailedScheduleModal = lazy(() =>
+  import('./components/TimetableModals').then((m) => ({ default: m.DetailedScheduleModal })),
+);
+const FeedbackModal = lazy(() =>
+  import('./components/TimetableModals').then((m) => ({ default: m.FeedbackModal })),
+);
+const ShareScheduleModal = lazy(() =>
+  import('./components/TimetableModals').then((m) => ({ default: m.ShareScheduleModal })),
+);
+const WeeklySummaryModal = lazy(() =>
+  import('./components/TimetableModals').then((m) => ({ default: m.WeeklySummaryModal })),
+);
+const SubjectPageView = lazy(() =>
+  import('./components/SubjectPageView').then((m) => ({ default: m.SubjectPageView })),
+);
+const QuestionnaireFormView = lazy(() =>
+  import('./components/RecordsSections').then((m) => ({ default: m.QuestionnaireFormView })),
+);
+const TeacherTimetableModal = lazy(() =>
+  import('./components/TeacherTimetableModal').then((m) => ({ default: m.TeacherTimetableModal })),
+);
+const AudienceTimetableModal = lazy(() =>
+  import('./components/AudienceTimetableModal').then((m) => ({ default: m.AudienceTimetableModal })),
+);
+const DiaryModal = lazy(() =>
+  import('./components/ProfileDiaryModals').then((m) => ({ default: m.DiaryModal })),
+);
+const ProfileModal = lazy(() =>
+  import('./components/ProfileDiaryModals').then((m) => ({ default: m.ProfileModal })),
+);
+const ReauthModal = lazy(() =>
+  import('./components/ReauthModal').then((m) => ({ default: m.ReauthModal })),
+);
 
 const DEFAULT_STUDENT: StudentInfo = {
   name: 'Студент ПГНИУ',
@@ -1748,11 +1794,13 @@ export function App() {
           sessionNotice={sessionNotice}
         />
         {guestSearchOpen && (
-          <GlobalSearchModal
-            items={[]}
-            guestOnly
-            onClose={() => setGuestSearchOpen(false)}
-          />
+          <Suspense fallback={null}>
+            <GlobalSearchModal
+              items={[]}
+              guestOnly
+              onClose={() => setGuestSearchOpen(false)}
+            />
+          </Suspense>
         )}
       </>
     );
@@ -1881,6 +1929,7 @@ export function App() {
           </div>
         )}
 
+        <Suspense fallback={<MarksSkeletonList />}>
         {activeEvalRef && (
           <QuestionnaireFormView
             url={activeEvalRef.url}
@@ -2047,8 +2096,10 @@ export function App() {
             demoMode={demoMode}
           />
         )}
+        </Suspense>
       </main>
 
+      <Suspense fallback={null}>
       {activePair && (
         <PairModal
           pair={activePair.pair}
@@ -2403,15 +2454,18 @@ export function App() {
         </div>
       )}
 
-      <ReauthModal
-        open={reauthOpen}
-        reason={reauthReason}
-        onReauth={handleReauth}
-        onLogout={handleLogout}
-        onClose={() => setReauthOpen(false)}
-      />
+      {reauthOpen && (
+        <ReauthModal
+          open={reauthOpen}
+          reason={reauthReason}
+          onReauth={handleReauth}
+          onLogout={handleLogout}
+          onClose={() => setReauthOpen(false)}
+        />
+      )}
 
       <DocumentReaderModal />
+      </Suspense>
     </div>
   );
 }

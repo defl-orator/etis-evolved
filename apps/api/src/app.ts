@@ -66,15 +66,54 @@ const ALLOWED_ORIGINS = new Set([
   'https://etis-evolved.defl-orator.workers.dev',
 ]);
 
-function isTrustedOrigin(origin: string | undefined): string {
+function isLocalRequestUrl(reqUrl: string): boolean {
+  try {
+    const { hostname } = new URL(reqUrl);
+    return hostname === 'localhost' || hostname === '127.0.0.1';
+  } catch {
+    return false;
+  }
+}
+
+function isTrustedOrigin(origin: string | undefined, reqUrl: string): string {
   if (!origin) return '';
   if (ALLOWED_ORIGINS.has(origin)) return origin;
-  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return origin;
+  if (isLocalRequestUrl(reqUrl) && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) {
+    return origin;
+  }
   return '';
 }
 
 const APP_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; frame-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; frame-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
+
+/* ==================== ЛЁГКИЙ IN-MEMORY RATE LIMITER ==================== */
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(bucketKey: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const entry = rateBuckets.get(bucketKey);
+  if (!entry || now >= entry.resetAt) {
+    if (rateBuckets.size > 2000) {
+      for (const [k, v] of rateBuckets) {
+        if (now >= v.resetAt) rateBuckets.delete(k);
+      }
+    }
+    rateBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= limit) return false;
+  entry.count += 1;
+  return true;
+}
+
+function getClientIp(c: { req: { header: (name: string) => string | undefined } }): string {
+  return (
+    c.req.header('cf-connecting-ip') ||
+    c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+    'unknown'
+  );
+}
 
 app.use('*', async (c, next) => {
   await next();
@@ -92,12 +131,37 @@ app.use('*', async (c, next) => {
 app.use(
   '/api/*',
   cors({
-    origin: (origin) => isTrustedOrigin(origin),
+    origin: (origin, c) => isTrustedOrigin(origin, c.req.url),
     credentials: true,
     allowHeaders: ['Content-Type', 'X-Admin-Key'],
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   }),
 );
+
+app.use('/api/*', async (c, next) => {
+  const path = c.req.path;
+  const method = c.req.method;
+  const ip = getClientIp(c);
+
+  let rule: { key: string; limit: number; windowMs: number } | null = null;
+  if (method === 'POST' && path === '/api/auth/login') {
+    rule = { key: `login:${ip}`, limit: 20, windowMs: 5 * 60_000 };
+  } else if (method === 'POST' && path === '/api/auth/recover') {
+    rule = { key: `recover:${ip}`, limit: 10, windowMs: 10 * 60_000 };
+  } else if (path === '/api/ics/fetch') {
+    rule = { key: `ics:${ip}`, limit: 20, windowMs: 60_000 };
+  } else if ((method === 'PUT' || method === 'DELETE') && path.startsWith('/api/sync/')) {
+    rule = { key: `sync-write:${ip}`, limit: 60, windowMs: 60_000 };
+  } else if (method === 'POST' && path.startsWith('/api/telemetry/')) {
+    rule = { key: `telemetry:${ip}`, limit: 30, windowMs: 60_000 };
+  }
+
+  if (rule && !checkRateLimit(rule.key, rule.limit, rule.windowMs)) {
+    c.header('Retry-After', String(Math.ceil(rule.windowMs / 1000)));
+    return c.json({ ok: false, error: 'Слишком много запросов. Попробуйте позже.' }, 429);
+  }
+  await next();
+});
 
 registerExtensionRoutes(app);
 registerMcpRoutes(app);
@@ -651,6 +715,25 @@ app.get('/api/page/:pageId', async (c) => {
 });
 
 /* ==================== ПРОКСИ СКАЧИВАНИЯ ФАЙЛОВ ИЗ ЕТИС ==================== */
+const SAFE_INLINE_MIME_PREFIXES = [
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'image/gif',
+  'image/webp',
+  'text/plain',
+  'audio/',
+  'video/',
+];
+
+function isSafeInlineMime(contentType: string | null): boolean {
+  if (!contentType) return false;
+  const mime = contentType.split(';')[0]?.trim().toLowerCase() ?? '';
+  return SAFE_INLINE_MIME_PREFIXES.some((prefix) =>
+    prefix.endsWith('/') ? mime.startsWith(prefix) : mime === prefix,
+  );
+}
+
 app.get('/api/file', async (c) => {
   const session = readSession(c);
   if (!session) return c.text('Необходима авторизация', 401);
@@ -664,15 +747,29 @@ app.get('/api/file', async (c) => {
     const headers = new Headers();
     const contentType = upstream.headers.get('content-type');
     const contentDisposition = upstream.headers.get('content-disposition');
-    if (contentType) headers.set('Content-Type', contentType);
-    if (contentDisposition) {
-      headers.set(
-        'Content-Disposition',
-        inlineMode
-          ? contentDisposition.replace(/^\s*attachment\b/i, 'inline')
-          : contentDisposition,
-      );
+    const allowInline = inlineMode && isSafeInlineMime(contentType);
+
+    if (contentType) {
+      headers.set('Content-Type', contentType);
+    } else {
+      headers.set('Content-Type', 'application/octet-stream');
     }
+
+    if (allowInline) {
+      if (contentDisposition) {
+        headers.set('Content-Disposition', contentDisposition.replace(/^\s*attachment\b/i, 'inline'));
+      } else {
+        headers.set('Content-Disposition', 'inline');
+      }
+    } else if (contentDisposition) {
+      headers.set('Content-Disposition', contentDisposition.replace(/^\s*inline\b/i, 'attachment'));
+    } else {
+      headers.set('Content-Disposition', 'attachment');
+    }
+
+    // Изолируем проксируемые файлы от основного origin (защита от XSS через HTML/SVG)
+    headers.set('Content-Security-Policy', "default-src 'none'; sandbox");
+    headers.set('X-Content-Type-Options', 'nosniff');
     headers.set('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type, Content-Length');
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch {

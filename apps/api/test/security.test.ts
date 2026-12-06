@@ -1,0 +1,77 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { cutCertificateViewHtml } from '@etis-pwa/core';
+import { app } from '../src/app.ts';
+import { resolveEtisUrl } from '../src/etis-client.ts';
+
+describe('Security hardening', () => {
+  it('blocks Reflected XSS in /api/certificates/view id parameter', async () => {
+    const res = await app.request(
+      'https://etisevolved.ru/api/certificates/view?id=%3C/title%3E%3Cscript%3Ealert(1)%3C/script%3E',
+      { headers: { Cookie: 'etis_session=fake' } },
+    );
+    assert.equal(res.status, 400);
+  });
+
+  it('sanitizes dangerous HTML tags and event handlers in cutCertificateViewHtml', () => {
+    const dirty =
+      '<div class="bgprj"><p onclick="alert(1)">OK</p><script>evil()</script><a href="javascript:alert(2)">link</a><img src="x" onerror="alert(3)"></div>';
+    const clean = cutCertificateViewHtml(dirty);
+    assert.ok(clean.includes('OK'));
+    assert.ok(!clean.includes('<script'));
+    assert.ok(!clean.includes('onclick'));
+    assert.ok(!clean.includes('onerror'));
+    assert.ok(!clean.includes('javascript:'));
+  });
+
+  it('prevents SSRF and path traversal in resolveEtisUrl', () => {
+    assert.equal(
+      resolveEtisUrl('stu.timetable').toString(),
+      'https://student.psu.ru/pls/stu_cus_et/stu.timetable',
+    );
+    assert.throws(() => resolveEtisUrl('https://evil.com/steal'));
+    assert.throws(() => resolveEtisUrl('https://student.psu.ru/admin'));
+    assert.throws(() => resolveEtisUrl('../../etc/passwd'));
+    assert.throws(() => resolveEtisUrl('https://user@student.psu.ru/pls/stu_cus_et/stu.timetable'));
+  });
+
+  it('blocks unauthenticated external proxy abuse and private IPs in /api/ics/fetch', async () => {
+    const unauth = await app.request('https://etisevolved.ru/api/ics/fetch?url=https://example.com/a.ics');
+    assert.equal(unauth.status, 401);
+
+    for (const badUrl of [
+      'http://127.0.0.1/a.ics',
+      'http://127.1/a.ics',
+      'http://[::ffff:127.0.0.1]/a.ics',
+      'http://0x7f000001/a.ics',
+      'http://169.254.169.254/latest/meta-data/',
+      'https://example.com:8443/a.ics',
+    ]) {
+      const res = await app.request(
+        `https://etisevolved.ru/api/ics/fetch?url=${encodeURIComponent(badUrl)}`,
+        { headers: { 'Sec-Fetch-Site': 'same-origin' } },
+      );
+      assert.equal(res.status, 400, `Expected 400 for ${badUrl}, got ${res.status}`);
+    }
+  });
+
+  it('rejects MCP tokens passed via query string', async () => {
+    const res = await app.request('https://etisevolved.ru/mcp?token=etis_mcp_fake_token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'ping' }),
+    });
+    assert.equal(res.status, 401);
+  });
+
+  it('does not allow localhost CORS origin on production domain and omits unsafe-inline from script-src', async () => {
+    const res = await app.request('https://etisevolved.ru/api/health', {
+      headers: { Origin: 'http://localhost:5173' },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(res.headers.get('access-control-allow-origin'), null);
+    const csp = res.headers.get('content-security-policy') ?? '';
+    assert.ok(csp.includes("script-src 'self'"));
+    assert.ok(!csp.includes("script-src 'self' 'unsafe-inline'"));
+  });
+});

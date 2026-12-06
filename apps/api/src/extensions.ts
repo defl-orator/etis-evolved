@@ -34,7 +34,7 @@ import {
   type ITimeTable,
 } from '@etis-pwa/core';
 import { fetchEtisPage, fetchPublicEtisPage, postEtisForm } from './etis-client.ts';
-import { kvDelete, kvGet, kvPut, sha256Hex, type WorkerBindings } from './kv.ts';
+import { kvDelete, kvGet, kvPut, sha256Hex, timingSafeEqualHex, type WorkerBindings } from './kv.ts';
 
 export type { WorkerBindings };
 
@@ -1103,8 +1103,10 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     const session = readSession(c);
     if (!session) return c.text('Необходима авторизация', 401);
 
-    const id = c.req.query('id');
-    if (!id) return c.text('Не указан код справки', 400);
+    const id = c.req.query('id')?.trim() ?? '';
+    if (!id || !/^[a-zA-Z0-9_-]{1,32}$/.test(id)) {
+      return c.text('Некорректный код справки', 400);
+    }
 
     try {
       const { html, unauthorized } = await fetchEtisPage('cert_pkg.stu_certif', session, {
@@ -1113,7 +1115,14 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       });
       if (unauthorized) return c.text('Сессия ЕТИС истекла', 401);
       const bodyHtml = cutCertificateViewHtml(html);
-      return c.html(`<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Справка #${id}</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;max-width:840px;margin:0 auto;color:#111}table{border-collapse:collapse;width:100%}</style></head><body>${bodyHtml}</body></html>`);
+      const safeId = id.replace(/[<>&"']/g, '');
+      c.header(
+        'Content-Security-Policy',
+        "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'; frame-ancestors 'self'",
+      );
+      return c.html(
+        `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Справка #${safeId}</title><style>body{font-family:system-ui,-apple-system,sans-serif;padding:24px;max-width:840px;margin:0 auto;color:#111}table{border-collapse:collapse;width:100%}</style></head><body>${bodyHtml}</body></html>`,
+      );
     } catch {
       return c.text('Не удалось открыть справку', 502);
     }
@@ -1144,7 +1153,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       .json<{ action?: string; fields?: Record<string, string> }>()
       .catch(() => ({} as { action?: string; fields?: Record<string, string> }));
 
-    const targetAction = body.action?.trim() || 'stu_phs.save_slots';
+    const rawAction = (body.action ?? '').trim().replace(/^\/+/, '');
+    const targetAction =
+      rawAction && /^[a-z0-9_.-]+(\?[^#\s]*)?$/i.test(rawAction) && !rawAction.includes('..')
+        ? rawAction
+        : 'stu_phs.save_slots';
     const fields = body.fields ?? {};
 
     try {
@@ -1494,7 +1507,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     if (existingRaw) {
       try {
         const existing = JSON.parse(existingRaw) as StoredSyncVault;
-        if (existing.writeTokenHash && existing.writeTokenHash !== incomingHash) {
+        if (existing.writeTokenHash && !timingSafeEqualHex(existing.writeTokenHash, incomingHash)) {
           return c.json({ ok: false, error: 'Неверный ключ доступа к облачному сейфу' }, 403);
         }
       } catch {
@@ -1532,7 +1545,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     if (existingRaw) {
       const existing = JSON.parse(existingRaw) as StoredSyncVault;
       const incomingHash = await sha256Hex(writeToken);
-      if (existing.writeTokenHash !== incomingHash) {
+      if (!timingSafeEqualHex(existing.writeTokenHash, incomingHash)) {
         return c.json({ ok: false, error: 'Неверный ключ доступа' }, 403);
       }
     }
@@ -1542,56 +1555,109 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 7. ПРОКСИ ПУБЛИЧНЫХ .ICS КАЛЕНДАРЕЙ (webcal:// и https://) ==================== */
   app.get('/api/ics/fetch', async (c) => {
+    // Защита от использования эндпоинта как открытого прокси сторонними клиентами
+    const session = readSession(c);
+    const secFetchSite = c.req.header('sec-fetch-site');
+    const originHeader = c.req.header('origin') ?? '';
+    const refererHeader = c.req.header('referer') ?? '';
+    const isSameOriginRequest =
+      secFetchSite === 'same-origin' ||
+      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(originHeader) ||
+      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(refererHeader) ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(originHeader || refererHeader);
+
+    if (!session && !isSameOriginRequest) {
+      return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+    }
+
     const rawUrl = c.req.query('url')?.trim() ?? '';
-    if (!rawUrl) {
+    if (!rawUrl || rawUrl.length > 2048) {
       return c.json({ ok: false, error: 'Не указана ссылка на календарь' }, 400);
     }
     const normalized = rawUrl.replace(/^webcal:\/\//i, 'https://');
-    let parsed: URL;
-    try {
-      parsed = new URL(normalized);
-    } catch {
-      return c.json({ ok: false, error: 'Некорректная ссылка на календарь' }, 400);
-    }
-    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-      return c.json({ ok: false, error: 'Поддерживаются только ссылки http(s):// и webcal://' }, 400);
-    }
+
     const isBlockedHost = (rawHost: string) => {
-      const h = rawHost.toLowerCase();
-      return (
+      const h = rawHost.toLowerCase().replace(/^\[|\]$/g, '');
+      if (!h) return true;
+      if (
         h === 'localhost' ||
+        h.endsWith('.localhost') ||
         h.endsWith('.local') ||
         h.endsWith('.internal') ||
-        /^\d+$/.test(h) ||
-        /^(127\.|10\.|192\.168\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?(::1|fe80:|fc|fd))/i.test(
-          h,
+        h.endsWith('.arpa')
+      ) {
+        return true;
+      }
+      // Блокируем числовые/hex/octal IPv4 (например 0x7f000001, 2130706433, 0177.0.0.1, 127.1)
+      if (/^(0x[0-9a-f]+|\d+)$/i.test(h)) return true;
+      if (/^0\d+\./.test(h)) return true;
+      // Приватные/локальные/link-local/CGNAT IPv4 и IPv4-mapped IPv6
+      const ipv4Clean = h.startsWith('::ffff:') ? h.slice(7) : h;
+      if (
+        /^(127\.|10\.|192\.168\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(1[6-9]|2\d|3[01])\.|0\.|22[4-9]\.|23\d\.|24\d\.|25[0-5]\.)/.test(
+          ipv4Clean,
         )
-      );
+      ) {
+        return true;
+      }
+      // Сокращённые IPv4 вида 127.1, 10.1
+      if (/^(127|10|0)\.\d+(\.\d+)?$/.test(ipv4Clean)) return true;
+      // Приватные/локальные IPv6
+      if (h === '::1' || h === '::' || /^(fe[89ab][0-9a-f]:|fc|fd|::ffff:)/i.test(h)) {
+        return true;
+      }
+      return false;
     };
-    if (isBlockedHost(parsed.hostname)) {
+
+    const validateCalendarUrl = (candidate: string): URL | null => {
+      let u: URL;
+      try {
+        u = new URL(candidate);
+      } catch {
+        return null;
+      }
+      if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+      if (u.username || u.password) return null;
+      if (u.port && u.port !== '80' && u.port !== '443') return null;
+      if (isBlockedHost(u.hostname)) return null;
+      return u;
+    };
+
+    let currentUrl = validateCalendarUrl(normalized);
+    if (!currentUrl) {
       return c.json({ ok: false, error: 'Недопустимый адрес календаря' }, 400);
     }
 
     try {
-      const resp = await fetch(parsed.toString(), {
-        headers: {
-          Accept: 'text/calendar, text/plain, */*',
-          'User-Agent': 'ETIS-EVOLVED-Calendar-Sync/1.0',
-        },
-        redirect: 'follow',
-      });
-      if (resp.url) {
-        try {
-          const finalUrl = new URL(resp.url);
-          if (isBlockedHost(finalUrl.hostname)) {
+      let resp: Response | null = null;
+      for (let hop = 0; hop < 4; hop++) {
+        resp = await fetch(currentUrl.toString(), {
+          headers: {
+            Accept: 'text/calendar, text/plain, */*',
+            'User-Agent': 'ETIS-EVOLVED-Calendar-Sync/1.0',
+          },
+          redirect: 'manual',
+        });
+
+        if (resp.status >= 300 && resp.status < 400) {
+          const loc = resp.headers.get('location');
+          if (!loc) break;
+          const next = validateCalendarUrl(new URL(loc, currentUrl).toString());
+          if (!next) {
             return c.json({ ok: false, error: 'Недопустимый редирект календаря' }, 400);
           }
-        } catch {
-          // ignore
+          currentUrl = next;
+          continue;
         }
+        break;
       }
-      if (!resp.ok) {
-        return c.json({ ok: false, error: `Календарь вернул статус ${resp.status}` }, 502);
+
+      if (!resp || !resp.ok) {
+        return c.json({ ok: false, error: `Календарь вернул статус ${resp?.status ?? 502}` }, 502);
+      }
+      const contentLen = Number(resp.headers.get('content-length') ?? '0');
+      if (contentLen > 2 * 1024 * 1024) {
+        return c.json({ ok: false, error: 'Файл календаря слишком большой (>2 МБ)' }, 413);
       }
       const text = await resp.text();
       if (text.length > 2 * 1024 * 1024) {
@@ -1610,8 +1676,20 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   /* ==================== 8. АДМИН-ПАНЕЛЬ: ВЕРСИИ САЙТА И ГЛОБАЛЬНЫЕ УВЕДОМЛЕНИЯ (Cloudflare KV) ==================== */
-  const ADMIN_KEY_SHA256 = 'd9cd97e815cd6159f3fdcfa913614247dd85751b1753a8fb127c0a3f7642d8e5';
+  // Предпочтительно задавать через `wrangler secret put ADMIN_KEY_HASH`; константа ниже — fallback для обратной совместимости
+  const DEFAULT_ADMIN_KEY_SHA256 = 'd9cd97e815cd6159f3fdcfa913614247dd85751b1753a8fb127c0a3f7642d8e5';
   const ADMIN_CONFIG_KV_KEY = 'admin:app_config_v1';
+
+  async function verifyAdminHeader(c: {
+    req: { header: (name: string) => string | undefined };
+    env?: WorkerBindings;
+  }): Promise<boolean> {
+    const rawKey = (c.req.header('X-Admin-Key') ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (!rawKey) return false;
+    const expectedHash = c.env?.ADMIN_KEY_HASH?.trim() || DEFAULT_ADMIN_KEY_SHA256;
+    const incomingHash = await sha256Hex(rawKey);
+    return timingSafeEqualHex(incomingHash, expectedHash);
+  }
 
   interface AppVersionEntry {
     id: string;
@@ -1678,12 +1756,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.put('/api/admin/app-config', async (c) => {
-    const rawKey = (c.req.header('X-Admin-Key') ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (!rawKey) {
-      return c.json({ ok: false, error: 'Не передан ключ администратора' }, 403);
-    }
-    const incomingHash = await sha256Hex(rawKey);
-    if (incomingHash !== ADMIN_KEY_SHA256) {
+    if (!(await verifyAdminHeader(c))) {
       return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
     }
 
@@ -1758,13 +1831,6 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   const CRASHES_KV_KEY = 'admin:crashes:v1';
-
-  async function verifyAdminHeader(c: { req: { header: (name: string) => string | undefined } }): Promise<boolean> {
-    const rawKey = (c.req.header('X-Admin-Key') ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (!rawKey) return false;
-    const incomingHash = await sha256Hex(rawKey);
-    return incomingHash === ADMIN_KEY_SHA256;
-  }
 
   app.post('/api/telemetry/crash', async (c) => {
     const rawText = await c.req.text().catch(() => '');
@@ -1904,8 +1970,12 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   const STATS_KV_KEY = 'admin:stats:v1';
   const ONLINE_TTL_MS = 5 * 60 * 1000;
+  const STATS_FLUSH_INTERVAL_MS = 60 * 1000;
+  let cachedUsageStats: StoredUsageStats | null = null;
+  let lastStatsFlushAt = 0;
 
   async function readUsageStats(env: WorkerBindings | undefined): Promise<StoredUsageStats> {
+    if (cachedUsageStats) return cachedUsageStats;
     const empty: StoredUsageStats = {
       landingOpensTotal: 0,
       landingOpensUnique: 0,
@@ -1916,9 +1986,12 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     };
     try {
       const raw = await kvGet(env, STATS_KV_KEY);
-      if (!raw) return empty;
+      if (!raw) {
+        cachedUsageStats = empty;
+        return empty;
+      }
       const parsed = JSON.parse(raw) as Partial<StoredUsageStats>;
-      return {
+      cachedUsageStats = {
         landingOpensTotal: Number(parsed.landingOpensTotal) || 0,
         landingOpensUnique: Number(parsed.landingOpensUnique) || 0,
         pwaInstalls: Number(parsed.pwaInstalls) || 0,
@@ -1929,7 +2002,9 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
             : {},
         updatedAt: Number(parsed.updatedAt) || Date.now(),
       };
+      return cachedUsageStats;
     } catch {
+      cachedUsageStats = empty;
       return empty;
     }
   }
@@ -1983,7 +2058,15 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     }
 
     stats.updatedAt = now;
-    await kvPut(c.env, STATS_KV_KEY, JSON.stringify(stats), { permanent: true });
+    // Не спамим KV на каждый heartbeat (лимит KV — 1 запись/сек на ключ): сбрасываем батчем раз в 60с
+    const shouldFlushNow =
+      type === 'pwa_install' ||
+      type === 'app_visit' ||
+      now - lastStatsFlushAt >= STATS_FLUSH_INTERVAL_MS;
+    if (shouldFlushNow) {
+      lastStatsFlushAt = now;
+      await kvPut(c.env, STATS_KV_KEY, JSON.stringify(stats), { permanent: true });
+    }
     return c.json({ ok: true });
   });
 

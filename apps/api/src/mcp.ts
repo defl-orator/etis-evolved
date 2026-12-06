@@ -900,7 +900,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
     setMcpCors(c);
     const authHeader = c.req.header('authorization') ?? '';
     const bearerMatch = authHeader.match(/^Bearer\s+(.+)$/i);
-    const rawToken = (bearerMatch?.[1] ?? c.req.query('token') ?? '').trim();
+    const rawToken = (bearerMatch?.[1] ?? '').trim();
 
     if (!rawToken || !rawToken.startsWith('etis_mcp_')) {
       c.header('WWW-Authenticate', 'Bearer realm="etis-evolved-mcp"');

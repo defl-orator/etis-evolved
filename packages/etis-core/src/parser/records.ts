@@ -84,8 +84,36 @@ export function parseCertificatesPage(html: string): ICertificatesPage {
 
 export function cutCertificateViewHtml(html: string): string {
   const $ = cheerio.load(html);
-  const inner = $('.bgprj').html();
-  return inner ? inner.trim() : html;
+  const root = $('.bgprj').length ? $('.bgprj').first() : $('body');
+
+  // Удаляем потенциально опасные теги (XSS-защита для проксируемого HTML справки)
+  root.find('script, iframe, object, embed, link, style, meta, base, form, template, svg').remove();
+
+  // Удаляем inline-обработчики событий (on*) и опасные схемы ссылок
+  root.find('*').each((_, el) => {
+    if (el.type !== 'tag' || !el.attribs) return;
+    for (const [attr, val] of Object.entries(el.attribs)) {
+      const lowerAttr = attr.toLowerCase();
+      if (lowerAttr.startsWith('on') || lowerAttr === 'srcdoc') {
+        $(el).removeAttr(attr);
+        continue;
+      }
+      if (lowerAttr === 'href' || lowerAttr === 'src' || lowerAttr === 'xlink:href' || lowerAttr === 'action') {
+        const trimmed = (val ?? '').replace(/[\u0000-\u0020]+/g, '').toLowerCase();
+        if (
+          trimmed.startsWith('javascript:') ||
+          trimmed.startsWith('vbscript:') ||
+          trimmed.startsWith('data:text/html') ||
+          trimmed.startsWith('data:image/svg')
+        ) {
+          $(el).removeAttr(attr);
+        }
+      }
+    }
+  });
+
+  const inner = root.html();
+  return inner ? inner.trim() : '';
 }
 
 /**

@@ -60,12 +60,30 @@ export async function loginToEtis(username: string, password: string): Promise<E
   return { ok: true, cookieHeader };
 }
 
+const ETIS_ALLOWED_ORIGIN = 'https://student.psu.ru';
+
 export function resolveEtisUrl(pathOrHref: string): URL {
-  if (pathOrHref.startsWith('https://student.psu.ru/')) {
-    return new URL(pathOrHref);
+  const raw = pathOrHref.trim();
+  if (!raw || raw.includes('..') || /[\r\n\0]/.test(raw)) {
+    throw new Error('Недопустимый адрес ресурса ЕТИС');
   }
-  const cleanPath = pathOrHref.replace(/^\/+/, '');
-  return new URL(`${ETIS_BASE_URL}/${cleanPath}`);
+
+  let url: URL;
+  if (/^https?:\/\//i.test(raw)) {
+    url = new URL(raw);
+  } else if (raw.startsWith('/')) {
+    url = new URL(raw, ETIS_ALLOWED_ORIGIN);
+  } else {
+    url = new URL(`${ETIS_BASE_URL}/${raw}`);
+  }
+
+  if (url.origin !== ETIS_ALLOWED_ORIGIN || url.username || url.password) {
+    throw new Error('Разрешены только запросы к student.psu.ru');
+  }
+  if (!url.pathname.startsWith('/pls/')) {
+    throw new Error('Недопустимый путь на сервере student.psu.ru');
+  }
+  return url;
 }
 
 export async function fetchEtisPage(
@@ -107,15 +125,31 @@ export async function fetchEtisBinary(
   pathOrHref: string,
   cookieHeader: string,
 ): Promise<Response> {
-  const url = resolveEtisUrl(pathOrHref);
-  return fetch(url.toString(), {
-    method: 'GET',
-    headers: {
-      Cookie: cookieHeader,
-      'User-Agent': USER_AGENT,
-      Referer: `${ETIS_BASE_URL}/stu.timetable`,
-    },
-  });
+  let currentUrl = resolveEtisUrl(pathOrHref);
+  for (let hop = 0; hop < 4; hop++) {
+    const res = await fetch(currentUrl.toString(), {
+      method: 'GET',
+      headers: {
+        Cookie: cookieHeader,
+        'User-Agent': USER_AGENT,
+        Referer: `${ETIS_BASE_URL}/stu.timetable`,
+      },
+      redirect: 'manual',
+    });
+
+    if (res.status >= 300 && res.status < 400) {
+      const location = res.headers.get('location');
+      if (!location) return res;
+      const nextUrl = new URL(location, currentUrl);
+      if (nextUrl.origin !== ETIS_ALLOWED_ORIGIN || !nextUrl.pathname.startsWith('/pls/')) {
+        throw new Error('Запрещённый редирект при загрузке файла');
+      }
+      currentUrl = nextUrl;
+      continue;
+    }
+    return res;
+  }
+  throw new Error('Слишком много редиректов при загрузке файла');
 }
 
 export async function postEtisForm(

@@ -1,4 +1,10 @@
 name = "etis-pwa-api"
 main = "src/worker.ts"
-compatibility_date = "2025-03-01"
+compatibility_date = "2026-12-02"
 compatibility_flags = ["nodejs_compat"]
+
+[observability]
+enabled = true
+
+[observability.traces]
+enabled = true
