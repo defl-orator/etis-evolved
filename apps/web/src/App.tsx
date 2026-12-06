@@ -2110,7 +2110,11 @@ export function App() {
       )}
 
       {timetableModal === 'custom-pair' && (
-        <CustomPairModal onAdd={addCustomPair} onClose={() => setTimetableModal(null)} />
+        <CustomPairModal
+          initialWeekday={shareScope}
+          onAdd={addCustomPair}
+          onClose={() => setTimetableModal(null)}
+        />
       )}
 
       {timetableModal === 'consultations' && (

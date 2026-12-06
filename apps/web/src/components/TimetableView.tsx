@@ -21,10 +21,12 @@ import {
   MapPin,
   PencilSimple,
   PlayCircle,
+  Plus,
   PlusCircle,
   ShareNetwork,
   SpinnerGap,
   User,
+  X,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair, ITimeTable, ITimeTableDay } from '@etis-pwa/core';
 import type {
@@ -82,6 +84,7 @@ interface DisplayDayGroup {
   isToday?: boolean;
   isDaysOff: boolean;
   daysCount: number;
+  mergedWeekdays: string[];
   pairs: IPair[];
 }
 
@@ -224,6 +227,7 @@ export function TimetableView({
   onOpenEval,
 }: TimetableViewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
+  const [chooseDayModal, setChooseDayModal] = useState<string[] | null>(null);
   const [monthCalOpen, setMonthCalOpen] = useState(false);
   const [monthCalView, setMonthCalView] = useState(() => {
     const d = new Date();
@@ -440,6 +444,7 @@ export function TimetableView({
           isToday: target.isToday,
           isDaysOff: target.pairs.length === 0,
           daysCount: 1,
+          mergedWeekdays: [target.weekday],
           pairs: target.pairs,
         },
       ];
@@ -459,6 +464,7 @@ export function TimetableView({
         prev.endIsoDate = day.isoDate ?? prev.endIsoDate;
         prev.isToday = Boolean(prev.isToday || day.isToday);
         prev.daysCount += 1;
+        prev.mergedWeekdays.push(day.weekday);
       } else {
         result.push({
           key: `${day.weekday}-${day.dateLabel}`,
@@ -471,6 +477,7 @@ export function TimetableView({
           isToday: day.isToday,
           isDaysOff: isOff,
           daysCount: 1,
+          mergedWeekdays: [day.weekday],
           pairs: day.pairs,
         });
       }
@@ -579,9 +586,8 @@ export function TimetableView({
 
       let nextAction: '' | 'note' | 'important' | 'eval' | 'share' | 'add' = '';
       if (targetType === 'day') {
-        const isDayOff = currentTarget.dataset.dayOff === '1';
         if (diffX < 0) {
-          nextAction = isDayOff ? '' : 'share';
+          nextAction = 'share';
         } else if (diffX > 0) {
           nextAction = 'add';
         }
@@ -683,7 +689,15 @@ export function TimetableView({
               const wd = target.dataset.dayWeekday;
               if (wd) cbs.onOpenTimetableModal('share', wd);
             } else if (action === 'add') {
-              cbs.onOpenTimetableModal('custom-pair');
+              const merged = (target.dataset.mergedDays ?? '')
+                .split(',')
+                .map((s) => s.trim())
+                .filter(Boolean);
+              if (merged.length > 1) {
+                setChooseDayModal(merged);
+              } else {
+                cbs.onOpenTimetableModal('custom-pair', merged[0] || target.dataset.dayWeekday);
+              }
             }
           } else if (tType === 'row') {
             const pairId = target.dataset.pairId;
@@ -1081,6 +1095,7 @@ export function TimetableView({
             key={day.key}
             className="reborn-card day-card"
             data-day-weekday={day.weekday}
+            data-merged-days={day.mergedWeekdays.join(',')}
             data-day-off={day.isDaysOff ? '1' : '0'}
           >
             <header className="day-header">
@@ -1104,8 +1119,23 @@ export function TimetableView({
               </div>
               <div className="day-header-right">
                 {!settings.datesOnLeft && <span className="day-date">{day.dateLabel}</span>}
+                <button
+                  type="button"
+                  className="day-add-btn"
+                  onClick={() => {
+                    if (day.mergedWeekdays.length > 1) {
+                      setChooseDayModal(day.mergedWeekdays);
+                    } else {
+                      onOpenTimetableModal('custom-pair', day.weekday);
+                    }
+                  }}
+                  title="Добавить пару на этот день"
+                >
+                  <Plus size={16} weight="bold" />
+                </button>
                 {!day.isDaysOff && (
                   <button
+                    type="button"
                     className="day-share-btn"
                     onClick={() => onOpenTimetableModal('share', day.weekday)}
                     title="Поделиться днём (PNG / Текст)"
@@ -1395,6 +1425,51 @@ export function TimetableView({
       })}
       </div>
       </div>
+
+      {chooseDayModal && (
+        <div className="modal-backdrop" onClick={() => setChooseDayModal(null)}>
+          <div
+            className="modal-panel"
+            style={{ maxWidth: 420, display: 'flex', flexDirection: 'column', gap: 14 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="drawer-handle modal-sheet-handle" />
+            <div className="modal-header" style={{ marginBottom: 0 }}>
+              <h3 className="modal-pane-title">Выберите день</h3>
+              <button
+                type="button"
+                className="modal-sheet-close-btn"
+                onClick={() => setChooseDayModal(null)}
+                title="Закрыть"
+              >
+                <X size={20} />
+              </button>
+            </div>
+            <div className="muted" style={{ fontSize: '0.86rem', lineHeight: 1.45 }}>
+              Эта карточка объединяет несколько дней без занятий. Выберите день, в который нужно добавить пару:
+            </div>
+            <div className="modal-group-card">
+              {chooseDayModal.map((wd) => (
+                <button
+                  key={wd}
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  onClick={() => {
+                    setChooseDayModal(null);
+                    onOpenTimetableModal('custom-pair', wd);
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+                    <CalendarBlank size={19} color="var(--color-accent-primary)" />
+                    <span className="modal-row-title">{wd}</span>
+                  </div>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

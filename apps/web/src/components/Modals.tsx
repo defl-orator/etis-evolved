@@ -1530,6 +1530,7 @@ export function PairModal({
 
 /* ==================== CUSTOM PAIR MODAL (1-в-1 КАК REBORN!) ==================== */
 interface CustomPairModalProps {
+  initialWeekday?: string;
   onAdd: (item: CustomPairItem) => void;
   onClose: () => void;
 }
@@ -1633,9 +1634,13 @@ function normalizeSubjectFromDative(raw: string): string {
   return out.join(' ');
 }
 
-export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
+export function CustomPairModal({ initialWeekday, onAdd, onClose }: CustomPairModalProps) {
   const [smartText, setSmartText] = useState('');
-  const [weekday, setWeekday] = useState('Четверг');
+  const [weekday, setWeekday] = useState(() => {
+    if (initialWeekday && WEEKDAYS.includes(initialWeekday)) return initialWeekday;
+    const todayIdx = (new Date().getDay() + 6) % 7;
+    return WEEKDAYS[todayIdx] ?? 'Понедельник';
+  });
   const [subject, setSubject] = useState('');
   const [timeStart, setTimeStart] = useState('08:00');
   const [timeEnd, setTimeEnd] = useState('09:30');

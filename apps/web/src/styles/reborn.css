@@ -577,7 +577,8 @@ textarea {
   gap: 0;
 }
 
-.day-share-btn {
+.day-share-btn,
+.day-add-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -594,18 +595,22 @@ textarea {
 }
 
 .day-header:hover .day-share-btn,
-.day-share-btn:focus-visible {
+.day-header:hover .day-add-btn,
+.day-share-btn:focus-visible,
+.day-add-btn:focus-visible {
   width: 22px;
   margin-left: 8px;
   opacity: 1;
 }
 
-.day-share-btn:hover {
+.day-share-btn:hover,
+.day-add-btn:hover {
   color: var(--color-accent-primary);
 }
 
 @media (hover: none), (pointer: coarse) {
-  .day-share-btn {
+  .day-share-btn,
+  .day-add-btn {
     display: none !important;
   }
 }
@@ -774,8 +779,8 @@ textarea {
   gap: 6px;
   padding: 5px 13px;
   border-radius: 999px;
-  background: var(--color-blue-soft);
-  color: var(--color-blue);
+  background: var(--color-accent-active);
+  color: var(--color-accent-primary);
   font-size: 0.8rem;
   font-weight: 600;
 }
