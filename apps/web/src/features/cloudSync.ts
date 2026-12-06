@@ -1227,6 +1227,7 @@ export async function pullCloudSync(
           screenshotWatermark: false,
           quickLogin: true,
           compactMode: false,
+          crashReportsEnabled: true,
           showWindows: true,
           showCustomPairWindows: true,
           hideDaysOff: false,

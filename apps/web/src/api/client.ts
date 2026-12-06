@@ -609,3 +609,34 @@ export function revokeMcpToken(): Promise<{ revoked: boolean }> {
     { notifyOnUnauthorized: false },
   );
 }
+
+export interface CrashReportEntry {
+  id: string;
+  kind: 'react' | 'runtime' | 'promise';
+  message: string;
+  stack?: string;
+  componentStack?: string;
+  buildTime?: string;
+  count: number;
+  firstSeen: number;
+  lastSeen: number;
+  routes: string[];
+  platforms: string[];
+}
+
+export function fetchAdminCrashes(adminKey: string): Promise<CrashReportEntry[]> {
+  return apiFetch<CrashReportEntry[]>(
+    '/api/admin/crashes',
+    { headers: { 'X-Admin-Key': adminKey } },
+    { notifyOnUnauthorized: false },
+  );
+}
+
+export function deleteAdminCrash(adminKey: string, id?: string): Promise<CrashReportEntry[]> {
+  const path = id ? `/api/admin/crashes/${encodeURIComponent(id)}` : '/api/admin/crashes';
+  return apiFetch<CrashReportEntry[]>(
+    path,
+    { method: 'DELETE', headers: { 'X-Admin-Key': adminKey } },
+    { notifyOnUnauthorized: false },
+  );
+}

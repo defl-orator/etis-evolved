@@ -36,6 +36,7 @@ export interface RebornSettings {
   screenshotWatermark: boolean;
   quickLogin: boolean;
   compactMode: boolean;
+  crashReportsEnabled: boolean;
 
   // Расписание
   showWindows: boolean;
@@ -211,6 +212,7 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   screenshotWatermark: false,
   quickLogin: true,
   compactMode: false,
+  crashReportsEnabled: true,
 
   // Расписание
   showWindows: true,

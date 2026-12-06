@@ -45,6 +45,8 @@ import {
 import type { DiaryNote, StudentInfo } from '@etis-pwa/core';
 import {
   createMcpToken,
+  deleteAdminCrash,
+  fetchAdminCrashes,
   fetchMcpTokenStatus,
   fetchPublicAppConfig,
   revokeMcpToken,
@@ -52,6 +54,7 @@ import {
   syncMcpToken,
   type AppPublicConfig,
   type AppVersionEntry,
+  type CrashReportEntry,
   type GlobalBroadcastNotification,
   type McpTokenStatus,
 } from '../api/client';
@@ -228,8 +231,12 @@ export function ProfileModal({
 
   // Админ-панель (разблокируется автоматически по SHA-256 от ключа синхронизации администратора)
   const [isAdmin, setIsAdmin] = useState(false);
-  const [adminTab, setAdminTab] = useState<'versions' | 'notifications'>('versions');
+  const [adminTab, setAdminTab] = useState<'versions' | 'notifications' | 'crashes'>('versions');
   const [adminCfg, setAdminCfg] = useState<AppPublicConfig | null>(initialAppConfig ?? null);
+  const [adminCrashes, setAdminCrashes] = useState<CrashReportEntry[]>([]);
+  const [crashesLoading, setCrashesLoading] = useState(false);
+  const [expandedCrashId, setExpandedCrashId] = useState<string | null>(null);
+  const [copiedCrashId, setCopiedCrashId] = useState<string | null>(null);
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminStatus, setAdminStatus] = useState<string | null>(null);
   const [adminError, setAdminError] = useState<string | null>(null);
@@ -267,11 +274,19 @@ export function ProfileModal({
 
   useEffect(() => {
     if (!isAdmin || section !== 'admin') return;
-    if (adminCfg) return;
-    fetchPublicAppConfig()
-      .then((cfg) => setAdminCfg(cfg))
-      .catch(() => {});
-  }, [isAdmin, section, adminCfg]);
+    if (!adminCfg) {
+      fetchPublicAppConfig()
+        .then((cfg) => setAdminCfg(cfg))
+        .catch(() => {});
+    }
+    if (localData.recoveryKey) {
+      setCrashesLoading(true);
+      fetchAdminCrashes(localData.recoveryKey)
+        .then((list) => setAdminCrashes(list))
+        .catch(() => {})
+        .finally(() => setCrashesLoading(false));
+    }
+  }, [isAdmin, section, adminCfg, localData.recoveryKey]);
 
   useEffect(() => {
     if (section !== 'mcp') return;
@@ -1910,7 +1925,7 @@ export function ProfileModal({
                   className={`segment-btn ${adminTab === 'versions' ? 'active' : ''}`}
                   onClick={() => setAdminTab('versions')}
                 >
-                  Версии сайта
+                  Версии
                 </button>
                 {adminTab !== 'versions' && adminTab !== 'notifications' && (
                   <span className="tab-sep" />
@@ -1920,7 +1935,17 @@ export function ProfileModal({
                   className={`segment-btn ${adminTab === 'notifications' ? 'active' : ''}`}
                   onClick={() => setAdminTab('notifications')}
                 >
-                  Уведомления всем
+                  Рассылка
+                </button>
+                {adminTab !== 'notifications' && adminTab !== 'crashes' && (
+                  <span className="tab-sep" />
+                )}
+                <button
+                  type="button"
+                  className={`segment-btn ${adminTab === 'crashes' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('crashes')}
+                >
+                  Краши{adminCrashes.length > 0 ? ` (${adminCrashes.length})` : ''}
                 </button>
               </div>
 
@@ -1935,7 +1960,7 @@ export function ProfileModal({
                 </div>
               )}
 
-              {adminTab === 'versions' ? (
+              {adminTab === 'versions' && (
                 <>
                   <div className="modal-group-card">
                     <div className="modal-row">
@@ -2054,7 +2079,9 @@ export function ProfileModal({
                     )}
                   </div>
                 </>
-              ) : (
+              )}
+
+              {adminTab === 'notifications' && (
                 <>
                   <form className="reborn-diary-editor" onSubmit={(e) => void handlePublishNotification(e)}>
                     <div className="reborn-cp-row-2">
@@ -2202,6 +2229,194 @@ export function ProfileModal({
                       ))
                     )}
                   </div>
+                </>
+              )}
+
+              {adminTab === 'crashes' && (
+                <>
+                  <div className="modal-group-card">
+                    <div className="modal-row">
+                      <div>
+                        <div className="modal-row-title">Отчёты о сбоях ({adminCrashes.length})</div>
+                        <div className="modal-row-sub">
+                          Обезличенные ошибки JS/React, сгруппированные по стектрейсу
+                        </div>
+                      </div>
+                      <div style={{ display: 'inline-flex', gap: 8, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={crashesLoading}
+                          onClick={() => {
+                            setCrashesLoading(true);
+                            fetchAdminCrashes(localData.recoveryKey)
+                              .then((list) => setAdminCrashes(list))
+                              .catch(() => setAdminError('Не удалось обновить список крашей'))
+                              .finally(() => setCrashesLoading(false));
+                          }}
+                        >
+                          {crashesLoading ? '…' : 'Обновить'}
+                        </button>
+                        {adminCrashes.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ color: 'var(--color-red)' }}
+                            disabled={adminBusy}
+                            onClick={async () => {
+                              if (!window.confirm('Очистить все отчёты о сбоях?')) return;
+                              setAdminBusy(true);
+                              try {
+                                const next = await deleteAdminCrash(localData.recoveryKey);
+                                setAdminCrashes(next);
+                                setAdminStatus('Все отчёты очищены');
+                              } catch {
+                                setAdminError('Не удалось очистить отчёты');
+                              } finally {
+                                setAdminBusy(false);
+                              }
+                            }}
+                          >
+                            Очистить
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {adminCrashes.length === 0 ? (
+                    <div className="modal-group-card">
+                      <div className="modal-row">
+                        <span className="muted" style={{ fontSize: '0.88rem' }}>
+                          {crashesLoading ? 'Загружаем отчёты…' : 'Крашей пока нет — всё работает стабильно.'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="modal-group-card">
+                      {adminCrashes.map((cr) => {
+                        const expanded = expandedCrashId === cr.id;
+                        const debugDump = [
+                          `[${cr.kind.toUpperCase()} ×${cr.count}] ${cr.message}`,
+                          `Routes: ${cr.routes.join(', ') || '-'}`,
+                          `Platforms: ${cr.platforms.join(', ') || '-'}`,
+                          cr.buildTime ? `Build: ${cr.buildTime}` : '',
+                          cr.stack ? `\nStack:\n${cr.stack}` : '',
+                          cr.componentStack ? `\nComponentStack:\n${cr.componentStack}` : '',
+                        ]
+                          .filter(Boolean)
+                          .join('\n');
+                        return (
+                          <div
+                            key={cr.id}
+                            className="modal-row"
+                            style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                                  <span
+                                    className="sync-device-badge"
+                                    style={{
+                                      background: 'rgba(255, 59, 48, 0.14)',
+                                      color: 'var(--color-red)',
+                                      fontSize: '0.72rem',
+                                    }}
+                                  >
+                                    {cr.kind.toUpperCase()} ×{cr.count}
+                                  </span>
+                                  <span className="muted" style={{ fontSize: '0.76rem' }}>
+                                    {formatDeviceDate(cr.lastSeen)}
+                                  </span>
+                                </div>
+                                <div
+                                  className="modal-row-title"
+                                  style={{ wordBreak: 'break-word', fontSize: '0.88rem' }}
+                                >
+                                  {cr.message}
+                                </div>
+                                <div className="modal-row-sub" style={{ marginTop: 3 }}>
+                                  {cr.routes.join(', ')}
+                                  {cr.platforms.length > 0 ? ` · ${cr.platforms[0]}` : ''}
+                                </div>
+                              </div>
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  className="diary-icon-btn"
+                                  title="Скопировать отчёт"
+                                  onClick={() => {
+                                    void navigator.clipboard?.writeText(debugDump).catch(() => {});
+                                    setCopiedCrashId(cr.id);
+                                    window.setTimeout(() => setCopiedCrashId(null), 1500);
+                                  }}
+                                >
+                                  {copiedCrashId === cr.id ? <Check size={15} /> : <Copy size={15} />}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="diary-icon-btn danger"
+                                  title="Отметить решённым и удалить"
+                                  disabled={adminBusy}
+                                  onClick={async () => {
+                                    setAdminBusy(true);
+                                    try {
+                                      const next = await deleteAdminCrash(localData.recoveryKey, cr.id);
+                                      setAdminCrashes(next);
+                                    } catch {
+                                      setAdminError('Не удалось удалить отчёт');
+                                    } finally {
+                                      setAdminBusy(false);
+                                    }
+                                  }}
+                                >
+                                  <Trash size={15} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {(cr.stack || cr.componentStack) && (
+                              <div>
+                                <button
+                                  type="button"
+                                  className="btn-soft-accent"
+                                  style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                                  onClick={() => setExpandedCrashId(expanded ? null : cr.id)}
+                                >
+                                  {expanded ? 'Скрыть стек' : 'Показать стектрейс'}
+                                </button>
+                                {expanded && (
+                                  <pre
+                                    style={{
+                                      marginTop: 8,
+                                      padding: 10,
+                                      borderRadius: 12,
+                                      background: 'var(--color-highlight)',
+                                      fontSize: '0.72rem',
+                                      lineHeight: 1.45,
+                                      overflowX: 'auto',
+                                      whiteSpace: 'pre-wrap',
+                                      wordBreak: 'break-word',
+                                      color: 'var(--color-text-secondary)',
+                                    }}
+                                  >
+                                    {[cr.stack, cr.componentStack].filter(Boolean).join('\n\n')}
+                                  </pre>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
                 </>
               )}
             </>

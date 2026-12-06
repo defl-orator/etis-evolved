@@ -724,6 +724,17 @@ export function SettingsModal({
                 />
               </div>
 
+              <div className="modal-row">
+                <div>
+                  <div className="modal-row-title">Отправлять отчёты о сбоях</div>
+                  <div className="modal-row-sub">Только технические данные об ошибках, без личной информации</div>
+                </div>
+                <IosToggle
+                  checked={settings.crashReportsEnabled !== false}
+                  onChange={(v) => onUpdateSettings({ crashReportsEnabled: v })}
+                />
+              </div>
+
               <button
                 type="button"
                 className="modal-row modal-row-clickable"

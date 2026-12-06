@@ -1741,4 +1741,154 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     await kvPut(c.env, ADMIN_CONFIG_KV_KEY, JSON.stringify(nextConfig), { permanent: true });
     return c.json({ ok: true, data: nextConfig });
   });
+
+  /* ==================== 9. ТЕЛЕМЕТРИЯ КРАШЕЙ (ОБЕЗЛИЧЕННАЯ, БЕЗ PII) ==================== */
+  interface CrashReportEntry {
+    id: string;
+    kind: 'react' | 'runtime' | 'promise';
+    message: string;
+    stack?: string;
+    componentStack?: string;
+    buildTime?: string;
+    count: number;
+    firstSeen: number;
+    lastSeen: number;
+    routes: string[];
+    platforms: string[];
+  }
+
+  const CRASHES_KV_KEY = 'admin:crashes:v1';
+
+  async function verifyAdminHeader(c: { req: { header: (name: string) => string | undefined } }): Promise<boolean> {
+    const rawKey = (c.req.header('X-Admin-Key') ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (!rawKey) return false;
+    const incomingHash = await sha256Hex(rawKey);
+    return incomingHash === ADMIN_KEY_SHA256;
+  }
+
+  app.post('/api/telemetry/crash', async (c) => {
+    const rawText = await c.req.text().catch(() => '');
+    if (!rawText || rawText.length > 8192) {
+      return c.json({ ok: false, error: 'Некорректный размер отчёта' }, 400);
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'Некорректный JSON' }, 400);
+    }
+
+    const message = String(body.message ?? '').trim().slice(0, 400);
+    if (!message) {
+      return c.json({ ok: false, error: 'Пустое сообщение об ошибке' }, 400);
+    }
+
+    const rawKind = String(body.kind ?? 'runtime');
+    const kind: CrashReportEntry['kind'] =
+      rawKind === 'react' || rawKind === 'promise' ? rawKind : 'runtime';
+    const stack = body.stack ? String(body.stack).trim().slice(0, 2400) : undefined;
+    const componentStack = body.componentStack
+      ? String(body.componentStack).trim().slice(0, 1200)
+      : undefined;
+    const route = String(body.route ?? '/app')
+      .split('?')[0]
+      .split('#')[0]
+      .trim()
+      .slice(0, 120);
+    const platform = String(body.platform ?? 'Unknown').trim().slice(0, 80);
+    const buildTime = body.buildTime ? String(body.buildTime).trim().slice(0, 40) : undefined;
+
+    const topFrame = (stack ?? '').split('\n')[0]?.trim().slice(0, 120) ?? '';
+    const fingerprint = (await sha256Hex(`${kind}|${message.slice(0, 180)}|${topFrame}`)).slice(0, 16);
+    const now = Date.now();
+
+    let list: CrashReportEntry[] = [];
+    try {
+      const existingRaw = await kvGet(c.env, CRASHES_KV_KEY);
+      if (existingRaw) {
+        const parsed = JSON.parse(existingRaw);
+        if (Array.isArray(parsed)) list = parsed as CrashReportEntry[];
+      }
+    } catch {
+      list = [];
+    }
+
+    const idx = list.findIndex((item) => item.id === fingerprint);
+    if (idx >= 0) {
+      const prev = list[idx];
+      const nextRoutes = Array.from(new Set([route, ...(prev.routes ?? [])])).slice(0, 8);
+      const nextPlatforms = Array.from(new Set([platform, ...(prev.platforms ?? [])])).slice(0, 8);
+      list[idx] = {
+        ...prev,
+        stack: stack || prev.stack,
+        componentStack: componentStack || prev.componentStack,
+        buildTime: buildTime || prev.buildTime,
+        count: (prev.count || 1) + 1,
+        lastSeen: now,
+        routes: nextRoutes,
+        platforms: nextPlatforms,
+      };
+    } else {
+      list.unshift({
+        id: fingerprint,
+        kind,
+        message,
+        stack,
+        componentStack,
+        buildTime,
+        count: 1,
+        firstSeen: now,
+        lastSeen: now,
+        routes: route ? [route] : [],
+        platforms: platform ? [platform] : [],
+      });
+    }
+
+    list.sort((a, b) => b.lastSeen - a.lastSeen);
+    const trimmed = list.slice(0, 80);
+    await kvPut(c.env, CRASHES_KV_KEY, JSON.stringify(trimmed), { permanent: true });
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/admin/crashes', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    try {
+      const raw = await kvGet(c.env, CRASHES_KV_KEY);
+      const parsed = raw ? (JSON.parse(raw) as CrashReportEntry[]) : [];
+      return c.json({ ok: true, data: Array.isArray(parsed) ? parsed : [] });
+    } catch {
+      return c.json({ ok: true, data: [] });
+    }
+  });
+
+  app.delete('/api/admin/crashes', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    await kvPut(c.env, CRASHES_KV_KEY, '[]', { permanent: true });
+    return c.json({ ok: true, data: [] });
+  });
+
+  app.delete('/api/admin/crashes/:id', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    const id = c.req.param('id');
+    let list: CrashReportEntry[] = [];
+    try {
+      const raw = await kvGet(c.env, CRASHES_KV_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) list = parsed as CrashReportEntry[];
+      }
+    } catch {
+      list = [];
+    }
+    const next = list.filter((item) => item.id !== id);
+    await kvPut(c.env, CRASHES_KV_KEY, JSON.stringify(next), { permanent: true });
+    return c.json({ ok: true, data: next });
+  });
 }
