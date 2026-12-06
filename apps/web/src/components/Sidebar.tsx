@@ -90,6 +90,8 @@ interface SidebarProps {
   unreadCount: number;
   mobileDrawerOpen: boolean;
   onToggleMobileDrawer: (open: boolean) => void;
+  mobileFolderId?: string | null;
+  onChangeMobileFolder?: (folderId: string | null) => void;
   activeModal?: 'settings' | 'profile' | 'diary' | null;
   onCloseActiveModal?: () => void;
 }
@@ -147,11 +149,19 @@ export function Sidebar({
   unreadCount,
   mobileDrawerOpen,
   onToggleMobileDrawer,
+  mobileFolderId: controlledMobileFolderId,
+  onChangeMobileFolder,
   activeModal = null,
   onCloseActiveModal,
 }: SidebarProps) {
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
-  const [mobileFolderId, setMobileFolderId] = useState<string | null>(null);
+  const [localMobileFolderId, setLocalMobileFolderId] = useState<string | null>(null);
+  const mobileFolderId =
+    controlledMobileFolderId !== undefined ? controlledMobileFolderId : localMobileFolderId;
+  const setMobileFolderId = (next: string | null) => {
+    setLocalMobileFolderId(next);
+    onChangeMobileFolder?.(next);
+  };
   const [bearTilt, setBearTilt] = useState(0);
   const [seenAnnounceCount, setSeenAnnounceCount] = useState(0);
   const [seenMessageCount, setSeenMessageCount] = useState(0);

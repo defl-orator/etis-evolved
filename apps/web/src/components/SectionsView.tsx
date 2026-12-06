@@ -58,6 +58,7 @@ import { parseConsultationsDocx } from '../features/docx';
 import { parseEventLinks, type ParsedEventMatch } from '../features/eventLinks';
 import { renderMessageToPngBlob } from '../features/scheduleImage';
 import { resolveTheme } from '../features/theme';
+import { DirectionIcon } from '../features/direction';
 import type { ConsultationItem, CustomPairItem, RebornSettings } from '../features/store';
 import {
   CertificatesSection,
@@ -1960,9 +1961,13 @@ export function SectionsView({
     };
 
     return (
-      <div className="reborn-main">
+      <div className="reborn-main reborn-stagger">
         <h2 className="section-page-h2">Смена личной записи</h2>
-        {personalRecordsQuery.isLoading && <div className="reborn-card muted">Загружаем личные записи…</div>}
+        {personalRecordsQuery.isLoading && (
+          <div className="reborn-card muted" style={{ padding: 20 }}>
+            Загружаем личные записи…
+          </div>
+        )}
         {!personalRecordsQuery.isLoading && records.length === 0 && (
           <RebornEmptyState
             icon={<User size={44} weight="regular" />}
@@ -1971,27 +1976,73 @@ export function SectionsView({
           />
         )}
         {records.map((rec) => (
-          <article key={rec.index} className="reborn-card announce-card">
-            <div className="announce-header-row">
-              <div className="announce-subject">{rec.speciality}</div>
-              <span className={`grade-badge ${rec.isCurrent ? 'g5' : 'pass'}`}>
-                {rec.isCurrent ? 'Текущая' : rec.status}
+          <article
+            key={rec.index}
+            className="reborn-card"
+            style={{
+              padding: '18px 20px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 14,
+              border: rec.isCurrent
+                ? '1.5px solid color-mix(in srgb, var(--color-accent-primary) 45%, transparent)'
+                : undefined,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 14 }}>
+              <span
+                className="data-icon-box"
+                style={{
+                  background: rec.isCurrent
+                    ? 'var(--color-accent-active)'
+                    : 'var(--color-highlight)',
+                  color: rec.isCurrent
+                    ? 'var(--color-accent-primary)'
+                    : 'var(--color-text-secondary)',
+                  flexShrink: 0,
+                }}
+              >
+                <DirectionIcon direction={rec.speciality || rec.faculty} size={22} />
               </span>
-            </div>
-            <div className="muted" style={{ fontSize: '0.88rem' }}>
-              {rec.faculty} · {rec.educationForm} · набор {rec.year}
-            </div>
-            {!rec.isCurrent && rec.id && (
-              <div style={{ marginTop: 10 }}>
-                <button
-                  type="button"
-                  className="btn btn-gradient"
-                  disabled={switchingRecordId === rec.id}
-                  onClick={() => handleSwitch(rec.id!)}
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 10,
+                    flexWrap: 'wrap',
+                  }}
                 >
-                  {switchingRecordId === rec.id ? 'Переключаем…' : 'Выбрать эту запись'}
-                </button>
+                  <div style={{ fontWeight: 700, fontSize: '1.02rem', lineHeight: 1.3 }}>
+                    {rec.speciality}
+                  </div>
+                  <span
+                    className={`grade-badge ${rec.isCurrent ? 'g5' : 'pass'}`}
+                    style={{ fontSize: '0.76rem', padding: '4px 10px' }}
+                  >
+                    {rec.isCurrent ? 'Текущая' : rec.status}
+                  </span>
+                </div>
+                <div className="muted" style={{ fontSize: '0.86rem', marginTop: 6, lineHeight: 1.45 }}>
+                  {rec.faculty}
+                </div>
+                <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+                  {rec.educationForm} · набор {rec.year}
+                </div>
               </div>
+            </div>
+
+            {!rec.isCurrent && rec.id && (
+              <button
+                type="button"
+                className="btn btn-gradient"
+                style={{ width: '100%', padding: '11px 16px', justifyContent: 'center' }}
+                disabled={switchingRecordId === rec.id}
+                onClick={() => handleSwitch(rec.id!)}
+              >
+                {switchingRecordId === rec.id ? 'Переключаем…' : 'Выбрать эту запись'}
+              </button>
             )}
           </article>
         ))}
@@ -2031,44 +2082,72 @@ export function SectionsView({
     };
 
     return (
-      <div className="reborn-main">
+      <div className="reborn-main reborn-stagger">
         <h2 className="section-page-h2">Смена пароля ЕТИС</h2>
-        <form className="reborn-card" onSubmit={handlePasswordSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 20, maxWidth: 520 }}>
-          <input
-            className="input"
-            type="password"
-            placeholder="Текущий пароль"
-            value={oldPass}
-            onChange={(e) => setOldPass(e.target.value)}
-            required
-          />
-          <input
-            className="input"
-            type="password"
-            placeholder="Новый пароль"
-            value={newPass}
-            onChange={(e) => setNewPass(e.target.value)}
-            required
-          />
-          <input
-            className="input"
-            type="password"
-            placeholder="Повторите новый пароль"
-            value={confirmPass}
-            onChange={(e) => setConfirmPass(e.target.value)}
-            required
-          />
+        <form
+          className="reborn-card"
+          onSubmit={handlePasswordSubmit}
+          style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '20px 20px 22px', maxWidth: 520 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 2 }}>
+            <span
+              className="data-icon-box"
+              style={{ background: 'var(--color-accent-active)', color: 'var(--color-accent-primary)' }}
+            >
+              <LockSimple size={21} weight="duotone" />
+            </span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>Обновление пароля</div>
+              <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2 }}>
+                Минимум 6 символов. Пароль изменится в системе ЕТИС ПГНИУ.
+              </div>
+            </div>
+          </div>
+
+          <div className="reborn-pill-field">
+            <LockSimple size={17} color="var(--color-text-secondary)" />
+            <input
+              type="password"
+              placeholder="Текущий пароль"
+              value={oldPass}
+              onChange={(e) => setOldPass(e.target.value)}
+              required
+            />
+          </div>
+          <div className="reborn-pill-field">
+            <LockSimple size={17} color="var(--color-text-secondary)" />
+            <input
+              type="password"
+              placeholder="Новый пароль"
+              value={newPass}
+              onChange={(e) => setNewPass(e.target.value)}
+              required
+            />
+          </div>
+          <div className="reborn-pill-field">
+            <Check size={17} color="var(--color-text-secondary)" />
+            <input
+              type="password"
+              placeholder="Повторите новый пароль"
+              value={confirmPass}
+              onChange={(e) => setConfirmPass(e.target.value)}
+              required
+            />
+          </div>
           {formStatus && (
             <div className={formStatus.ok ? 'login-success-box' : 'login-error-box'}>
               {formStatus.ok ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
               <span>{formStatus.text}</span>
             </div>
           )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn btn-gradient" disabled={formBusy}>
-              {formBusy ? 'Сохраняем…' : 'Сменить пароль'}
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="btn btn-gradient"
+            style={{ width: '100%', padding: '12px 16px', justifyContent: 'center', marginTop: 2 }}
+            disabled={formBusy}
+          >
+            {formBusy ? 'Сохраняем…' : 'Сменить пароль'}
+          </button>
         </form>
       </div>
     );
@@ -2100,31 +2179,52 @@ export function SectionsView({
     };
 
     return (
-      <div className="reborn-main">
+      <div className="reborn-main reborn-stagger">
         <h2 className="section-page-h2">Указать электронную почту</h2>
-        <form className="reborn-card" onSubmit={handleEmailSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: 20, maxWidth: 520 }}>
-          <div className="muted" style={{ fontSize: '0.88rem', lineHeight: 1.45 }}>
-            После отправки на указанный адрес придёт письмо со ссылкой подтверждения от ЕТИС ПГНИУ.
+        <form
+          className="reborn-card"
+          onSubmit={handleEmailSubmit}
+          style={{ display: 'flex', flexDirection: 'column', gap: 14, padding: '20px 20px 22px', maxWidth: 520 }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 2 }}>
+            <span
+              className="data-icon-box"
+              style={{ background: 'var(--color-accent-active)', color: 'var(--color-accent-primary)' }}
+            >
+              <EnvelopeSimple size={21} weight="duotone" />
+            </span>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: '0.96rem' }}>Электронная почта</div>
+              <div className="muted" style={{ fontSize: '0.82rem', marginTop: 2, lineHeight: 1.4 }}>
+                После отправки на указанный адрес придёт письмо со ссылкой подтверждения от ЕТИС ПГНИУ.
+              </div>
+            </div>
           </div>
-          <input
-            className="input"
-            type="email"
-            placeholder="Новый email (например, student@psu.ru)"
-            value={newEmail}
-            onChange={(e) => setNewEmail(e.target.value)}
-            required
-          />
+
+          <div className="reborn-pill-field">
+            <EnvelopeSimple size={17} color="var(--color-text-secondary)" />
+            <input
+              type="email"
+              placeholder="student@psu.ru"
+              value={newEmail}
+              onChange={(e) => setNewEmail(e.target.value)}
+              required
+            />
+          </div>
           {formStatus && (
             <div className={formStatus.ok ? 'login-success-box' : 'login-error-box'}>
               {formStatus.ok ? <CheckCircle size={17} weight="fill" /> : <WarningCircle size={17} weight="fill" />}
               <span>{formStatus.text}</span>
             </div>
           )}
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-            <button type="submit" className="btn btn-gradient" disabled={formBusy}>
-              {formBusy ? 'Отправляем…' : 'Сохранить email'}
-            </button>
-          </div>
+          <button
+            type="submit"
+            className="btn btn-gradient"
+            style={{ width: '100%', padding: '12px 16px', justifyContent: 'center', marginTop: 2 }}
+            disabled={formBusy}
+          >
+            {formBusy ? 'Отправляем…' : 'Сохранить email'}
+          </button>
         </form>
       </div>
     );

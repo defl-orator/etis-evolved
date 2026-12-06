@@ -102,7 +102,21 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { id: 'change-email', slug: 'email', title: 'Указать email', kind: 'page', aliases: ['change-email'] },
   { id: 'personal-records', slug: 'records', title: 'Личная запись', kind: 'page', aliases: ['personal-records'] },
 
-  // Модальные окна
+  // Модальные окна и мобильное меню
+  {
+    id: 'menu',
+    slug: 'menu',
+    title: 'Меню',
+    kind: 'modal',
+    subRoutes: [
+      { id: 'info', slug: 'info', title: 'Информация — Меню' },
+      { id: 'study', slug: 'study', title: 'Учебный процесс — Меню' },
+      { id: 'resources', slug: 'resources', title: 'Ресурсы — Меню' },
+      { id: 'docs', slug: 'docs', title: 'Документы — Меню' },
+      { id: 'surveys', slug: 'surveys', title: 'Опросы — Меню' },
+      { id: 'account', slug: 'account', title: 'Аккаунт — Меню' },
+    ],
+  },
   {
     id: 'diary',
     slug: 'diary',

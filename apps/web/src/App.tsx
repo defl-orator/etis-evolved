@@ -209,7 +209,12 @@ export function App() {
   const [toasts, setToasts] = useState<PushToast[]>([]);
 
   // Modals & mobile drawer
-  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(() => initialRoute?.id === 'menu');
+  const [mobileFolderId, setMobileFolderId] = useState<string | null>(() =>
+    initialRoute?.id === 'menu'
+      ? (resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null)
+      : null,
+  );
   const [settingsOpen, setSettingsOpen] = useState(() => initialRoute?.id === 'settings');
   const [profileOpen, setProfileOpen] = useState(() => initialRoute?.id === 'profile');
   const [diaryOpen, setDiaryOpen] = useState(() => initialRoute?.id === 'diary');
@@ -297,6 +302,10 @@ export function App() {
     } else if (searchOpen) {
       nextPath = getAppRoutePath('search');
       titleSection = 'Поиск';
+    } else if (mobileDrawerOpen) {
+      const folderMeta = getAppSubRouteMeta('menu', mobileFolderId);
+      nextPath = getAppRoutePath('menu', folderMeta?.id ?? null);
+      titleSection = folderMeta?.title ?? 'Меню';
     } else {
       const subMeta = getAppSubRouteMeta(activePage, activeSubTab);
       nextPath = getAppRoutePath(activePage, subMeta?.id ?? null);
@@ -338,6 +347,8 @@ export function App() {
     modalSubTab,
     notificationsOpen,
     searchOpen,
+    mobileDrawerOpen,
+    mobileFolderId,
     activePage,
     activeSubTab,
     timetableModal,
@@ -364,6 +375,13 @@ export function App() {
       setDiaryOpen(route?.id === 'diary');
       setNotificationsOpen(route?.id === 'notifications');
       setSearchOpen(route?.id === 'search');
+      if (route?.id === 'menu') {
+        setMobileDrawerOpen(true);
+        setMobileFolderId(resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null);
+      } else {
+        setMobileDrawerOpen(false);
+        setMobileFolderId(null);
+      }
       if (route?.id === 'settings' || route?.id === 'profile' || route?.id === 'diary') {
         setModalSubTab(resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null);
       } else {
@@ -1711,7 +1729,12 @@ export function App() {
         student={student}
         unreadCount={unreadCount}
         mobileDrawerOpen={mobileDrawerOpen}
-        onToggleMobileDrawer={setMobileDrawerOpen}
+        onToggleMobileDrawer={(open) => {
+          setMobileDrawerOpen(open);
+          if (!open) setMobileFolderId(null);
+        }}
+        mobileFolderId={mobileFolderId}
+        onChangeMobileFolder={setMobileFolderId}
         activeModal={
           settingsOpen ? 'settings' : profileOpen ? 'profile' : diaryOpen ? 'diary' : null
         }
