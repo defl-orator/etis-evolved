@@ -289,7 +289,9 @@ export function AbsencesSection({ demoMode }: { demoMode?: boolean }) {
         <div className="absence-terms-bar" ref={absTermsRef}>
           {terms.map((t, idx) => {
             const isActive =
-              selectedTerm !== undefined ? t.term === selectedTerm : t.active;
+              absQuery.isFetching && selectedTerm !== undefined
+                ? t.term === selectedTerm
+                : t.active;
             return (
               <button
                 key={`${t.label}-${idx}`}

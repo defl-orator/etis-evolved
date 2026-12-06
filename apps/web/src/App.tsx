@@ -104,6 +104,7 @@ import {
 import { SubjectPageView } from './components/SubjectPageView';
 import { QuestionnaireFormView } from './components/RecordsSections';
 import { TeacherTimetableModal } from './components/TeacherTimetableModal';
+import { AudienceTimetableModal } from './components/AudienceTimetableModal';
 import { DiaryModal, ProfileModal } from './components/ProfileDiaryModals';
 import { ReauthModal } from './components/ReauthModal';
 import { MarksSkeletonList, TimetableSkeletonList } from './components/Skeletons';
@@ -246,6 +247,7 @@ export function App() {
   const [activeEvalRef, setActiveEvalRef] = useState<{ url: string; title: string; subtitle?: string } | null>(null);
   const [modalFromDrawer, setModalFromDrawer] = useState(false);
   const [teacherTtName, setTeacherTtName] = useState<string | null>(null);
+  const [audienceTt, setAudienceTt] = useState<{ audience: string; building?: string } | null>(null);
   const [appConfig, setAppConfig] = useState<AppPublicConfig | null>(null);
 
   const prevMarksSignatureRef = useRef<Map<number, string>>(new Map());
@@ -620,7 +622,9 @@ export function App() {
       return;
     }
     initialCloudPulledRef.current = true;
-    const lastLocalTs = getLastCloudSyncTs();
+    const LOCAL_MUT_KEY = 'etis_last_local_mutation_ts';
+    const lastLocalMutTs = Number(localStorage.getItem(LOCAL_MUT_KEY) || '0') || 0;
+    const lastLocalTs = Math.max(getLastCloudSyncTs(), lastLocalMutTs);
     pullCloudSync(localData.recoveryKey, localData)
       .then((res) => {
         if (res.exists && res.payload && (res.updatedAt ?? 0) > lastLocalTs) {
@@ -630,6 +634,22 @@ export function App() {
             ...res.payload!,
             usedEncryption: true,
           }));
+        } else if (lastLocalMutTs > (res.updatedAt ?? 0) && navigator.onLine) {
+          void pushCloudSync(localData)
+            .then((pushRes) => {
+              try {
+                localStorage.removeItem(LOCAL_MUT_KEY);
+              } catch {
+                // ignore
+              }
+              skipNextAutoPushRef.current = true;
+              setLocalData((prev) => ({
+                ...prev,
+                syncMeta: pushRes.syncMeta,
+                cloudCounts: pushRes.cloudCounts,
+              }));
+            })
+            .catch(() => {});
         }
       })
       .catch(() => {
@@ -637,7 +657,7 @@ export function App() {
       });
   }, [authStatus, demoMode, localData.syncEnabled, localData.recoveryKey]);
 
-  // Фоновая тихая E2EE-выгрузка с дебаунсом 3.5 сек при изменении данных
+  // Фоновая тихая E2EE-выгрузка с дебаунсом 0.9 сек при изменении данных
   useEffect(() => {
     if (
       authStatus !== 'authenticated' ||
@@ -652,9 +672,19 @@ export function App() {
       skipNextAutoPushRef.current = false;
       return;
     }
+    try {
+      localStorage.setItem('etis_last_local_mutation_ts', String(Date.now()));
+    } catch {
+      // ignore
+    }
     const timer = window.setTimeout(() => {
       void pushCloudSync(localData)
         .then((res) => {
+          try {
+            localStorage.removeItem('etis_last_local_mutation_ts');
+          } catch {
+            // ignore
+          }
           skipNextAutoPushRef.current = true;
           setLocalData((prev) => ({
             ...prev,
@@ -663,7 +693,7 @@ export function App() {
           }));
         })
         .catch(() => {});
-    }, 3500);
+    }, 900);
     return () => window.clearTimeout(timer);
   }, [authStatus, demoMode, localData]);
 
@@ -1386,6 +1416,12 @@ export function App() {
   };
 
   const toggleImportantPair = (pairId: string) => {
+    try {
+      localStorage.setItem('etis_last_local_mutation_ts', String(Date.now()));
+    } catch {
+      // ignore
+    }
+    skipNextAutoPushRef.current = false;
     setLocalData((prev) => {
       const exists = prev.importantPairIds.includes(pairId);
       emitPush(
@@ -1916,6 +1952,9 @@ export function App() {
                 onOpenPairModal={(pair, dayIso) => setActivePair({ pair, dayIso })}
                 onOpenSubjectInfo={(pair) => setActiveSubjectPair(pair)}
                 onOpenTeacherTimetable={(name) => setTeacherTtName(name)}
+                onOpenAudienceTimetable={(aud, bld) =>
+                  setAudienceTt({ audience: aud, building: bld })
+                }
                 onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
               />
             )}
@@ -2284,6 +2323,16 @@ export function App() {
           initialWeek={selectedWeek ?? timetable?.week ?? 1}
           settings={localData.settings}
           onClose={() => setTeacherTtName(null)}
+        />
+      )}
+
+      {audienceTt && (
+        <AudienceTimetableModal
+          audience={audienceTt.audience}
+          building={audienceTt.building}
+          initialWeek={selectedWeek ?? timetable?.week ?? 1}
+          settings={localData.settings}
+          onClose={() => setAudienceTt(null)}
         />
       )}
 

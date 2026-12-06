@@ -70,6 +70,7 @@ interface TimetableViewProps {
   onOpenPairModal: (pair: IPair, dayIso?: string) => void;
   onOpenSubjectInfo: (pair: IPair) => void;
   onOpenTeacherTimetable?: (teacherName: string) => void;
+  onOpenAudienceTimetable?: (audience: string, building?: string) => void;
   onOpenEval?: (url: string, title: string, subtitle?: string) => void;
 }
 
@@ -224,6 +225,7 @@ export function TimetableView({
   onOpenPairModal,
   onOpenSubjectInfo,
   onOpenTeacherTimetable,
+  onOpenAudienceTimetable,
   onOpenEval,
 }: TimetableViewProps) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1326,13 +1328,32 @@ export function TimetableView({
                             )}
                           </div>
                           <div className="pair-meta-line">
-                            {pair.audience && (
-                              <span className="pair-meta-item">
-                                <MapPin size={18} weight="regular" />
-                                {pair.audience}
-                                {pair.building ? `/${pair.building}` : ''}
-                              </span>
-                            )}
+                            {pair.audience && (() => {
+                              const audLabel = `${pair.audience}${pair.building ? `/${pair.building}` : ''}`;
+                              const isPhysicalRoom =
+                                Boolean(onOpenAudienceTimetable) &&
+                                /\d/.test(audLabel) &&
+                                !/дистанц|онлайн|online|zoom|teams|telemost|bbb/i.test(audLabel);
+                              return isPhysicalRoom ? (
+                                <button
+                                  type="button"
+                                  className="pair-meta-item pair-teacher-link"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onOpenAudienceTimetable?.(pair.audience, pair.building);
+                                  }}
+                                  title="Открыть расписание аудитории"
+                                >
+                                  <MapPin size={18} weight="regular" />
+                                  {audLabel}
+                                </button>
+                              ) : (
+                                <span className="pair-meta-item">
+                                  <MapPin size={18} weight="regular" />
+                                  {audLabel}
+                                </span>
+                              );
+                            })()}
                             {pair.onlineLink && (() => {
                               const u = pair.onlineLink.toLowerCase();
                               const platform = u.includes('zoom')
