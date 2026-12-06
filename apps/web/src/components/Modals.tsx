@@ -46,6 +46,7 @@ import {
 import type { DiaryNote, IPair } from '@etis-pwa/core';
 import type { AppPublicConfig } from '../api/client';
 import {
+  emitPush,
   getSystemNotificationPermission,
   requestSystemNotificationPermission,
 } from '../features/push';
@@ -62,10 +63,6 @@ import type {
   RebornLocalData,
   RebornSettings,
 } from '../features/store';
-import {
-  openExternalPairReminder,
-  type CalendarProvider,
-} from '../features/reminders';
 
 function IosToggle({ checked, onChange }: { checked: boolean; onChange: (val: boolean) => void }) {
   return (
@@ -1096,7 +1093,7 @@ export function SettingsModal({
                   <span>Как создать напоминание о паре</span>
                 </div>
                 <p className="study-guide-p">
-                  Нажмите на значок карандаша ✎ у пары (или смахните пару влево на телефоне) ➔ вкладка «Напоминание» ➔ выберите удобный сервис (Apple, Google или Яндекс) и время ➔ нажмите «Добавить».
+                  Нажмите на значок карандаша ✎ у пары (или смахните пару влево на телефоне) ➔ вкладка «Напоминание» ➔ выберите дату, время и за сколько минут прислать push-уведомление ➔ нажмите «Сохранить».
                 </p>
               </div>
 
@@ -1241,7 +1238,7 @@ export function SettingsModal({
   );
 }
 
-/* ==================== PAIR MODAL (ТОЧНО КАК IMAGE 8 + Apple/Google/Яндекс Календарь из Reborn!) ==================== */
+/* ==================== PAIR MODAL (Заметка | Push-напоминание | Настройки) ==================== */
 interface PairModalProps {
   pair: IPair;
   dayIso?: string;
@@ -1249,7 +1246,13 @@ interface PairModalProps {
   onToggleImportant?: () => void;
   existingNote?: DiaryNote;
   existingOverride?: PairOverride;
-  onSaveNote: (text: string, dueDate: string, details?: string, carryOver?: boolean) => void;
+  onSaveNote: (
+    text: string,
+    dueDate: string,
+    details?: string,
+    carryOver?: boolean,
+    reminder?: string,
+  ) => void;
   onDeleteNote: (id: string) => void;
   onSaveOverride: (override: PairOverride) => void;
   onResetOverride: () => void;
@@ -1273,9 +1276,11 @@ export function PairModal({
   const [noteText, setNoteText] = useState(existingNote?.text ?? '');
   const [noteDetails, setNoteDetails] = useState(existingNote?.details ?? '');
   const [carryOver, setCarryOver] = useState(Boolean(existingNote?.carryOver));
-  const [reminderEnabled, setReminderEnabled] = useState(Boolean(existingNote?.dueDate));
-  const [calendarProvider, setCalendarProvider] = useState<CalendarProvider>('apple_ics');
-  const [alarmMinutes, setAlarmMinutes] = useState(30);
+  const [reminderEnabled, setReminderEnabled] = useState(
+    Boolean(existingNote?.dueDate && existingNote.dueDate.includes('-')),
+  );
+  const [reminderLead, setReminderLead] = useState<string>(existingNote?.reminder || '30m');
+  const [pushPerm, setPushPerm] = useState(() => getSystemNotificationPermission());
   const [dueDate, setDueDate] = useState(
     existingNote?.dueDate && existingNote.dueDate.includes('-')
       ? existingNote.dueDate.slice(0, 10)
@@ -1295,19 +1300,60 @@ export function PairModal({
     e.preventDefault();
     if (!noteText.trim() && !noteDetails.trim()) return;
     const due = reminderEnabled && dueDate ? `${dueDate} ${dueTime}` : 'К ближайшей паре';
-    onSaveNote(noteText.trim() || 'Заметка к паре', due, noteDetails.trim(), carryOver);
+    onSaveNote(
+      noteText.trim() || 'Заметка к паре',
+      due,
+      noteDetails.trim(),
+      carryOver,
+      reminderEnabled ? reminderLead : undefined,
+    );
     onClose();
   };
 
-  const handleExportExternalReminder = () => {
-    openExternalPairReminder({
-      provider: calendarProvider,
-      pair,
-      isoDate: dueDate || dayIso || new Date().toISOString().slice(0, 10),
-      title: noteText.trim() ? `${pair.subject}: ${noteText.trim()}` : pair.subject,
-      description: noteDetails.trim() || noteText.trim(),
-      alarmMinutesBefore: alarmMinutes,
-    });
+  const handleSaveReminder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (reminderEnabled && pushPerm === 'default') {
+      const nextPerm = await requestSystemNotificationPermission();
+      setPushPerm(nextPerm);
+    }
+    const due = reminderEnabled && dueDate ? `${dueDate} ${dueTime}` : 'К ближайшей паре';
+    const textToSave = noteText.trim() || `Пара: ${pair.subject}`;
+    onSaveNote(
+      textToSave,
+      due,
+      noteDetails.trim(),
+      carryOver,
+      reminderEnabled ? reminderLead : undefined,
+    );
+    if (reminderEnabled) {
+      const leadLabel =
+        reminderLead === '0m'
+          ? 'в указанное время'
+          : reminderLead === '10m'
+            ? 'за 10 мин'
+            : reminderLead === '15m'
+              ? 'за 15 мин'
+              : reminderLead === '30m'
+                ? 'за 30 мин'
+                : reminderLead === '1d'
+                  ? 'за 1 день'
+                  : 'за 1 час';
+      emitPush(
+        'Push-напоминание сохранено',
+        `${pair.subject} · ${dueDate} ${dueTime} (${leadLabel})`,
+        'success',
+        { eyebrow: 'НАПОМИНАНИЕ' },
+      );
+    }
+    onClose();
+  };
+
+  const handleRequestPushPermission = async () => {
+    const nextPerm = await requestSystemNotificationPermission();
+    setPushPerm(nextPerm);
+    if (nextPerm === 'granted') {
+      emitPush('Push-уведомления включены', 'Напоминания о парах будут приходить вовремя', 'success');
+    }
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
@@ -1396,75 +1442,113 @@ export function PairModal({
         )}
 
         {tab === 'reminder' && (
-          <form onSubmit={handleSaveNote} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+          <form onSubmit={handleSaveReminder} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
             <div className="modal-group-card">
               <div className="modal-row">
                 <div>
-                  <div className="modal-row-title">Напомнить о паре</div>
-                  <div className="modal-row-sub">Отобразится в колокольчике и разделе «Дневник»</div>
+                  <div className="modal-row-title">Push-напоминание о паре</div>
+                  <div className="modal-row-sub">Придёт как push-уведомление и сохранится в колокольчике</div>
                 </div>
                 <IosToggle checked={reminderEnabled} onChange={setReminderEnabled} />
               </div>
+
+              {reminderEnabled && pushPerm === 'default' && (
+                <div className="modal-row">
+                  <div>
+                    <div className="modal-row-title">Системные уведомления</div>
+                    <div className="modal-row-sub">Разрешите, чтобы получать push даже при свёрнутом окне</div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ padding: '6px 12px', fontSize: '0.8rem' }}
+                    onClick={handleRequestPushPermission}
+                  >
+                    Разрешить
+                  </button>
+                </div>
+              )}
+
+              {reminderEnabled && pushPerm === 'denied' && (
+                <div className="modal-row">
+                  <div className="modal-row-sub">
+                    Системные push заблокированы в браузере — напоминание придёт внутри приложения и в колокольчик.
+                  </div>
+                </div>
+              )}
             </div>
 
             <div>
               <div className="pair-modal-label">ТЕКСТ НАПОМИНАНИЯ:</div>
               <input
                 className="input"
-                placeholder="Например: сдать отчёт по лабораторной"
+                placeholder={`Например: подготовить отчёт (${pair.subject})`}
                 value={noteText}
                 onChange={(e) => setNoteText(e.target.value)}
-                required
               />
             </div>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
               <div>
                 <div className="pair-modal-label">ДАТА:</div>
-                <input className="input" type="date" value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                <input
+                  className="input"
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => {
+                    setDueDate(e.target.value);
+                    if (!reminderEnabled) setReminderEnabled(true);
+                  }}
+                />
               </div>
               <div>
                 <div className="pair-modal-label">ВРЕМЯ:</div>
-                <input className="input" type="time" value={dueTime} onChange={(e) => setDueTime(e.target.value)} />
+                <input
+                  className="input"
+                  type="time"
+                  value={dueTime}
+                  onChange={(e) => {
+                    setDueTime(e.target.value);
+                    if (!reminderEnabled) setReminderEnabled(true);
+                  }}
+                />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-              <div>
-                <div className="pair-modal-label">СЕРВИС КАЛЕНДАРЯ:</div>
-                <select
-                  className="select"
-                  value={calendarProvider}
-                  onChange={(e) => setCalendarProvider(e.target.value as CalendarProvider)}
-                >
-                  <option value="apple_ics">Apple / Файл (.ics)</option>
-                  <option value="google">Google Календарь</option>
-                  <option value="yandex">Яндекс Календарь</option>
-                </select>
-              </div>
-              <div>
-                <div className="pair-modal-label">УВЕДОМИТЬ ЗА (МИН):</div>
-                <select
-                  className="select"
-                  value={alarmMinutes}
-                  onChange={(e) => setAlarmMinutes(Number(e.target.value))}
-                >
-                  <option value={10}>10 минут</option>
-                  <option value={15}>15 минут</option>
-                  <option value={30}>30 минут</option>
-                  <option value={60}>1 час</option>
-                </select>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
-              <button
-                type="button"
-                className="btn"
-                onClick={handleExportExternalReminder}
+            <div>
+              <div className="pair-modal-label">КОГДА ПРИСЛАТЬ PUSH:</div>
+              <select
+                className="select"
+                value={reminderLead}
+                onChange={(e) => {
+                  setReminderLead(e.target.value);
+                  if (!reminderEnabled) setReminderEnabled(true);
+                }}
               >
-                <ArrowSquareOut size={15} /> В календарь
-              </button>
+                <option value="0m">В указанное время</option>
+                <option value="10m">За 10 минут</option>
+                <option value="15m">За 15 минут</option>
+                <option value="30m">За 30 минут</option>
+                <option value="1h">За 1 час</option>
+                <option value="1d">За 1 день</option>
+              </select>
+            </div>
+
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
+              <div>
+                {existingNote && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-solid"
+                    onClick={() => {
+                      onDeleteNote(existingNote.id);
+                      onClose();
+                    }}
+                  >
+                    Удалить
+                  </button>
+                )}
+              </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn" onClick={onClose}>Закрыть</button>
                 <button type="submit" className="btn btn-gradient" style={{ padding: '9px 20px' }}>

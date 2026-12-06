@@ -890,20 +890,26 @@ export function App() {
           m[5] ? Number(m[5]) : 0,
         );
         const leadMins =
-          note.reminder === '15m'
-            ? 15
-            : note.reminder === '30m'
-              ? 30
-              : note.reminder === '1d'
-                ? 1440
-                : 60;
+          note.reminder === '0m'
+            ? 0
+            : note.reminder === '10m'
+              ? 10
+              : note.reminder === '15m'
+                ? 15
+                : note.reminder === '30m'
+                  ? 30
+                  : note.reminder === '1d'
+                    ? 1440
+                    : 60;
         const diffMins = (due.getTime() - nowMs) / 60_000;
         if (diffMins <= leadMins && diffMins >= -15 && !fired[note.id]) {
           fired[note.id] = nowMs;
           changed = true;
+          const isPairReminder = Boolean(note.pairId);
+          const pushTitle = isPairReminder ? 'Напоминание о паре' : 'Напоминание о дедлайне';
           const sub = `${note.subject}: ${note.text}`;
-          emitPush('Напоминание о дедлайне', sub, 'warning', {
-            eyebrow: 'ДНЕВНИК',
+          emitPush(pushTitle, sub, 'warning', {
+            eyebrow: isPairReminder ? 'РАСПИСАНИЕ' : 'ДНЕВНИК',
             system: true,
             tag: `diary-${note.id}`,
           });
@@ -912,13 +918,13 @@ export function App() {
             notificationsHistory: [
               {
                 id: `rem-${note.id}-${Date.now()}`,
-                title: 'Напоминание о дедлайне',
+                title: pushTitle,
                 subject: note.subject,
                 body: note.text,
                 subtitle: sub,
                 type: 'warning' as const,
                 icon: 'alarm',
-                targetUrl: '#diary',
+                targetUrl: isPairReminder ? '#timetable' : '#diary',
                 timestamp: Date.now(),
                 read: false,
               },
@@ -938,7 +944,7 @@ export function App() {
     };
 
     checkDeadlines();
-    const id = window.setInterval(checkDeadlines, 60_000);
+    const id = window.setInterval(checkDeadlines, 30_000);
     return () => window.clearInterval(id);
   }, [
     isAuth,
@@ -1278,6 +1284,7 @@ export function App() {
     dueDate: string,
     details?: string,
     carryOver?: boolean,
+    reminder?: string,
   ) => {
     const dayIdx = dayIso ? (new Date(`${dayIso}T12:00:00`).getDay() + 6) % 7 : undefined;
     setLocalData((prev) => {
@@ -1285,10 +1292,20 @@ export function App() {
         (n) => !n.done && (n.pairId === pair.id || (n.carryOver && n.subject === pair.subject)),
       );
       if (existing) {
+        try {
+          const FIRED_KEY = 'etis_evolved_fired_reminders_v1';
+          const fired = JSON.parse(localStorage.getItem(FIRED_KEY) || '{}') as Record<string, number>;
+          if (fired[existing.id]) {
+            delete fired[existing.id];
+            localStorage.setItem(FIRED_KEY, JSON.stringify(fired));
+          }
+        } catch {
+          // ignore
+        }
         return {
           ...prev,
           notes: prev.notes.map((n) =>
-            n.id === existing.id ? { ...n, text, dueDate, details, carryOver } : n,
+            n.id === existing.id ? { ...n, text, dueDate, details, carryOver, reminder } : n,
           ),
         };
       }
@@ -1303,6 +1320,7 @@ export function App() {
             details,
             carryOver,
             dueDate,
+            reminder,
             week: selectedWeek ?? timetableQuery.data?.timetable.week,
             dayIdx,
             isoDate: dayIso,
@@ -1962,8 +1980,8 @@ export function App() {
           onToggleImportant={() => toggleImportantPair(activePair.pair.id)}
           existingNote={activePairNote}
           existingOverride={localData.pairOverrides[activePair.pair.id]}
-          onSaveNote={(text, dueDate, details, carryOver) =>
-            upsertPairNote(activePair.pair, activePair.dayIso, text, dueDate, details, carryOver)
+          onSaveNote={(text, dueDate, details, carryOver, reminder) =>
+            upsertPairNote(activePair.pair, activePair.dayIso, text, dueDate, details, carryOver, reminder)
           }
           onDeleteNote={deleteNote}
           onSaveOverride={(ov) => savePairOverride(activePair.pair.id, ov)}
