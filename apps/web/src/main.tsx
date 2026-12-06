@@ -6,9 +6,10 @@ import './styles/reborn.css';
 import { App } from './App';
 import { UnauthorizedError } from './api/client';
 import { CrashErrorBoundary } from './components/CrashErrorBoundary';
-import { initGlobalCrashListeners } from './features/crashTelemetry';
+import { initGlobalCrashListeners, initPresenceAndStats } from './features/crashTelemetry';
 
 initGlobalCrashListeners();
+initPresenceAndStats();
 
 // Запрет pinch-to-zoom и double-tap zoom на iOS Safari/PWA для нативного ощущения
 if (typeof window !== 'undefined') {

@@ -2980,6 +2980,33 @@
                 setTimeout(() => dot.remove(), 650);
             });
 
+            // Анонимный счётчик кликов по кнопке «Открыть» (без задержки перехода)
+            document.addEventListener('click', (e) => {
+                const link = e.target.closest('a[href="/app/"], a[href="/app"]');
+                if (!link) return;
+                let isUnique = true;
+                try {
+                    if (localStorage.getItem('etis_evolved_landing_open_v1')) {
+                        isUnique = false;
+                    } else {
+                        localStorage.setItem('etis_evolved_landing_open_v1', '1');
+                    }
+                } catch {}
+                const payload = JSON.stringify({ type: 'landing_open', unique: isUnique });
+                try {
+                    if (navigator.sendBeacon) {
+                        navigator.sendBeacon('/api/telemetry/event', new Blob([payload], { type: 'application/json' }));
+                    } else {
+                        fetch('/api/telemetry/event', {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: payload,
+                            keepalive: true,
+                        }).catch(() => {});
+                    }
+                } catch {}
+            });
+
             window.addEventListener('DOMContentLoaded', () => {
                 initMarquee();
                 initStagger();

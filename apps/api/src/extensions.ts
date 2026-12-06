@@ -1891,4 +1891,119 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     await kvPut(c.env, CRASHES_KV_KEY, JSON.stringify(next), { permanent: true });
     return c.json({ ok: true, data: next });
   });
+
+  /* ==================== 10. СТАТИСТИКА ОНЛАЙНА И УСТАНОВОК (ТОЛЬКО ДЛЯ АДМИН-ПАНЕЛИ) ==================== */
+  interface StoredUsageStats {
+    landingOpensTotal: number;
+    landingOpensUnique: number;
+    pwaInstalls: number;
+    uniqueUsers: number;
+    onlineSessions: Record<string, number>;
+    updatedAt: number;
+  }
+
+  const STATS_KV_KEY = 'admin:stats:v1';
+  const ONLINE_TTL_MS = 5 * 60 * 1000;
+
+  async function readUsageStats(env: WorkerBindings | undefined): Promise<StoredUsageStats> {
+    const empty: StoredUsageStats = {
+      landingOpensTotal: 0,
+      landingOpensUnique: 0,
+      pwaInstalls: 0,
+      uniqueUsers: 0,
+      onlineSessions: {},
+      updatedAt: Date.now(),
+    };
+    try {
+      const raw = await kvGet(env, STATS_KV_KEY);
+      if (!raw) return empty;
+      const parsed = JSON.parse(raw) as Partial<StoredUsageStats>;
+      return {
+        landingOpensTotal: Number(parsed.landingOpensTotal) || 0,
+        landingOpensUnique: Number(parsed.landingOpensUnique) || 0,
+        pwaInstalls: Number(parsed.pwaInstalls) || 0,
+        uniqueUsers: Number(parsed.uniqueUsers) || 0,
+        onlineSessions:
+          parsed.onlineSessions && typeof parsed.onlineSessions === 'object'
+            ? parsed.onlineSessions
+            : {},
+        updatedAt: Number(parsed.updatedAt) || Date.now(),
+      };
+    } catch {
+      return empty;
+    }
+  }
+
+  function pruneOnlineSessions(sessions: Record<string, number>, now: number): Record<string, number> {
+    const entries = Object.entries(sessions)
+      .filter(([, ts]) => typeof ts === 'number' && now - ts <= ONLINE_TTL_MS)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 500);
+    return Object.fromEntries(entries);
+  }
+
+  app.post('/api/telemetry/event', async (c) => {
+    const rawText = await c.req.text().catch(() => '');
+    if (!rawText || rawText.length > 1024) {
+      return c.json({ ok: false }, 400);
+    }
+    let body: { type?: string; sid?: string; unique?: boolean };
+    try {
+      body = JSON.parse(rawText) as { type?: string; sid?: string; unique?: boolean };
+    } catch {
+      return c.json({ ok: false }, 400);
+    }
+
+    const type = body.type;
+    if (
+      type !== 'landing_open' &&
+      type !== 'heartbeat' &&
+      type !== 'pwa_install' &&
+      type !== 'app_visit'
+    ) {
+      return c.json({ ok: false }, 400);
+    }
+
+    const now = Date.now();
+    const stats = await readUsageStats(c.env);
+    stats.onlineSessions = pruneOnlineSessions(stats.onlineSessions, now);
+
+    if (type === 'landing_open') {
+      stats.landingOpensTotal += 1;
+      if (body.unique !== false) stats.landingOpensUnique += 1;
+    } else if (type === 'pwa_install') {
+      stats.pwaInstalls += 1;
+    } else if (type === 'app_visit') {
+      stats.uniqueUsers += 1;
+    } else if (type === 'heartbeat') {
+      const sid = String(body.sid ?? '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
+      if (sid) {
+        stats.onlineSessions[sid] = now;
+      }
+    }
+
+    stats.updatedAt = now;
+    await kvPut(c.env, STATS_KV_KEY, JSON.stringify(stats), { permanent: true });
+    return c.json({ ok: true });
+  });
+
+  app.get('/api/admin/stats', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    const now = Date.now();
+    const stats = await readUsageStats(c.env);
+    const activeSessions = pruneOnlineSessions(stats.onlineSessions, now);
+    return c.json({
+      ok: true,
+      data: {
+        onlineNow: Object.keys(activeSessions).length,
+        landingOpensTotal: stats.landingOpensTotal,
+        landingOpensUnique: stats.landingOpensUnique,
+        pwaInstalls: stats.pwaInstalls,
+        uniqueUsers: stats.uniqueUsers,
+        updatedAt: stats.updatedAt,
+      },
+    });
+  });
 }

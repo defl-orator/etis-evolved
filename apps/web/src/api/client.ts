@@ -640,3 +640,20 @@ export function deleteAdminCrash(adminKey: string, id?: string): Promise<CrashRe
     { notifyOnUnauthorized: false },
   );
 }
+
+export interface AdminUsageStats {
+  onlineNow: number;
+  landingOpensTotal: number;
+  landingOpensUnique: number;
+  pwaInstalls: number;
+  uniqueUsers: number;
+  updatedAt: number;
+}
+
+export function fetchAdminStats(adminKey: string): Promise<AdminUsageStats> {
+  return apiFetch<AdminUsageStats>(
+    '/api/admin/stats',
+    { headers: { 'X-Admin-Key': adminKey } },
+    { notifyOnUnauthorized: false },
+  );
+}

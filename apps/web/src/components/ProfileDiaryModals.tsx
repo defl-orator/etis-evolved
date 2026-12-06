@@ -47,11 +47,13 @@ import {
   createMcpToken,
   deleteAdminCrash,
   fetchAdminCrashes,
+  fetchAdminStats,
   fetchMcpTokenStatus,
   fetchPublicAppConfig,
   revokeMcpToken,
   saveAdminAppConfig,
   syncMcpToken,
+  type AdminUsageStats,
   type AppPublicConfig,
   type AppVersionEntry,
   type CrashReportEntry,
@@ -233,6 +235,8 @@ export function ProfileModal({
   const [isAdmin, setIsAdmin] = useState(false);
   const [adminTab, setAdminTab] = useState<'versions' | 'notifications' | 'crashes'>('versions');
   const [adminCfg, setAdminCfg] = useState<AppPublicConfig | null>(initialAppConfig ?? null);
+  const [adminStats, setAdminStats] = useState<AdminUsageStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(false);
   const [adminCrashes, setAdminCrashes] = useState<CrashReportEntry[]>([]);
   const [crashesLoading, setCrashesLoading] = useState(false);
   const [expandedCrashId, setExpandedCrashId] = useState<string | null>(null);
@@ -285,6 +289,11 @@ export function ProfileModal({
         .then((list) => setAdminCrashes(list))
         .catch(() => {})
         .finally(() => setCrashesLoading(false));
+      setStatsLoading(true);
+      fetchAdminStats(localData.recoveryKey)
+        .then((st) => setAdminStats(st))
+        .catch(() => {})
+        .finally(() => setStatsLoading(false));
     }
   }, [isAdmin, section, adminCfg, localData.recoveryKey]);
 
@@ -1919,6 +1928,107 @@ export function ProfileModal({
 
           {section === 'admin' && isAdmin && (
             <>
+              <div className="modal-group-card" style={{ padding: 12 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 10,
+                    padding: '0 4px',
+                  }}
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.82rem', fontWeight: 700 }}>
+                    <span className="bell-live-green-dot" />
+                    <span>Активность сайта</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-soft-accent"
+                    style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                    disabled={statsLoading}
+                    onClick={() => {
+                      setStatsLoading(true);
+                      fetchAdminStats(localData.recoveryKey)
+                        .then((st) => setAdminStats(st))
+                        .catch(() => {})
+                        .finally(() => setStatsLoading(false));
+                    }}
+                  >
+                    {statsLoading ? '…' : 'Обновить'}
+                  </button>
+                </div>
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                    gap: 8,
+                  }}
+                >
+                  <div
+                    style={{
+                      background: 'var(--color-highlight)',
+                      borderRadius: 14,
+                      padding: '10px 12px',
+                    }}
+                  >
+                    <div className="muted" style={{ fontSize: '0.73rem', fontWeight: 600 }}>
+                      Онлайн сейчас
+                    </div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--color-green)', marginTop: 2 }}>
+                      {adminStats ? adminStats.onlineNow : '—'}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      background: 'var(--color-highlight)',
+                      borderRadius: 14,
+                      padding: '10px 12px',
+                    }}
+                  >
+                    <div className="muted" style={{ fontSize: '0.73rem', fontWeight: 600 }}>
+                      Открыли с лендинга
+                    </div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, color: 'var(--color-accent-primary)', marginTop: 2 }}>
+                      {adminStats ? adminStats.landingOpensUnique : '—'}
+                      {adminStats && adminStats.landingOpensTotal > adminStats.landingOpensUnique && (
+                        <span className="muted" style={{ fontSize: '0.74rem', fontWeight: 600, marginLeft: 5 }}>
+                          ({adminStats.landingOpensTotal})
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      background: 'var(--color-highlight)',
+                      borderRadius: 14,
+                      padding: '10px 12px',
+                    }}
+                  >
+                    <div className="muted" style={{ fontSize: '0.73rem', fontWeight: 600 }}>
+                      Установок PWA
+                    </div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, marginTop: 2 }}>
+                      {adminStats ? adminStats.pwaInstalls : '—'}
+                    </div>
+                  </div>
+                  <div
+                    style={{
+                      background: 'var(--color-highlight)',
+                      borderRadius: 14,
+                      padding: '10px 12px',
+                    }}
+                  >
+                    <div className="muted" style={{ fontSize: '0.73rem', fontWeight: 600 }}>
+                      Уникальных в /app
+                    </div>
+                    <div style={{ fontSize: '1.35rem', fontWeight: 800, marginTop: 2 }}>
+                      {adminStats ? adminStats.uniqueUsers : '—'}
+                    </div>
+                  </div>
+                </div>
+              </div>
+
               <div className="segmented-capsule" style={{ marginBottom: 4 }}>
                 <button
                   type="button"

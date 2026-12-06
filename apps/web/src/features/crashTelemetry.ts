@@ -150,3 +150,81 @@ export function initGlobalCrashListeners(): void {
     });
   });
 }
+
+let presenceInstalled = false;
+
+function sendTelemetryEvent(body: {
+  type: 'heartbeat' | 'pwa_install' | 'app_visit';
+  sid?: string;
+}): void {
+  try {
+    void fetch(`${API_BASE}/api/telemetry/event`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      keepalive: true,
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+export function initPresenceAndStats(): void {
+  if (typeof window === 'undefined' || presenceInstalled) return;
+  presenceInstalled = true;
+
+  let sid = '';
+  try {
+    sid = sessionStorage.getItem('etis_evolved_sid') ?? '';
+    if (!sid) {
+      sid = Math.random().toString(36).slice(2, 12);
+      sessionStorage.setItem('etis_evolved_sid', sid);
+    }
+  } catch {
+    sid = Math.random().toString(36).slice(2, 12);
+  }
+
+  // Первый визит в /app/
+  try {
+    if (!localStorage.getItem('etis_evolved_app_visited_v1')) {
+      localStorage.setItem('etis_evolved_app_visited_v1', '1');
+      sendTelemetryEvent({ type: 'app_visit' });
+    }
+  } catch {
+    // ignore
+  }
+
+  // Реальная установка PWA (standalone-режим или событие appinstalled)
+  const recordPwaInstall = () => {
+    try {
+      if (localStorage.getItem('etis_evolved_pwa_installed_v1')) return;
+      localStorage.setItem('etis_evolved_pwa_installed_v1', '1');
+      sendTelemetryEvent({ type: 'pwa_install' });
+    } catch {
+      // ignore
+    }
+  };
+  const isStandalone =
+    window.matchMedia?.('(display-mode: standalone)').matches ||
+    Boolean((navigator as { standalone?: boolean }).standalone);
+  if (isStandalone) {
+    recordPwaInstall();
+  }
+  window.addEventListener('appinstalled', recordPwaInstall);
+
+  // Heartbeat онлайна каждые 2.5 минуты, пока вкладка активна
+  let lastBeat = 0;
+  const beat = () => {
+    if (document.visibilityState !== 'visible') return;
+    const now = Date.now();
+    if (now - lastBeat < 90_000) return;
+    lastBeat = now;
+    sendTelemetryEvent({ type: 'heartbeat', sid });
+  };
+
+  beat();
+  window.setInterval(beat, 150_000);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') beat();
+  });
+}
