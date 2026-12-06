@@ -1909,8 +1909,8 @@ export function BellScheduleModal({ onClose }: BellScheduleModalProps) {
                         {slot.start} — {slot.end}
                       </span>
                       {isNow && (
-                        <span className="live-pair-badge">
-                          <span className="live-red-dot" />
+                        <span className="bell-live-green-badge">
+                          <span className="bell-live-green-dot" />
                           Идёт · ещё {formatBellRemaining(end - nowMins)}
                         </span>
                       )}

@@ -1526,6 +1526,86 @@ function addMinutesToHm(hm: string, delta: number): string {
   return `${hh}:${mm}`;
 }
 
+/**
+ * Приводит предмет из дательного падежа (после «по») в именительный:
+ * «математике» → «Математика», «иностранному языку» → «Иностранный язык»,
+ * «программированию» → «Программирование», «истории» → «История», «праву» → «Право».
+ */
+function normalizeDativeWord(word: string): string {
+  const lower = word.toLowerCase();
+  if (lower.length < 4) return word;
+  const exceptions: Record<string, string> = {
+    праву: 'право',
+    физре: 'физра',
+    'физ-ре': 'физ-ра',
+    математике: 'математика',
+    физике: 'физика',
+    информатике: 'информатика',
+    экономике: 'экономика',
+    статистике: 'статистика',
+    логике: 'логика',
+    этике: 'этика',
+    педагогике: 'педагогика',
+    политике: 'политика',
+    лингвистике: 'лингвистика',
+    алгебре: 'алгебра',
+    геометрии: 'геометрия',
+    литературе: 'литература',
+    культуре: 'культура',
+    архитектуре: 'архитектура',
+    русскому: 'русский',
+    английскому: 'английский',
+    немецкому: 'немецкий',
+    французскому: 'французский',
+    китайскому: 'китайский',
+    высшей: 'высшая',
+    дискретной: 'дискретная',
+    линейной: 'линейная',
+    общей: 'общая',
+  };
+  if (exceptions[lower]) return exceptions[lower];
+
+  // Прилагательные муж./ср. рода: -ому / -ему
+  if (lower.endsWith('скому') || lower.endsWith('ческому') || lower.endsWith('кому') || lower.endsWith('гому') || lower.endsWith('хому')) {
+    return lower.slice(0, -3) + 'ий';
+  }
+  if (lower.endsWith('ому')) return lower.slice(0, -3) + 'ый';
+  if (lower.endsWith('ему')) return lower.slice(0, -3) + 'ий';
+
+  // Прилагательные жен. рода: -ой / -ей
+  if (lower.endsWith('ой') && lower.length > 5) return lower.slice(0, -2) + 'ая';
+  if (lower.endsWith('ей') && lower.length > 5) return lower.slice(0, -2) + 'яя';
+
+  // Существительные на -ия (-ии → -ия): истории, политологии, философии, химии
+  if (lower.endsWith('ии')) return lower.slice(0, -1) + 'я';
+  // Существительные на -ие (-ию → -ие): программированию, моделированию, праву
+  if (lower.endsWith('ию')) return lower.slice(0, -1) + 'е';
+  // Существительные 1 скл. (-е → -а): математике, физике, экономике, культуре
+  if (lower.endsWith('е') && /[кхгтднмлрвсзпбф]е$/i.test(lower)) {
+    return lower.slice(0, -1) + 'а';
+  }
+  // Существительные 2 скл. муж. рода (-у → ''): языку, анализу, менеджменту, маркетингу
+  if (lower.endsWith('у') && /[кхгтднмлрзпбф]у$/i.test(lower)) {
+    return lower.slice(0, -1);
+  }
+  return word;
+}
+
+function normalizeSubjectFromDative(raw: string): string {
+  const words = raw.split(/\s+/).filter(Boolean);
+  const stopWords = new Set(['в', 'на', 'для', 'с', 'со', 'и', 'по', 'при', 'о', 'об']);
+  const out: string[] = [];
+  let stopReached = false;
+  for (let i = 0; i < words.length; i += 1) {
+    const w = words[i];
+    if (i > 0 && stopWords.has(w.toLowerCase())) {
+      stopReached = true;
+    }
+    out.push(stopReached ? w : normalizeDativeWord(w));
+  }
+  return out.join(' ');
+}
+
 export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
   const [smartText, setSmartText] = useState('');
   const [weekday, setWeekday] = useState('Четверг');
@@ -1542,19 +1622,20 @@ export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
     setSmartText(val);
     const lower = val.toLowerCase();
     let cleaned = val;
+    let hadPo = /\bпо\s+/i.test(val);
 
-    if (/лабораторн|лаб\b/i.test(lower)) {
+    if (/лабораторн|лаба?\b/i.test(lower)) {
       setPairType('lab');
-      cleaned = cleaned.replace(/лабораторн(?:ая|ую|ой)?\s*(?:по\s*)?/i, '');
+      cleaned = cleaned.replace(/лабораторн(?:ая|ую|ой|ые)?\s*(?:по\s*)?|лаба?\b\s*(?:по\s*)?/i, '');
     } else if (/лекци|лек\b/i.test(lower)) {
       setPairType('lecture');
-      cleaned = cleaned.replace(/лекци(?:я|ю|и)?\s*(?:по\s*)?/i, '');
+      cleaned = cleaned.replace(/лекци(?:я|ю|и|й)?\s*(?:по\s*)?|лек\b\s*(?:по\s*)?/i, '');
     } else if (/практик|практ\b|семинар/i.test(lower)) {
       setPairType('practice');
-      cleaned = cleaned.replace(/(?:практик(?:а|у|е)?|семинар)\s*(?:по\s*)?/i, '');
+      cleaned = cleaned.replace(/(?:практик(?:а|у|е|и)?|практ\b|семинар(?:ы|а)?)\s*(?:по\s*)?/i, '');
     } else if (/консультац/i.test(lower)) {
       setPairType('consultation');
-      cleaned = cleaned.replace(/консультац(?:ия|ию|ии)?\s*(?:по\s*)?/i, '');
+      cleaned = cleaned.replace(/консультац(?:ия|ию|ии|ий)?\s*(?:по\s*)?/i, '');
     }
 
     const dayMap: [RegExp, string][] = [
@@ -1569,31 +1650,61 @@ export function CustomPairModal({ onAdd, onClose }: CustomPairModalProps) {
     for (const [rx, dayName] of dayMap) {
       if (rx.test(cleaned)) {
         setWeekday(dayName);
-        cleaned = cleaned.replace(rx, '');
+        cleaned = cleaned.replace(rx, ' ');
         break;
       }
     }
 
-    const timeMatch = cleaned.match(/(?:в\s+)?(\d{1,2}):(\d{2})(?:\s*[-–]\s*(\d{1,2}):(\d{2}))?/i);
-    if (timeMatch) {
-      const start = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
+    const naturalTimeMatch = cleaned.match(/(?:в|на|к)?\s*(\d{1,2})\s+(утра|вечера|дня|ночи|часов|час|часа)\b/i);
+    if (naturalTimeMatch) {
+      let h = Number.parseInt(naturalTimeMatch[1], 10);
+      const mod = naturalTimeMatch[2].toLowerCase();
+      if ((mod.includes('вечер') || mod.includes('дня')) && h < 12) h += 12;
+      else if (mod.includes('ноч') && h === 12) h = 0;
+      const start = `${String(h).padStart(2, '0')}:00`;
       setTimeStart(start);
-      if (timeMatch[3] && timeMatch[4]) {
-        setTimeEnd(`${timeMatch[3].padStart(2, '0')}:${timeMatch[4]}`);
-      } else {
-        setTimeEnd(addMinutesToHm(start, 90));
+      setTimeEnd(addMinutesToHm(start, 90));
+      cleaned = cleaned.replace(naturalTimeMatch[0], ' ');
+    } else {
+      const timeMatch = cleaned.match(/(?:(?:в|на|к)\s+)?(\d{1,2})[:.](\d{2})(?:\s*[-–]\s*(\d{1,2})[:.](\d{2}))?/i);
+      if (timeMatch) {
+        const start = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
+        setTimeStart(start);
+        if (timeMatch[3] && timeMatch[4]) {
+          setTimeEnd(`${timeMatch[3].padStart(2, '0')}:${timeMatch[4]}`);
+        } else {
+          setTimeEnd(addMinutesToHm(start, 90));
+        }
+        cleaned = cleaned.replace(timeMatch[0], ' ');
       }
-      cleaned = cleaned.replace(timeMatch[0], '');
     }
 
-    const audMatch = cleaned.match(/(?:ауд\.?|каб\.?)\s*([0-9а-яё/\\-]+)/i);
-    if (audMatch) {
-      setAudience(audMatch[1]);
-      cleaned = cleaned.replace(audMatch[0], '');
+    const audSlash = cleaned.match(/(?:(?:в|ауд\.?|каб\.?)\s+)?(\d+[a-zа-я]?)\s*[/\\]\s*(\d+)\b/i);
+    if (audSlash) {
+      setAudience(`${audSlash[1]}/${audSlash[2]}`);
+      cleaned = cleaned.replace(audSlash[0], ' ');
+    } else {
+      const audMatch = cleaned.match(/(?:ауд\.?|каб\.?)\s*([0-9а-яё/\\-]+)/i);
+      if (audMatch) {
+        setAudience(audMatch[1]);
+        cleaned = cleaned.replace(audMatch[0], ' ');
+      }
     }
 
-    const subj = cleaned.replace(/\s+/g, ' ').replace(/^[,\s-]+|[,\s-]+$/g, '').trim();
+    let subj = cleaned
+      .replace(/\s+/g, ' ')
+      .replace(/^[,\s-]+|[,\s-]+$/g, '')
+      .replace(/^(?:по|в|на|с)\s+/i, (m) => {
+        if (/^по\s+/i.test(m)) hadPo = true;
+        return '';
+      })
+      .replace(/\s+(?:по|в|на|с)$/i, '')
+      .trim();
+
     if (subj) {
+      if (hadPo) {
+        subj = normalizeSubjectFromDative(subj);
+      }
       setSubject(subj.charAt(0).toUpperCase() + subj.slice(1));
     }
   };

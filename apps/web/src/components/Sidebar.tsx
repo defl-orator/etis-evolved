@@ -151,6 +151,27 @@ export function Sidebar({
   const [bearTilt, setBearTilt] = useState(0);
   const [seenAnnounceCount, setSeenAnnounceCount] = useState(0);
   const [seenMessageCount, setSeenMessageCount] = useState(0);
+  const [pinnedOtherPage, setPinnedOtherPage] = useState<PageId | null>(() => {
+    if (activePage !== 'timetable' && activePage !== 'marks') return activePage;
+    try {
+      const saved = localStorage.getItem('etis_mobile_dock_other_page') as PageId | null;
+      if (saved && saved !== 'timetable' && saved !== 'marks') return saved;
+    } catch {
+      // ignore
+    }
+    return null;
+  });
+
+  useEffect(() => {
+    if (activePage !== 'timetable' && activePage !== 'marks') {
+      setPinnedOtherPage(activePage);
+      try {
+        localStorage.setItem('etis_mobile_dock_other_page', activePage);
+      } catch {
+        // ignore
+      }
+    }
+  }, [activePage]);
 
   const rawAnnounceCount = student?.announceCount ?? 0;
   const rawMessageCount = student?.messageCount ?? 0;
@@ -703,7 +724,8 @@ export function Sidebar({
     }
   };
 
-  const isOtherPage = activePage !== 'timetable' && activePage !== 'marks';
+  const dynamicDockPage: PageId | null =
+    activePage !== 'timetable' && activePage !== 'marks' ? activePage : pinnedOtherPage;
 
   return (
     <>
@@ -731,13 +753,16 @@ export function Sidebar({
         >
           <ChartBar size={24} weight={!mobileDrawerOpen && activePage === 'marks' ? 'fill' : 'regular'} />
         </button>
-        {isOtherPage && (
+        {dynamicDockPage && (
           <button
-            className={`dock-btn ${!mobileDrawerOpen ? 'active' : ''}`}
-            onClick={() => onToggleMobileDrawer(false)}
-            title="Текущий раздел"
+            className={`dock-btn ${!mobileDrawerOpen && activePage === dynamicDockPage ? 'active' : ''}`}
+            onClick={() => {
+              onToggleMobileDrawer(false);
+              go(dynamicDockPage);
+            }}
+            title="Последний раздел"
           >
-            {renderOtherDockIcon(activePage, !mobileDrawerOpen)}
+            {renderOtherDockIcon(dynamicDockPage, !mobileDrawerOpen && activePage === dynamicDockPage)}
           </button>
         )}
         <button

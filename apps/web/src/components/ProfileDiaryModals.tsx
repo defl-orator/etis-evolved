@@ -1213,10 +1213,54 @@ export function ProfileModal({
                     <div className="muted">Студент ПГНИУ</div>
                   </div>
                   <div className="profile-tile">
-                    <Books size={24} color="var(--color-accent-primary)" />
-                    <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--color-text-secondary)', letterSpacing: '0.04em' }}>
-                      {student.course <= 1 ? 'ЛИШЬ НАЧИНАЮ УЧИТЬСЯ' : `${student.course} КУРС ПГНИУ`}
-                    </div>
+                    {(() => {
+                      const rawDip = localData.diplomaGpa;
+                      const parsedDip =
+                        rawDip && rawDip !== 'none' && rawDip !== 'debts'
+                          ? Number.parseFloat(rawDip)
+                          : NaN;
+                      if (Number.isFinite(parsedDip) && parsedDip > 0) {
+                        return (
+                          <>
+                            <div
+                              style={{
+                                fontSize: '1.65rem',
+                                fontWeight: 800,
+                                color: 'var(--color-accent-primary)',
+                                lineHeight: 1.1,
+                              }}
+                            >
+                              {parsedDip.toFixed(2)}
+                            </div>
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                color: 'var(--color-text-secondary)',
+                                letterSpacing: '0.04em',
+                              }}
+                            >
+                              СРЕДНИЙ БАЛЛ ДИПЛОМА
+                            </div>
+                          </>
+                        );
+                      }
+                      return (
+                        <>
+                          <Books size={24} color="var(--color-accent-primary)" />
+                          <div
+                            style={{
+                              fontSize: '0.73rem',
+                              fontWeight: 700,
+                              color: 'var(--color-text-secondary)',
+                              letterSpacing: '0.04em',
+                            }}
+                          >
+                            ЛИШЬ НАЧИНАЮ УЧИТЬСЯ
+                          </div>
+                        </>
+                      );
+                    })()}
                   </div>
                 </div>
 
@@ -1228,29 +1272,39 @@ export function ProfileModal({
                   </strong>
                 </div>
 
-                <div className="profile-badges-grid">
-                  {achievements
-                    .slice()
-                    .sort((a, b) => {
-                      if (a.unlocked !== b.unlocked) return Number(b.unlocked) - Number(a.unlocked);
-                      return b.level - a.level;
-                    })
-                    .slice(0, 3)
-                    .map((a, idx) => {
-                      const label =
-                        idx === 0 ? `Я ${a.title}` : idx === 2 ? `и ${a.title}` : a.title;
-                      return (
-                        <div
-                          key={a.id}
-                          className={`profile-badge-tile ${a.featured ? 'featured' : ''}`}
-                          style={!a.unlocked ? { opacity: 0.45 } : undefined}
-                        >
-                          <span style={{ fontSize: '1.35rem' }}>{a.emoji}</span>
-                          <span>{label}</span>
-                        </div>
-                      );
-                    })}
-                </div>
+                {(() => {
+                  const topUnlocked = achievements
+                    .filter((a) => a.unlocked)
+                    .sort((a, b) => b.level - a.level)
+                    .slice(0, 3);
+                  if (topUnlocked.length === 0) return null;
+                  return (
+                    <div
+                      className="profile-badges-grid"
+                      style={{
+                        gridTemplateColumns: `repeat(${topUnlocked.length}, minmax(0, 1fr))`,
+                      }}
+                    >
+                      {topUnlocked.map((a, idx) => {
+                        const label =
+                          idx === 0
+                            ? `Я ${a.title}`
+                            : idx === topUnlocked.length - 1 && topUnlocked.length > 1
+                              ? `и ${a.title}`
+                              : a.title;
+                        return (
+                          <div
+                            key={a.id}
+                            className={`profile-badge-tile ${idx === 0 || a.featured ? 'featured' : ''}`}
+                          >
+                            <span style={{ fontSize: '1.35rem' }}>{a.emoji}</span>
+                            <span>{label}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="modal-group-card">

@@ -1821,12 +1821,12 @@ textarea {
 
 .mobile-sheet-header {
   flex-shrink: 0;
-  padding: 0 0 2px 14px;
+  padding: 0 0 2px 10px;
 }
 
 .mobile-sheet-brand {
   grid-template-columns: 30px auto;
-  gap: 16px;
+  gap: 13px;
   font-size: 1.24rem;
   font-weight: 800;
   white-space: nowrap;
@@ -3002,55 +3002,72 @@ textarea {
     grid-template-columns: repeat(6, 1fr);
   }
 
-  /* Плавающее меню снизу: приподнято на iOS и ещё выше на Android, чтобы не перекрывать навигационные кнопки */
+  /* Плавающее меню снизу на всю ширину в стиле Liquid Glass (на iOS игнорируем safe-area) */
   .mobile-dock {
     position: fixed;
-    left: 50%;
-    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
-    transform: translateX(-50%);
-    display: inline-flex;
+    left: 14px;
+    right: 14px;
+    bottom: 12px;
+    transform: none;
+    display: flex;
     align-items: center;
-    gap: 10px;
-    height: 64px;
-    padding: 6px;
+    justify-content: space-between;
+    gap: 4px;
+    height: 62px;
+    padding: 5px;
     border-radius: 999px;
-    background: var(--dock-bg);
-    backdrop-filter: blur(26px) saturate(200%);
-    -webkit-backdrop-filter: blur(26px) saturate(200%);
-    border: none;
-    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.065), inset 0 0 0 1px rgba(255, 255, 255, 0.55);
+    background: rgba(255, 255, 255, 0.72);
+    backdrop-filter: blur(28px) saturate(210%);
+    -webkit-backdrop-filter: blur(28px) saturate(210%);
+    border: 1px solid rgba(255, 255, 255, 0.8);
+    box-shadow:
+      0 8px 28px rgba(15, 23, 42, 0.12),
+      inset 0 1px 0 rgba(255, 255, 255, 0.88),
+      inset 0 -1px 0 rgba(255, 255, 255, 0.35);
     z-index: 50;
   }
 
   html.is-android-device .mobile-dock {
-    bottom: calc(46px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
   }
 
   [theme='dark'] .mobile-dock,
   [theme='night'] .mobile-dock {
-    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+    background: rgba(28, 30, 36, 0.74);
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow:
+      0 10px 30px rgba(0, 0, 0, 0.44),
+      inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
 
   .dock-btn {
-    width: 50px;
+    flex: 1 1 0;
+    min-width: 0;
     height: 50px;
     border-radius: 999px;
     border: none;
     background: transparent;
-    color: var(--color-text-secondary);
+    color: var(--color-text-primary);
     display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: all 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+    transition: background 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+      color 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
+      transform 0.16s ease;
   }
 
   .dock-btn.active {
-    width: 68px;
-    height: 52px;
-    background: var(--accent-gradient);
-    color: #ffffff;
-    box-shadow: none;
+    background: rgba(0, 0, 0, 0.075);
+    color: var(--color-accent-primary);
+    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.65);
+  }
+
+  [theme='dark'] .dock-btn.active,
+  [theme='night'] .dock-btn.active {
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--color-accent-primary);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   }
 }
 
@@ -5379,9 +5396,16 @@ textarea {
 }
 
 @media (max-width: 860px) {
-  .reborn-cp-row-3,
+  .reborn-cp-row-3 {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .reborn-cp-row-3 > :first-child {
+    grid-column: 1 / -1;
+  }
+
   .reborn-cp-row-2 {
-    grid-template-columns: 1fr;
+    grid-template-columns: 1fr 1fr;
   }
 
   .reborn-summary-modal {
@@ -6014,7 +6038,29 @@ textarea {
 }
 
 .reborn-stagger > * {
-  animation: rebornCascadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rebornCascadeIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+}
+
+.bell-live-green-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(52, 199, 89, 0.16);
+  color: var(--color-green);
+  font-size: 0.78rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.bell-live-green-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--color-green);
+  box-shadow: 0 0 0 3px rgba(52, 199, 89, 0.24);
+  flex-shrink: 0;
 }
 
 .reborn-stagger > *:nth-child(1) { animation-delay: 0ms; }

@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  CalendarBlank,
-  CaretLeft,
-  CaretRight,
   Export,
   MapPin,
   SpinnerGap,
@@ -15,6 +12,7 @@ import type { RebornSettings } from '../features/store';
 import { resolveTheme } from '../features/theme';
 import { renderScheduleToPngBlob } from '../features/scheduleImage';
 import { emitPush } from '../features/push';
+import { useCenterActiveTab } from '../features/centerActiveTab';
 
 interface TeacherTimetableModalProps {
   teacherName: string;
@@ -119,23 +117,42 @@ export function TeacherTimetableModal({
   const [error, setError] = useState<string | null>(null);
   const [groupsModal, setGroupsModal] = useState<{ subject: string; groups: string[] } | null>(null);
   const [exporting, setExporting] = useState(false);
+  const weekCapsuleRef = useCenterActiveTab([week, selectedTeacher?.id]);
+  const allWeeks = useMemo(() => Array.from({ length: 47 }, (_, i) => i + 1), []);
 
-  // Поиск преподавателя по фамилии
+  // Поиск преподавателя по фамилии и инициалам (например «Маркова Ю. С.» → «Маркова Юлия Сергеевна»)
   useEffect(() => {
     let active = true;
-    const surname = teacherName.trim().split(/\s+/)[0] || teacherName.trim();
+    const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').trim();
+    const rawTokens = norm(teacherName)
+      .replace(/[.,;]+/g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+    const surname = rawTokens[0] || teacherName.trim();
+    const initials = rawTokens.slice(1);
+
     setSearching(true);
     setError(null);
     searchGuestTeachers(surname)
       .then((list) => {
         if (!active) return;
-        setCandidates(list);
-        const normFull = teacherName.trim().toLowerCase();
-        const exact =
-          list.find((t) => t.name.toLowerCase() === normFull) ||
-          list.find((t) => t.name.toLowerCase().includes(normFull)) ||
-          list[0] ||
-          null;
+        const scoreCandidate = (t: IGuestTeacher): number => {
+          const words = norm(t.name).split(/\s+/).filter(Boolean);
+          if (words.length === 0) return 0;
+          if (norm(t.name) === norm(teacherName)) return 100;
+          let score = 0;
+          if (words[0] === surname) score += 50;
+          else if (words[0].startsWith(surname)) score += 30;
+          if (initials.length > 0 && words[1]?.startsWith(initials[0])) score += 25;
+          if (initials.length > 1 && words[2]?.startsWith(initials[1])) score += 25;
+          return score;
+        };
+
+        const sorted = list
+          .slice()
+          .sort((a, b) => scoreCandidate(b) - scoreCandidate(a));
+        setCandidates(sorted);
+        const exact = sorted[0] || null;
         setSelectedTeacher(exact);
         if (!exact) setError(`Преподаватель «${teacherName}» не найден в публичном расписании ПГНИУ.`);
       })
@@ -273,9 +290,19 @@ export function TeacherTimetableModal({
           </div>
         </div>
 
-        <div className="reborn-analytics-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div
+          className="reborn-analytics-body"
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            gap: 12,
+            flex: 1,
+            minHeight: 0,
+            overflowY: 'auto',
+          }}
+        >
           {candidates.length > 1 && (
-            <div className="peo-candidates-row">
+            <div className="peo-candidates-row" style={{ flexShrink: 0 }}>
               {candidates.slice(0, 6).map((c) => (
                 <button
                   key={c.id}
@@ -290,48 +317,43 @@ export function TeacherTimetableModal({
           )}
 
           {selectedTeacher && (
-            <div className="peo-week-bar">
-              <button
-                type="button"
-                className="round-icon-btn"
-                onClick={() => setWeek((w) => Math.max(1, w - 1))}
-                disabled={week <= 1 || loadingTt}
-                title="Предыдущая неделя"
-              >
-                <CaretLeft size={17} weight="bold" />
-              </button>
-              <div className="peo-week-label">
-                <CalendarBlank size={16} color="var(--color-accent-primary)" />
-                <strong>{week} неделя</strong>
-                <span className="muted">· {getShortWeekRange(week)}</span>
+            <div className="week-bar-unified" style={{ flexShrink: 0, margin: 0 }}>
+              <div className="week-capsule-inner" ref={weekCapsuleRef}>
+                {allWeeks.map((w, idx) => {
+                  const active = w === week;
+                  const showSep = idx > 0 && !active && allWeeks[idx - 1] !== week;
+                  return (
+                    <div key={w} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                      {showSep && <span className="week-sep" />}
+                      <button
+                        type="button"
+                        className={`week-btn ${active ? 'active' : ''}`}
+                        onClick={() => setWeek(w)}
+                      >
+                        {active ? `${w} неделя · ${getShortWeekRange(w)}` : w}
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
-              <button
-                type="button"
-                className="round-icon-btn"
-                onClick={() => setWeek((w) => Math.min(47, w + 1))}
-                disabled={week >= 47 || loadingTt}
-                title="Следующая неделя"
-              >
-                <CaretRight size={17} weight="bold" />
-              </button>
             </div>
           )}
 
           {(searching || loadingTt) && (
-            <div className="muted" style={{ textAlign: 'center', padding: '32px 12px' }}>
+            <div className="muted" style={{ textAlign: 'center', padding: '32px 12px', flexShrink: 0 }}>
               <SpinnerGap size={24} className="spin-icon" style={{ marginBottom: 8 }} />
               <div>Загружаем расписание…</div>
             </div>
           )}
 
           {!searching && !loadingTt && error && (
-            <div className="reborn-card muted" style={{ padding: 18, textAlign: 'center' }}>
+            <div className="reborn-card muted" style={{ padding: 18, textAlign: 'center', flexShrink: 0 }}>
               {error}
             </div>
           )}
 
           {!searching && !loadingTt && !error && timetable && activeDays.length === 0 && (
-            <div className="reborn-card muted" style={{ padding: 24, textAlign: 'center' }}>
+            <div className="reborn-card muted" style={{ padding: 24, textAlign: 'center', flexShrink: 0 }}>
               На {week}-й неделе занятий у преподавателя не найдено.
             </div>
           )}
@@ -342,7 +364,11 @@ export function TeacherTimetableModal({
             activeDays.map((day) => {
               const displayDate = day.dateLabel || getWeekDayDateLabel(week, day.weekday);
               return (
-              <div key={`${day.weekday}-${displayDate}`} className="reborn-card day-card">
+              <div
+                key={`${day.weekday}-${displayDate}`}
+                className="reborn-card day-card"
+                style={{ flexShrink: 0 }}
+              >
                 <header className="day-header">
                   <div className="day-title-group">
                     <span>{day.weekday}</span>

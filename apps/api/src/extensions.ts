@@ -1272,13 +1272,26 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     if (query.length < 2) return c.json({ ok: true, data: [] });
 
     const directory = await getLivePsuTeachersDirectory(c.env);
-    const q = query.toLowerCase();
+    const norm = (s: string) => s.toLowerCase().replace(/ё/g, 'е').trim();
+    const qNorm = norm(query);
+    const qTokens = qNorm
+      .replace(/\./g, ' ')
+      .split(/\s+/)
+      .filter(Boolean);
+
     const matched = directory
-      .filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          (t.cathedraName && t.cathedraName.toLowerCase().includes(q)),
-      )
+      .filter((t) => {
+        const nameNorm = norm(t.name);
+        if (nameNorm.includes(qNorm)) return true;
+        if (t.cathedraName && norm(t.cathedraName).includes(qNorm)) return true;
+        if (qTokens.length >= 2) {
+          const nameWords = nameNorm.split(/\s+/).filter(Boolean);
+          if (nameWords.length >= qTokens.length) {
+            return qTokens.every((qt, idx) => nameWords[idx]?.startsWith(qt));
+          }
+        }
+        return false;
+      })
       .slice(0, 50);
     return c.json({ ok: true, data: matched });
   });

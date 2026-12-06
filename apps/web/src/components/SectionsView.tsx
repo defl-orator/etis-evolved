@@ -465,9 +465,6 @@ export function SectionsView({
       swipeAction = '';
       lastDiffX = 0;
       vibrated = false;
-
-      card.style.setProperty('transition', 'none', 'important');
-      card.style.setProperty('animation', 'none', 'important');
     };
 
     const onTouchMove = (e: TouchEvent) => {
@@ -482,12 +479,11 @@ export function SectionsView({
         if (Math.abs(diffX) < 10 && Math.abs(diffY) < 10) return;
         isScrollDetermined = true;
         if (Math.abs(diffY) >= Math.abs(diffX)) {
-          currentCard.style.removeProperty('transition');
-          currentCard.style.removeProperty('animation');
           currentCard = null;
           return;
         }
         isSwiping = true;
+        currentCard.style.setProperty('transition', 'none', 'important');
         bubble!.className = '';
       }
 
@@ -529,10 +525,6 @@ export function SectionsView({
 
     const resetSwipe = (e: TouchEvent) => {
       if (!currentCard || !isSwiping) {
-        if (currentCard) {
-          currentCard.style.removeProperty('transition');
-          currentCard.style.removeProperty('animation');
-        }
         currentCard = null;
         isSwiping = false;
         return;

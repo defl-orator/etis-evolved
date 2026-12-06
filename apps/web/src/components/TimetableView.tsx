@@ -570,7 +570,7 @@ export function TimetableView({
         }
         isSwiping = true;
         clickPrevented = true;
-        currentTarget.style.transition = 'none';
+        currentTarget.style.setProperty('transition', 'none', 'important');
         bubble!.className = '';
       }
 
@@ -598,7 +598,7 @@ export function TimetableView({
       }
 
       if (!nextAction) {
-        currentTarget.style.transform = 'translateX(0px)';
+        currentTarget.style.setProperty('transform', 'translateX(0px)', 'important');
         bubble!.style.opacity = '0';
         swipeAction = '';
         return;
@@ -613,7 +613,7 @@ export function TimetableView({
       if (Math.abs(moveX) > THRESHOLD) {
         moveX = (moveX > 0 ? 1 : -1) * (THRESHOLD + (Math.abs(moveX) - THRESHOLD) * 0.25);
       }
-      currentTarget.style.transform = `translateX(${moveX}px)`;
+      currentTarget.style.setProperty('transform', `translateX(${moveX}px)`, 'important');
 
       const rect = currentTarget.getBoundingClientRect();
       bubble!.style.top = `${rect.top + rect.height / 2 - 15}px`;
@@ -652,11 +652,15 @@ export function TimetableView({
       const tType = targetType;
       const action = swipeAction;
 
-      target.style.transition = 'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
-      target.style.transform = 'translateX(0px)';
+      target.style.setProperty(
+        'transition',
+        'transform 0.3s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+        'important',
+      );
+      target.style.setProperty('transform', 'translateX(0px)', 'important');
       window.setTimeout(() => {
-        target.style.transition = '';
-        target.style.transform = '';
+        target.style.removeProperty('transition');
+        target.style.removeProperty('transform');
       }, 320);
 
       bubble!.style.opacity = '0';
