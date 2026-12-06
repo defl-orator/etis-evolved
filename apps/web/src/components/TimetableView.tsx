@@ -1337,7 +1337,7 @@ export function TimetableView({
                               return isPhysicalRoom ? (
                                 <button
                                   type="button"
-                                  className="pair-meta-item pair-teacher-link"
+                                  className="pair-meta-item pair-teacher-btn"
                                   onClick={(e) => {
                                     e.stopPropagation();
                                     onOpenAudienceTimetable?.(pair.audience, pair.building);

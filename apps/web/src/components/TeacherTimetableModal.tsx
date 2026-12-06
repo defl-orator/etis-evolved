@@ -323,19 +323,20 @@ export function TeacherTimetableModal({
                   const active = w === week;
                   const showSep = idx > 0 && !active && allWeeks[idx - 1] !== week;
                   return (
-                    <div key={w} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <div key={w} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
                       {showSep && <span className="week-sep" />}
                       <button
                         type="button"
                         className={`week-btn ${active ? 'active' : ''}`}
                         onClick={() => setWeek(w)}
                       >
-                        {active ? `${w} неделя · ${getShortWeekRange(w)}` : w}
+                        {active ? `${w} Неделя` : w}
                       </button>
                     </div>
                   );
                 })}
               </div>
+              <div className="week-date-chip">{getShortWeekRange(week)}</div>
             </div>
           )}
 

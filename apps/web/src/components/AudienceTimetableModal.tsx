@@ -280,13 +280,15 @@ export function AudienceTimetableModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className="modal-panel reborn-analytics-modal peo-tt-modal"
+        className="modal-panel reborn-analytics-modal"
+        style={{ maxWidth: 720 }}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="modal-header" style={{ flexShrink: 0 }}>
+        <div className="drawer-handle modal-sheet-handle" />
+        <div className="reborn-analytics-header">
           <div style={{ minWidth: 0 }}>
             <h3 className="modal-pane-title" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <MapPin size={20} weight="fill" color="var(--color-accent-primary)" />
+              <MapPin size={20} weight="fill" color="var(--color-accent-primary)" style={{ flexShrink: 0 }} />
               <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {titleLabel}
               </span>
@@ -297,7 +299,7 @@ export function AudienceTimetableModal({
                 : 'Расписание аудитории ПГНИУ'}
             </div>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          <div className="reborn-analytics-header-actions">
             {timetable && activeDays.length > 0 && (
               <button
                 type="button"
@@ -306,7 +308,7 @@ export function AudienceTimetableModal({
                 disabled={exporting}
                 title="Поделиться / сохранить PNG"
               >
-                <Export size={19} />
+                {exporting ? <SpinnerGap size={19} className="spin-icon" /> : <Export size={20} />}
               </button>
             )}
             <button
@@ -353,19 +355,20 @@ export function AudienceTimetableModal({
                   const active = w === week;
                   const showSep = idx > 0 && !active && allWeeks[idx - 1] !== week;
                   return (
-                    <div key={w} style={{ display: 'inline-flex', alignItems: 'center' }}>
+                    <div key={w} style={{ display: 'inline-flex', alignItems: 'center', flexShrink: 0 }}>
                       {showSep && <span className="week-sep" />}
                       <button
                         type="button"
                         className={`week-btn ${active ? 'active' : ''}`}
                         onClick={() => setWeek(w)}
                       >
-                        {active ? `${w} неделя · ${getShortWeekRange(w)}` : w}
+                        {active ? `${w} Неделя` : w}
                       </button>
                     </div>
                   );
                 })}
               </div>
+              <div className="week-date-chip">{getShortWeekRange(week)}</div>
             </div>
           )}
 
