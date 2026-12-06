@@ -1649,7 +1649,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         version: '1.0.0',
         date: new Date().toISOString().slice(0, 10),
         title: 'ЕТИС EVOLVED',
-        notes: 'Объединение ЕТИС REBORN и ЕТИС Mobile. Поддержка MCP сервера.',
+        notes: 'Объединение ЕТИС REBORN и ЕТИС Mobile. Поддержка MCP сервера. Встроенный ридер документов.',
       },
     ],
     notifications: [],

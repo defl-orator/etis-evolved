@@ -1101,9 +1101,6 @@ export function TimetableView({
             <header className="day-header">
               <div className="day-title-group">
                 <span>{day.title}</span>
-                {settings.datesOnLeft && (
-                  <span className="day-date" style={{ fontWeight: 400 }}>{day.dateLabel}</span>
-                )}
                 {isTodayReal && (
                   <>
                     <span className="today-dot" title="Сегодня" />
@@ -1116,9 +1113,6 @@ export function TimetableView({
                     </button>
                   </>
                 )}
-              </div>
-              <div className="day-header-right">
-                {!settings.datesOnLeft && <span className="day-date">{day.dateLabel}</span>}
                 <button
                   type="button"
                   className="day-add-btn"
@@ -1133,6 +1127,12 @@ export function TimetableView({
                 >
                   <Plus size={16} weight="bold" />
                 </button>
+                {settings.datesOnLeft && (
+                  <span className="day-date" style={{ fontWeight: 400 }}>{day.dateLabel}</span>
+                )}
+              </div>
+              <div className="day-header-right">
+                {!settings.datesOnLeft && <span className="day-date">{day.dateLabel}</span>}
                 {!day.isDaysOff && (
                   <button
                     type="button"

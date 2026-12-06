@@ -1318,6 +1318,7 @@ textarea {
 .modal-nav-btn.active {
   background: var(--accent-gradient);
   color: #ffffff;
+  font-weight: 700;
   box-shadow: none;
 }
 
