@@ -104,7 +104,9 @@ function splitBrLines(html: string): string[] {
   const withBreaks = html
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li)>/gi, '\n');
-  const text = cheerio.load(`<div>${withBreaks}</div>`)('div').text();
+  const text = cheerio
+    .load(`<div id="__split_root__">${withBreaks}</div>`)('#__split_root__')
+    .text();
   return text
     .replace(/\u00A0/g, ' ')
     .split(/\n+/)
@@ -509,13 +511,20 @@ export function parseSubjectOrThemePage(html: string, fallbackTitle = 'Дисц�
     });
 
     const paragraphs: string[] = [];
+    const seenMeta = new Set<string>();
     for (const line of rawLines) {
       if (titleLower.includes('показател') || titleLower.includes('шкал')) {
         const metaMatch = line.match(
           /^(Промежуточный контроль|Способ проведения|Продолжительность[^:]*|Форма контроля|Вид контроля)\s*:\s*(.+)$/i,
         );
         if (metaMatch) {
-          metaLines.push({ label: clean(metaMatch[1]), value: clean(metaMatch[2]) });
+          const label = clean(metaMatch[1]);
+          const value = clean(metaMatch[2]);
+          const metaKey = `${label.toLowerCase()}|${value.toLowerCase()}`;
+          if (!seenMeta.has(metaKey)) {
+            seenMeta.add(metaKey);
+            metaLines.push({ label, value });
+          }
           continue;
         }
       }

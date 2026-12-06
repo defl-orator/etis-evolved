@@ -323,8 +323,18 @@ export function parseQuestionnaireForm(html: string): IQuestionnaireForm {
   }
 
   // Извлекаем вводный текст анкеты (заголовок + абзацы до первого .question / формы)
+  const headingEl = root.find('h2, h3').first();
+  const headingHtml = headingEl.length ? headingEl.html() ?? '' : '';
   const introTitle =
-    clean(root.find('h2, h3').first().text()) || 'Анкетирование';
+    headingHtml
+      .replace(/<br\s*\/?>/gi, '\n')
+      .replace(/<\/(p|div)>/gi, '\n')
+      .replace(/<[^>]+>/g, '')
+      .replace(/\u00A0/g, ' ')
+      .split(/\n+/)
+      .map((line) => line.replace(/\s+/g, ' ').trim())
+      .filter(Boolean)
+      .join('\n') || 'Анкетирование';
   const introParagraphs: string[] = [];
   const introScope = root.find('.review').first().length ? root.find('.review').first() : root;
   introScope.find('p').each((_, pEl) => {

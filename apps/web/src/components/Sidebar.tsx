@@ -176,6 +176,33 @@ export function Sidebar({
     return null;
   });
 
+  // Интерактивное перетаскивание капсулы дока пальцем (iOS 26/27 Liquid Glass tab bar scrubbing)
+  const dockRef = useRef<HTMLElement | null>(null);
+  const [dockDrag, setDockDrag] = useState<{ offsetPx: number; hoverIndex: number } | null>(null);
+  const dockDragRef = useRef<{
+    active: boolean;
+    dragging: boolean;
+    startX: number;
+    startY: number;
+    rectLeft: number;
+    slotW: number;
+    step: number;
+    totalTabs: number;
+    hoverIndex: number;
+    suppressClickUntil: number;
+  }>({
+    active: false,
+    dragging: false,
+    startX: 0,
+    startY: 0,
+    rectLeft: 0,
+    slotW: 0,
+    step: 0,
+    totalTabs: 3,
+    hoverIndex: 0,
+    suppressClickUntil: 0,
+  });
+
   useEffect(() => {
     if (activePage !== 'timetable' && activePage !== 'marks') {
       setPinnedOtherPage(activePage);
@@ -745,7 +772,7 @@ export function Sidebar({
     <>
       <aside className="reborn-sidebar">{renderDesktopSidebar()}</aside>
 
-      {/* Нижний плавающий док: скользящая Liquid Glass капсула (как в iOS 26/27) */}
+      {/* Нижний плавающий док: скользящая Liquid Glass капсула (как в iOS 26/27) с интерактивным свайпом */}
       {(() => {
         const totalTabs = dynamicDockPage ? 4 : 3;
         const activeTabIndex =
@@ -758,15 +785,119 @@ export function Sidebar({
                 : dynamicDockPage && activePage === dynamicDockPage
                   ? 2
                   : 0;
+        const effectiveIndex = dockDrag ? dockDrag.hoverIndex : activeTabIndex;
         const gapPx = 4;
         const padPx = 5;
         const indicatorWidth = `calc((100% - ${padPx * 2}px - ${(totalTabs - 1) * gapPx}px) / ${totalTabs})`;
-        const indicatorTransform = `translate3d(calc(${activeTabIndex} * 100% + ${activeTabIndex * gapPx}px), 0, 0)`;
+        const indicatorTransform = dockDrag
+          ? `translate3d(${dockDrag.offsetPx}px, 0, 0)`
+          : `translate3d(calc(${activeTabIndex} * 100% + ${activeTabIndex * gapPx}px), 0, 0)`;
+
+        const activateDockTab = (tabIndex: number) => {
+          if (tabIndex === 0) {
+            onCloseActiveModal?.();
+            onToggleMobileDrawer(false);
+            go('timetable');
+          } else if (tabIndex === 1) {
+            onCloseActiveModal?.();
+            onToggleMobileDrawer(false);
+            go('marks');
+          } else if (dynamicDockPage && tabIndex === 2) {
+            onCloseActiveModal?.();
+            onToggleMobileDrawer(false);
+            go(dynamicDockPage);
+          } else {
+            if (activeModal) {
+              onCloseActiveModal?.();
+              onToggleMobileDrawer(true);
+            } else if (!mobileDrawerOpen) {
+              onToggleMobileDrawer(true);
+            }
+          }
+        };
+
+        const handleDockTouchStart = (e: React.TouchEvent<HTMLElement>) => {
+          if (e.touches.length !== 1) return;
+          const nav = dockRef.current;
+          if (!nav) return;
+          const touch = e.touches[0];
+          const rect = nav.getBoundingClientRect();
+          const innerW = rect.width - padPx * 2;
+          const slotW = (innerW - (totalTabs - 1) * gapPx) / totalTabs;
+          const step = slotW + gapPx;
+          dockDragRef.current = {
+            ...dockDragRef.current,
+            active: true,
+            dragging: false,
+            startX: touch.clientX,
+            startY: touch.clientY,
+            rectLeft: rect.left,
+            slotW,
+            step,
+            totalTabs,
+            hoverIndex: activeTabIndex,
+          };
+        };
+
+        const handleDockTouchMove = (e: React.TouchEvent<HTMLElement>) => {
+          const st = dockDragRef.current;
+          if (!st.active || e.touches.length !== 1) return;
+          const touch = e.touches[0];
+          const dx = touch.clientX - st.startX;
+          const dy = touch.clientY - st.startY;
+          if (!st.dragging) {
+            if (Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx)) {
+              st.active = false;
+              return;
+            }
+            if (Math.abs(dx) < 6) return;
+            st.dragging = true;
+          }
+          const relX = touch.clientX - st.rectLeft - padPx;
+          const maxOffset = (st.totalTabs - 1) * st.step;
+          const offsetPx = Math.max(0, Math.min(maxOffset, relX - st.slotW / 2));
+          const hoverIndex = Math.max(
+            0,
+            Math.min(st.totalTabs - 1, Math.floor(relX / st.step)),
+          );
+          if (hoverIndex !== st.hoverIndex) {
+            st.hoverIndex = hoverIndex;
+            if (navigator.vibrate) navigator.vibrate(6);
+          }
+          setDockDrag({ offsetPx, hoverIndex });
+        };
+
+        const handleDockTouchEnd = () => {
+          const st = dockDragRef.current;
+          if (!st.active) return;
+          const wasDragging = st.dragging;
+          const targetIdx = st.hoverIndex;
+          st.active = false;
+          st.dragging = false;
+          if (wasDragging) {
+            st.suppressClickUntil = Date.now() + 360;
+            setDockDrag(null);
+            activateDockTab(targetIdx);
+          }
+        };
+
+        const handleDockClickGuard = (fn: () => void) => {
+          if (Date.now() < dockDragRef.current.suppressClickUntil) return;
+          fn();
+        };
 
         return (
-      <nav className="mobile-dock" aria-label="Мобильная навигация">
+      <nav
+        ref={dockRef}
+        className="mobile-dock"
+        aria-label="Мобильная навигация"
+        onTouchStart={handleDockTouchStart}
+        onTouchMove={handleDockTouchMove}
+        onTouchEnd={handleDockTouchEnd}
+        onTouchCancel={handleDockTouchEnd}
+      >
         <span
-          className="dock-sliding-indicator"
+          className={`dock-sliding-indicator ${dockDrag ? 'is-dragging' : ''}`}
           style={{
             width: indicatorWidth,
             transform: indicatorTransform,
@@ -775,59 +906,64 @@ export function Sidebar({
           <span key={`${activeTabIndex}-${totalTabs}`} className="dock-sliding-pill" />
         </span>
         <button
-          className={`dock-btn ${!activeModal && !mobileDrawerOpen && activePage === 'timetable' ? 'active' : ''}`}
-          onClick={() => {
-            onCloseActiveModal?.();
-            onToggleMobileDrawer(false);
-            go('timetable');
-          }}
+          className={`dock-btn ${effectiveIndex === 0 ? 'active' : ''}`}
+          onClick={() =>
+            handleDockClickGuard(() => {
+              onCloseActiveModal?.();
+              onToggleMobileDrawer(false);
+              go('timetable');
+            })
+          }
           title="Расписание"
         >
           <CalendarDots
             size={24}
-            weight={!activeModal && !mobileDrawerOpen && activePage === 'timetable' ? 'fill' : 'regular'}
+            weight={effectiveIndex === 0 ? 'fill' : 'regular'}
           />
         </button>
         <button
-          className={`dock-btn ${!activeModal && !mobileDrawerOpen && activePage === 'marks' ? 'active' : ''}`}
-          onClick={() => {
-            onCloseActiveModal?.();
-            onToggleMobileDrawer(false);
-            go('marks');
-          }}
+          className={`dock-btn ${effectiveIndex === 1 ? 'active' : ''}`}
+          onClick={() =>
+            handleDockClickGuard(() => {
+              onCloseActiveModal?.();
+              onToggleMobileDrawer(false);
+              go('marks');
+            })
+          }
           title="Оценки"
         >
           <ChartBar
             size={24}
-            weight={!activeModal && !mobileDrawerOpen && activePage === 'marks' ? 'fill' : 'regular'}
+            weight={effectiveIndex === 1 ? 'fill' : 'regular'}
           />
         </button>
         {dynamicDockPage && (
           <button
-            className={`dock-btn ${!activeModal && !mobileDrawerOpen && activePage === dynamicDockPage ? 'active' : ''}`}
-            onClick={() => {
-              onCloseActiveModal?.();
-              onToggleMobileDrawer(false);
-              go(dynamicDockPage);
-            }}
+            className={`dock-btn ${effectiveIndex === 2 ? 'active' : ''}`}
+            onClick={() =>
+              handleDockClickGuard(() => {
+                onCloseActiveModal?.();
+                onToggleMobileDrawer(false);
+                go(dynamicDockPage);
+              })
+            }
             title="Последний раздел"
           >
-            {renderOtherDockIcon(
-              dynamicDockPage,
-              !activeModal && !mobileDrawerOpen && activePage === dynamicDockPage,
-            )}
+            {renderOtherDockIcon(dynamicDockPage, effectiveIndex === 2)}
           </button>
         )}
         <button
-          className={`dock-btn dock-menu-btn ${activeModal || mobileDrawerOpen ? 'active' : ''}`}
-          onClick={() => {
-            if (activeModal) {
-              onCloseActiveModal?.();
-              onToggleMobileDrawer(true);
-            } else {
-              onToggleMobileDrawer(!mobileDrawerOpen);
-            }
-          }}
+          className={`dock-btn dock-menu-btn ${effectiveIndex === totalTabs - 1 ? 'active' : ''}`}
+          onClick={() =>
+            handleDockClickGuard(() => {
+              if (activeModal) {
+                onCloseActiveModal?.();
+                onToggleMobileDrawer(true);
+              } else {
+                onToggleMobileDrawer(!mobileDrawerOpen);
+              }
+            })
+          }
           title={
             activeModal === 'settings'
               ? 'Настройки'
@@ -845,7 +981,7 @@ export function Sidebar({
           ) : activeModal === 'diary' ? (
             <BookOpenText size={24} weight="fill" />
           ) : (
-            <SquaresFour size={24} weight={mobileDrawerOpen ? 'fill' : 'regular'} />
+            <SquaresFour size={24} weight={effectiveIndex === totalTabs - 1 ? 'fill' : 'regular'} />
           )}
           {!activeModal && (hasUnreadInfo || unreadCount > 0) && <span className="dock-unread-dot" />}
         </button>

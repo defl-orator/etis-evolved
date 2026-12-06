@@ -247,10 +247,14 @@ export function SubjectPageView({
   // Собираем преподавателей по этой дисциплине из расписания (как getCachedTeachersForSubject в Reborn!)
   const teachers = useMemo(() => {
     const map = new Map<string, { name: string; types: Set<string> }>();
-    const targetNorm = (pair?.subject ?? data?.title ?? fallbackTitle)
-      .replace(/[«»]/g, '')
-      .trim()
-      .toLowerCase();
+    const normalizeSubject = (s: string) =>
+      s
+        .replace(/[«»"']/g, '')
+        .replace(/\s+/g, ' ')
+        .trim()
+        .toLowerCase();
+
+    const targetNorm = normalizeSubject(pair?.subject ?? data?.title ?? fallbackTitle);
 
     const addTeacher = (name?: string, shortType?: string) => {
       const clean = (name ?? '')
@@ -266,14 +270,64 @@ export function SubjectPageView({
       }
     };
 
-    if (pair) addTeacher(pair.teacher, pair.shortType);
-    if (timetable && targetNorm) {
-      for (const d of timetable.days) {
-        for (const p of d.pairs) {
-          if (p.subject.replace(/[«»]/g, '').trim().toLowerCase() === targetNorm) {
+    const scanTimetable = (tt?: ITimeTable | null) => {
+      if (!tt || !targetNorm || !Array.isArray(tt.days)) return;
+      for (const d of tt.days) {
+        for (const p of d.pairs ?? []) {
+          if (normalizeSubject(p.subject) === targetNorm) {
             addTeacher(p.teacher, p.shortType);
           }
         }
+      }
+    };
+
+    if (pair) addTeacher(pair.teacher, pair.shortType);
+    scanTimetable(timetable);
+
+    // Сканируем все оффлайн-закэшированные недели расписания и список преподавателей
+    // (чтобы блок «Преподаватель» отображался и при открытии УМК из Учебного плана / Оценок)
+    if (targetNorm) {
+      try {
+        for (let i = 0; i < localStorage.length; i += 1) {
+          const k = localStorage.key(i);
+          if (!k) continue;
+          if (k.startsWith('etis_offline_cache_v1:week:') && !k.endsWith(':week:latest')) {
+            const raw = localStorage.getItem(k);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw) as { data?: { timetable?: ITimeTable } };
+            scanTimetable(parsed?.data?.timetable);
+          } else if (k === 'etis_offline_cache_v1:teachers') {
+            const raw = localStorage.getItem(k);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw) as {
+              data?: {
+                teachers?: { name?: string; subject?: string; type?: string; lessonType?: string }[];
+              };
+            };
+            const list = parsed?.data?.teachers;
+            if (Array.isArray(list)) {
+              for (const item of list) {
+                if (item.subject && normalizeSubject(item.subject) === targetNorm) {
+                  const rawType = (item.lessonType || item.type || '').toLowerCase();
+                  const shortType = rawType.includes('лек')
+                    ? 'ЛЕК'
+                    : rawType.includes('практ') || rawType.includes('семин')
+                      ? 'ПРАКТ'
+                      : rawType.includes('лаб')
+                        ? 'ЛАБ'
+                        : rawType.includes('экз')
+                          ? 'ЭКЗАМЕН'
+                          : rawType.includes('зач')
+                            ? 'ЗАЧЕТ'
+                            : undefined;
+                  addTeacher(item.name, shortType);
+                }
+              }
+            }
+          }
+        }
+      } catch {
+        // ignore storage parse errors
       }
     }
 
@@ -660,22 +714,30 @@ export function SubjectPageView({
 
             {/* 5. Карточки показателей оценивания (2 / 3 / 4 / 5) */}
             {sec.indicators && sec.indicators.length > 0 && (
-              <div className="tpr-indicators-list">
-                {sec.indicators.map((ind, ii) => {
-                  const toneStyle = getIndicatorToneStyle(ind.tone);
-                  return (
-                    <div key={ii} className="tpr-indicator-card">
-                      <span
-                        className={`tpr-indicator-badge ${ind.tone === 'neutral' ? 'plain' : ''}`}
-                        style={{ background: toneStyle.bg, color: toneStyle.color }}
-                      >
-                        {ind.score}
-                      </span>
-                      <div className="tpr-indicator-desc">{ind.desc}</div>
-                    </div>
-                  );
-                })}
-              </div>
+              <>
+                {sec.icon === 'outcome' && (
+                  <div className="tpr-subhead" style={{ marginTop: 14, marginBottom: 10 }}>
+                    <ListBullets size={17} color="var(--color-accent-primary)" />
+                    <span>Критерии оценивания</span>
+                  </div>
+                )}
+                <div className="tpr-indicators-list">
+                  {sec.indicators.map((ind, ii) => {
+                    const toneStyle = getIndicatorToneStyle(ind.tone);
+                    return (
+                      <div key={ii} className="tpr-indicator-card">
+                        <span
+                          className={`tpr-indicator-badge ${ind.tone === 'neutral' ? 'plain' : ''}`}
+                          style={{ background: toneStyle.bg, color: toneStyle.color }}
+                        >
+                          {ind.score}
+                        </span>
+                        <div className="tpr-indicator-desc">{ind.desc}</div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </>
             )}
 
             {/* 6. Ссылки (Вопросы промежуточной аттестации и пр.) */}

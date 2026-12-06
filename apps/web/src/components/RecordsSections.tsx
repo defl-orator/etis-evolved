@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   ArrowLeft,
@@ -639,27 +639,76 @@ export function QuestionnaireFormView({
         <div className="reborn-card muted">Ошибка: {(formQuery.error as Error).message}</div>
       )}
 
-      {form && (
-        <form onSubmit={handleSubmit} className="survey-form-stack reborn-stagger">
-          <section className="reborn-card survey-intro-card">
-            <div className="survey-intro-head">
-              <ClipboardText size={22} color="var(--color-accent-primary)" />
-              <h3>{form.introTitle || 'Анкетирование'}</h3>
-            </div>
-            {(title || subtitle) && (
-              <div className="survey-intro-subject">
-                <strong>{title}</strong>
-                {subtitle && <span className="muted"> · {subtitle}</span>}
-              </div>
-            )}
-            {form.introParagraphs?.map((p, idx) => (
-              <p key={idx} className="survey-intro-p">
-                {p}
-              </p>
-            ))}
-          </section>
+      {form && (() => {
+        const isFreeFormReview = allQuestions.length === 0 && Boolean(form.commentFieldName);
+        const formattedTitleLines = (form.introTitle || 'Анкетирование')
+          .replace(/([»)])\s*(УМК\s+по\s+дисциплине)/gi, '$1\n$2')
+          .split(/\n+/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const titleAlreadyContainsSubject =
+          Boolean(title) &&
+          formattedTitleLines.join(' ').toLowerCase().includes(title!.trim().toLowerCase());
 
-          {allQuestions.length === 0 && (
+        return (
+        <form onSubmit={handleSubmit} className="survey-form-stack reborn-stagger">
+          {isFreeFormReview ? (
+            <div className="survey-freeform-header">
+              {formattedTitleLines.map((line, idx) => (
+                <div key={idx} className="survey-freeform-title-line">
+                  {line}
+                </div>
+              ))}
+              {((title && !titleAlreadyContainsSubject) || subtitle) && (
+                <div className="survey-intro-subject" style={{ marginTop: 6 }}>
+                  {title && !titleAlreadyContainsSubject && <strong>{title}</strong>}
+                  {subtitle && (
+                    <span className="muted">
+                      {title && !titleAlreadyContainsSubject ? ' · ' : ''}
+                      {subtitle}
+                    </span>
+                  )}
+                </div>
+              )}
+              {form.introParagraphs?.map((p, idx) => (
+                <p key={idx} className="survey-intro-p" style={{ marginTop: 8 }}>
+                  {p}
+                </p>
+              ))}
+            </div>
+          ) : (
+            <section className="reborn-card survey-intro-card">
+              <div className="survey-intro-head">
+                <ClipboardText size={22} color="var(--color-accent-primary)" style={{ flexShrink: 0 }} />
+                <h3>
+                  {formattedTitleLines.map((line, idx) => (
+                    <Fragment key={idx}>
+                      {idx > 0 && <br />}
+                      {line}
+                    </Fragment>
+                  ))}
+                </h3>
+              </div>
+              {((title && !titleAlreadyContainsSubject) || subtitle) && (
+                <div className="survey-intro-subject">
+                  {title && !titleAlreadyContainsSubject && <strong>{title}</strong>}
+                  {subtitle && (
+                    <span className="muted">
+                      {title && !titleAlreadyContainsSubject ? ' · ' : ''}
+                      {subtitle}
+                    </span>
+                  )}
+                </div>
+              )}
+              {form.introParagraphs?.map((p, idx) => (
+                <p key={idx} className="survey-intro-p">
+                  {p}
+                </p>
+              ))}
+            </section>
+          )}
+
+          {allQuestions.length === 0 && !form.commentFieldName && (
             <div className="reborn-card muted" style={{ padding: 20 }}>
               Вопросы для этой формы не найдены или оценка уже была отправлена ранее.
             </div>
@@ -696,12 +745,14 @@ export function QuestionnaireFormView({
 
           {form.commentFieldName && (
             <section className="reborn-card survey-question-card">
-              <div className="survey-question-title">Комментарий (необязательно)</div>
+              <div className="survey-question-title">
+                {isFreeFormReview ? 'Отзыв в свободной форме' : 'Комментарий (необязательно)'}
+              </div>
               <textarea
                 className="reborn-diary-textarea"
                 style={{ background: 'var(--color-input)', boxShadow: 'none' }}
-                rows={3}
-                placeholder="Ваши пожелания или отзыв…"
+                rows={isFreeFormReview ? 5 : 3}
+                placeholder={isFreeFormReview ? '' : 'Ваши пожелания или отзыв…'}
                 value={comment}
                 onChange={(e) => setComment(e.target.value)}
               />
@@ -715,21 +766,29 @@ export function QuestionnaireFormView({
             </div>
           )}
 
-          {allQuestions.length > 0 && (
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          {(allQuestions.length > 0 || isFreeFormReview) && (
+            <div style={{ display: 'flex', justifyContent: isFreeFormReview ? 'flex-start' : 'flex-end' }}>
               <button
                 type="submit"
                 className="btn btn-gradient"
                 style={{ padding: '11px 22px', fontSize: '0.93rem' }}
-                disabled={submitting || answeredCount < allQuestions.length}
+                disabled={
+                  submitting ||
+                  (isFreeFormReview ? comment.trim().length === 0 : answeredCount < allQuestions.length)
+                }
               >
                 <PaperPlaneTilt size={16} weight="fill" />
-                {submitting ? 'Отправляем…' : 'Отправить анкету'}
+                {submitting
+                  ? 'Отправляем…'
+                  : isFreeFormReview
+                    ? 'Отправить'
+                    : 'Отправить анкету'}
               </button>
             </div>
           )}
         </form>
-      )}
+        );
+      })()}
     </div>
   );
 }
