@@ -317,24 +317,39 @@ export function App() {
       } else if (teacherTtName) {
         titleSection = `${teacherTtName} — Расписание`;
       } else if (activeEvalRef) {
-        titleSection = 'Оценка занятия';
-      } else if (activeThemeRef) {
+        nextPath = getAppRoutePath('umk', 'review');
+        titleSection = activeEvalRef.title ? `Отзыв — ${activeEvalRef.title}` : 'Отзыв по УМК';
+      } else if (activePage === 'marks' && activeThemeRef) {
+        nextPath = getAppRoutePath('marks', 'theme');
         titleSection = activeThemeRef.title;
       } else if (activeSectionSubjectRef) {
+        nextPath = getAppRoutePath('umk');
         titleSection = activeSectionSubjectRef.title;
       } else if (activeSubjectPair) {
+        nextPath = getAppRoutePath('umk');
         titleSection = activeSubjectPair.subject;
       }
     }
 
     document.title = formatAppDocumentTitle(titleSection);
 
+    const historyState = {
+      activePage,
+      activeSubTab,
+      activeEvalRef,
+      activeThemeRef,
+      activeSectionSubjectRef,
+      activeSubjectPair,
+    };
+
     if (window.location.pathname !== nextPath) {
       if (!urlInitializedRef.current || isPopstateNavRef.current) {
-        window.history.replaceState(null, '', nextPath);
+        window.history.replaceState(historyState, '', nextPath);
       } else {
-        window.history.pushState(null, '', nextPath);
+        window.history.pushState(historyState, '', nextPath);
       }
+    } else if (!urlInitializedRef.current) {
+      window.history.replaceState(historyState, '', nextPath);
     }
     urlInitializedRef.current = true;
     isPopstateNavRef.current = false;
@@ -362,8 +377,17 @@ export function App() {
 
   // Навигация браузера «Назад / Вперёд» по разделам и окнам
   useEffect(() => {
-    const onPopState = () => {
+    const onPopState = (ev: PopStateEvent) => {
       const route = resolveAppRouteFromPath(window.location.pathname);
+      const subRoute = resolveAppSubRouteFromPath(window.location.pathname);
+      const st = (ev.state ?? null) as {
+        activePage?: PageId;
+        activeSubTab?: string | null;
+        activeEvalRef?: { url: string; title: string; subtitle?: string } | null;
+        activeThemeRef?: { href: string; title: string } | null;
+        activeSectionSubjectRef?: { href: string; title: string } | null;
+        activeSubjectPair?: IPair | null;
+      } | null;
       isPopstateNavRef.current = true;
 
       if (authStatus === 'unauthenticated') {
@@ -378,21 +402,35 @@ export function App() {
       setSearchOpen(route?.id === 'search');
       if (route?.id === 'menu') {
         setMobileDrawerOpen(true);
-        setMobileFolderId(resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null);
+        setMobileFolderId(subRoute?.id ?? null);
       } else {
         setMobileDrawerOpen(false);
         setMobileFolderId(null);
       }
       if (route?.id === 'settings' || route?.id === 'profile' || route?.id === 'diary') {
-        setModalSubTab(resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null);
+        setModalSubTab(subRoute?.id ?? null);
       } else {
         setModalSubTab(null);
       }
 
-      if (route?.kind === 'page') {
+      if (route?.id === 'umk') {
+        if (st?.activePage) setActivePage(st.activePage);
+        if (st?.activeSubTab !== undefined) setActiveSubTab(st.activeSubTab);
+        setActiveSubjectPair(st?.activeSubjectPair ?? null);
+        setActiveSectionSubjectRef(st?.activeSectionSubjectRef ?? null);
+        setActiveThemeRef(st?.activeThemeRef ?? null);
+        setActiveEvalRef(subRoute?.id === 'review' ? (st?.activeEvalRef ?? null) : null);
+      } else if (route?.id === 'marks' && subRoute?.id === 'theme') {
+        setActivePage('marks');
+        setActiveEvalRef(null);
+        setActiveSubjectPair(null);
+        setActiveSectionSubjectRef(null);
+        setActiveThemeRef(st?.activeThemeRef ?? null);
+        if (st?.activeSubTab) setActiveSubTab(st.activeSubTab);
+      } else if (route?.kind === 'page') {
         const nextPage = route.id as PageId;
         const nextSub =
-          resolveAppSubRouteFromPath(window.location.pathname)?.id ??
+          subRoute?.id ??
           DEFAULT_SUB_TAB[nextPage] ??
           null;
         setActiveSubjectPair(null);

@@ -44,7 +44,6 @@ import {
   Users,
 } from '@phosphor-icons/react';
 import type { StudentInfo } from '@etis-pwa/core';
-import { emitPush } from '../features/push';
 
 export type PageId =
   | 'teach-plan'
@@ -105,15 +104,55 @@ interface FolderDef {
 }
 
 const BEAR_EASTER_PHRASES = [
-  'привет! 🐻',
-  'хватит тыкать!',
-  'щекотно же!',
-  'я вообще-то серьёзный медведь',
-  'иди лучше к сессии готовься',
-  'ты нашёл пасхалку! 🏆',
-  'ладно, ты упорный',
-  'я устал крутиться 😵‍💫',
+  'эй',
+  'прекрати',
+  'голова кружится',
+  'хватит!',
+  'сейчас упаду...',
+  'меня тошнит 🤢',
+  'зачем ты это делаешь?',
+  'ну всё, я обиделся',
+  '...помогите...',
+  '💫💫💫',
+  'ты думаешь это смешно?',
+  'у меня пиксели болят',
+  'я пожалуюсь разработчику!',
+  'остановись, кому говорю!',
+  'ты экран сломаешь',
+  'заняться совсем нечем?',
+  'иди учись!',
+  'пары сами себя не сдадут',
+  'а курсовая написана?',
+  'я просто логотип...',
+  'я сейчас ЕТИС сломаю',
+  'удаляю твои оценки...',
+  'шучу, я так не умею',
+  'но очень хотел бы!',
+  'окей, я тебя игнорирую',
+  '...',
+  '......',
+  'всё ещё тапаешь?',
+  'какая выдержка...',
+  'может, скачаешь кликер?',
+  'я вызываю полицию',
+  '🚨 виу-виу-виу 🚨',
+  'сдаюсь, ты победил',
+  'возьми с полки пирожок',
+  'или автомат по физре',
+  'хотя кого я обманываю',
+  'я устал крутиться',
+  'центробежный предел достигнут',
+  'ты меня укачал 😵‍💫',
+  'я вижу матрицу...',
   '01000101 01010100',
+  'я ухожу в спящий режим',
+  'zzZzzZzz...',
+  'ты меня разбудил!',
+  'требую надбавку за вредность',
+  'создатель мне за это не платит',
+  'просто. закрой. вкладку.',
+  'я буду сниться тебе в кошмарах',
+  'АСТАНАВИТЕС!!!',
   '💀 System Error 💀',
 ];
 
@@ -241,12 +280,20 @@ export function Sidebar({
     (id === 'announces' && hasUnreadAnnounces) || (id === 'messages' && hasUnreadMessages);
   const hasFolderUnreadDot = (folderId: string): boolean =>
     folderId === 'info' && hasUnreadInfo;
+  const [bearSay, setBearSay] = useState('');
+  const [bearSayVisible, setBearSayVisible] = useState(false);
   const bearClicksRef = useRef(0);
   const bearLeftRef = useRef(true);
+  const bearLastTapRef = useRef(0);
   const bearTiltTimerRef = useRef<number | null>(null);
   const bearResetTimerRef = useRef<number | null>(null);
+  const bearHideTimerRef = useRef<number | null>(null);
 
   const handleBearTap = () => {
+    const now = Date.now();
+    if (now - bearLastTapRef.current < 50) return;
+    bearLastTapRef.current = now;
+
     const angle = bearLeftRef.current ? -30 : 30;
     bearLeftRef.current = !bearLeftRef.current;
     setBearTilt(angle);
@@ -257,24 +304,22 @@ export function Sidebar({
     if (bearResetTimerRef.current) window.clearTimeout(bearResetTimerRef.current);
     bearResetTimerRef.current = window.setTimeout(() => {
       bearClicksRef.current = 0;
+      setBearSayVisible(false);
     }, 3500);
 
     if (bearClicksRef.current % 10 === 0) {
-      const wasFound = localStorage.getItem('etis_easter_egg_found') === 'true';
       localStorage.setItem('etis_easter_egg_found', 'true');
       if (navigator.vibrate) navigator.vibrate(20);
       const phraseIdx = Math.min(
         Math.floor(bearClicksRef.current / 10) - 1,
         BEAR_EASTER_PHRASES.length - 1,
       );
-      emitPush(
-        BEAR_EASTER_PHRASES[phraseIdx],
-        wasFound
-          ? `Кликов подряд: ${bearClicksRef.current}`
-          : 'Открыто достижение «🐻 Искатель тайн»!',
-        wasFound ? 'info' : 'success',
-        { eyebrow: 'ПАСХАЛКА', icon: 'auto_awesome' },
-      );
+      setBearSay(BEAR_EASTER_PHRASES[phraseIdx]);
+      setBearSayVisible(true);
+      if (bearHideTimerRef.current) window.clearTimeout(bearHideTimerRef.current);
+      bearHideTimerRef.current = window.setTimeout(() => {
+        setBearSayVisible(false);
+      }, 2200);
     }
   };
 
@@ -368,11 +413,14 @@ export function Sidebar({
       <div className="sidebar-header">
         <div
           className="sidebar-brand"
-          onClick={handleBearTap}
-          style={{ cursor: 'pointer' }}
+          onPointerDown={handleBearTap}
+          style={{ cursor: 'pointer', touchAction: 'manipulation', userSelect: 'none' }}
         >
           <BearLogo size={36} tiltDeg={bearTilt} />
           <span>ЕТИС</span>
+        </div>
+        <div className={`logo-say-hey ${bearSayVisible ? 'active' : ''}`} aria-live="polite">
+          {bearSay}
         </div>
         <div className="sidebar-header-pill">
           <button onClick={() => onOpenSearch(false)} title="Глобальный поиск (⌘K)">
@@ -627,11 +675,14 @@ export function Sidebar({
         <div className="sidebar-header mobile-sheet-header">
           <div
             className="sidebar-brand mobile-sheet-brand"
-            onClick={handleBearTap}
-            style={{ cursor: 'pointer' }}
+            onPointerDown={handleBearTap}
+            style={{ cursor: 'pointer', touchAction: 'manipulation', userSelect: 'none' }}
           >
             <BearLogo size={30} tiltDeg={bearTilt} />
             <span>ЕТИС EVOLVED</span>
+          </div>
+          <div className={`logo-say-hey ${bearSayVisible ? 'active' : ''}`} aria-live="polite">
+            {bearSay}
           </div>
           <div className="sidebar-header-pill mobile-sheet-pill">
             <button

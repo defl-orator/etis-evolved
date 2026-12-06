@@ -41,6 +41,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
       { id: 'sessions', slug: 'sessions', title: 'Оценки за сессии', aliases: ['session'] },
       { id: 'rating', slug: 'rating', title: 'Итоговый рейтинг' },
       { id: 'diploma', slug: 'diploma', title: 'Оценки в диплом', aliases: ['diplom'] },
+      { id: 'theme', slug: 'theme', title: 'Тема — Мои оценки' },
     ],
   },
   {
@@ -155,6 +156,16 @@ export const APP_ROUTES: AppRouteMeta[] = [
   },
   { id: 'notifications', slug: 'notifications', title: 'Уведомления', kind: 'modal' },
   { id: 'search', slug: 'search', title: 'Поиск', kind: 'modal' },
+  {
+    id: 'umk',
+    slug: 'umk',
+    title: 'Учебно-методический комплекс',
+    kind: 'modal',
+    aliases: ['subject'],
+    subRoutes: [
+      { id: 'review', slug: 'review', title: 'Отзыв по УМК' },
+    ],
+  },
 
   // Авторизация / гостевой доступ
   { id: 'login', slug: 'login', title: 'Вход', kind: 'auth' },
