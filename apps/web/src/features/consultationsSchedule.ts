@@ -1,14 +1,14 @@
 import type { IPair } from '@etis-pwa/core';
 import type { ConsultationItem } from './store';
 
-const WEEKDAY_MAP: Array<{ pattern: RegExp; canonical: string }> = [
-  { pattern: /\b(понедельник|пн\.?)(?=\s|$|,|;|:|\d)/i, canonical: 'Понедельник' },
-  { pattern: /\b(вторник|вт\.?)(?=\s|$|,|;|:|\d)/i, canonical: 'Вторник' },
-  { pattern: /\b(среда|среду|ср\.?)(?=\s|$|,|;|:|\d)/i, canonical: 'Среда' },
-  { pattern: /\b(четверг|чт\.?)(?=\s|$|,|;|:|\d)/i, canonical: 'Четверг' },
-  { pattern: /\b(пятница|пятницу|пт\.?)(?=\s|$|,|;|:|\d)/i, canonical: 'Пятница' },
-  { pattern: /\b(суббота|субботу|сб\.?)(?=\s|$|,|;|:|\d)/i, canonical: 'Суббота' },
-  { pattern: /\b(воскресенье|вс\.?)(?=\s|$|,|;|:|\d)/i, canonical: 'Воскресенье' },
+const WEEKDAY_PATTERNS: Array<{ pattern: RegExp; canonical: string }> = [
+  { pattern: /(?:^|[^а-яёa-z])(понедельник|пн\.?)(?=$|[^а-яёa-z])/i, canonical: 'Понедельник' },
+  { pattern: /(?:^|[^а-яёa-z])(вторник|вт\.?)(?=$|[^а-яёa-z])/i, canonical: 'Вторник' },
+  { pattern: /(?:^|[^а-яёa-z])(среда|среду|ср\.?)(?=$|[^а-яёa-z])/i, canonical: 'Среда' },
+  { pattern: /(?:^|[^а-яёa-z])(четверг|чт\.?)(?=$|[^а-яёa-z])/i, canonical: 'Четверг' },
+  { pattern: /(?:^|[^а-яёa-z])(пятница|пятницу|пт\.?)(?=$|[^а-яёa-z])/i, canonical: 'Пятница' },
+  { pattern: /(?:^|[^а-яёa-z])(суббота|субботу|сб\.?)(?=$|[^а-яёa-z])/i, canonical: 'Суббота' },
+  { pattern: /(?:^|[^а-яёa-z])(воскресенье|вс\.?)(?=$|[^а-яёa-z])/i, canonical: 'Воскресенье' },
 ];
 
 export interface ParsedConsultationSlot {
@@ -35,6 +35,49 @@ export function shortenTeacherName(fullName: string): string {
   return fullName.trim();
 }
 
+function extractWeekdays(text: string): string[] {
+  const found: Array<{ idx: number; canonical: string }> = [];
+  for (const entry of WEEKDAY_PATTERNS) {
+    const m = entry.pattern.exec(text);
+    if (m) {
+      found.push({ idx: m.index, canonical: entry.canonical });
+    }
+  }
+  found.sort((a, b) => a.idx - b.idx);
+  return found.map((f) => f.canonical);
+}
+
+function extractWeekType(text: string): 'all' | 'even' | 'odd' | null {
+  if (/\(?\s*неч[её]т(?:н(?:ая|ой|ые|ую)?)?\s*\)?/i.test(text)) return 'odd';
+  if (/\(?\s*ч[её]т(?:н(?:ая|ой|ые|ую)?)?\s*\)?/i.test(text)) return 'even';
+  return null;
+}
+
+function extractTimes(text: string): Array<{ timeStart: string; timeEnd: string }> {
+  const times: Array<{ timeStart: string; timeEnd: string }> = [];
+  // Диапазоны: "13:30-15:05", "13.30 – 15.05", "с 13:30 до 15:05"
+  const rangeRe = /(?:с\s*)?(\d{1,2}[:.]\d{2})\s*(?:[-–—]|до)\s*(\d{1,2}[:.]\d{2})/gi;
+  let stripped = text;
+  let m: RegExpExecArray | null;
+  while ((m = rangeRe.exec(text)) !== null) {
+    times.push({
+      timeStart: normalizeTime(m[1]),
+      timeEnd: normalizeTime(m[2]),
+    });
+    stripped = stripped.replace(m[0], ' ');
+  }
+
+  // Одиночные времена: "13:30" (если не попали в диапазон)
+  const singleRe = /(\d{1,2}[:.]\d{2})/g;
+  while ((m = singleRe.exec(stripped)) !== null) {
+    times.push({
+      timeStart: normalizeTime(m[1]),
+      timeEnd: '',
+    });
+  }
+  return times;
+}
+
 export function parseConsultationSchedule(schedule: string): ParsedConsultationSlot[] {
   if (!schedule || !schedule.trim()) return [];
   const chunks = schedule
@@ -43,34 +86,36 @@ export function parseConsultationSchedule(schedule: string): ParsedConsultationS
     .filter(Boolean);
 
   const slots: ParsedConsultationSlot[] = [];
+  let carriedWeekdays: string[] = [];
+  let carriedWeekType: 'all' | 'even' | 'odd' = 'all';
+
   for (const chunk of chunks) {
-    let weekType: 'all' | 'even' | 'odd' = 'all';
-    if (/\(?\s*неч[её]т(?:н(?:ая|ой|ые)?)?\s*\)?/i.test(chunk)) {
-      weekType = 'odd';
-    } else if (/\(?\s*ч[её]т(?:н(?:ая|ой|ые)?)?\s*\)?/i.test(chunk)) {
-      weekType = 'even';
+    const chunkWeekType = extractWeekType(chunk);
+    const chunkDays = extractWeekdays(chunk);
+    const chunkTimes = extractTimes(chunk);
+
+    if (chunkDays.length > 0) {
+      carriedWeekdays = chunkDays;
+      carriedWeekType = chunkWeekType ?? 'all';
+    } else if (chunkWeekType) {
+      carriedWeekType = chunkWeekType;
     }
 
-    let weekday = '';
-    for (const entry of WEEKDAY_MAP) {
-      if (entry.pattern.test(chunk)) {
-        weekday = entry.canonical;
-        break;
+    const activeDays = chunkDays.length > 0 ? chunkDays : carriedWeekdays;
+    const activeWeekType = chunkWeekType ?? carriedWeekType;
+
+    if (activeDays.length > 0 && chunkTimes.length > 0) {
+      for (const wd of activeDays) {
+        for (const t of chunkTimes) {
+          slots.push({
+            weekday: wd,
+            timeStart: t.timeStart,
+            timeEnd: t.timeEnd,
+            weekType: activeWeekType,
+          });
+        }
       }
     }
-    if (!weekday) continue;
-
-    const rangeMatch = chunk.match(/(\d{1,2}[:.]\d{2})\s*[-–—]\s*(\d{1,2}[:.]\d{2})/);
-    const singleMatch = !rangeMatch ? chunk.match(/(\d{1,2}[:.]\d{2})/) : null;
-    const timeStart = rangeMatch
-      ? normalizeTime(rangeMatch[1])
-      : singleMatch
-        ? normalizeTime(singleMatch[1])
-        : '';
-    const timeEnd = rangeMatch ? normalizeTime(rangeMatch[2]) : '';
-    if (!timeStart) continue;
-
-    slots.push({ weekday, timeStart, timeEnd, weekType });
   }
   return slots;
 }

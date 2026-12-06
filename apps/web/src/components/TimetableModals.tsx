@@ -203,7 +203,8 @@ export function ConsultationsModal({
   const activeTabItems = useMemo(() => {
     if (activeView === 'etis' || activeView === 'create') return [];
     const q = search.trim().toLowerCase();
-    return consultations
+    const tabVisible = !hiddenTabs.includes(activeView);
+    const filtered = consultations
       .filter((c) => (c.tabName?.trim() || DEFAULT_TAB_NAME) === activeView)
       .filter((c) => {
         if (!q) return true;
@@ -215,7 +216,9 @@ export function ConsultationsModal({
           (c.email ?? '').toLowerCase().includes(q)
         );
       });
-  }, [consultations, activeView, search]);
+    if (!tabVisible) return filtered;
+    return filtered.slice().sort((a, b) => Number(b.isActive === true) - Number(a.isActive === true));
+  }, [consultations, activeView, search, hiddenTabs]);
 
   const processDocxSelectedFile = async (file: File) => {
     setParsingDocx(true);
