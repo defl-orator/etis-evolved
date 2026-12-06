@@ -3021,7 +3021,7 @@ textarea {
     box-shadow:
       inset 0 0 0 1px rgba(255, 255, 255, 0.78),
       0 0 0 0.5px rgba(15, 23, 42, 0.07);
-    z-index: 50;
+    z-index: 68;
   }
 
   html.is-android-device .mobile-dock {
@@ -8044,7 +8044,7 @@ textarea {
     display: none;
   }
 
-  /* Настройки / Профиль / Дневник на мобильных: полноэкранная страница (как «Меню»), а не шторка */
+  /* Настройки / Профиль / Дневник на мобильных: полноэкранная страница (как «Меню»), док виден снизу, без серых полос */
   .modal-backdrop:has(.evolved-modal-shell) {
     background: var(--color-body);
     backdrop-filter: none;
@@ -8052,6 +8052,7 @@ textarea {
     align-items: stretch;
     padding: 0;
     animation: none;
+    z-index: 65;
   }
 
   .evolved-modal-shell {
@@ -8061,8 +8062,19 @@ textarea {
     border-top: none;
     box-shadow: none;
     background: var(--color-body);
-    padding: max(18px, env(safe-area-inset-top)) 16px max(24px, env(safe-area-inset-bottom));
+    padding: 0;
     animation: none;
+  }
+
+  .evolved-modal-shell .modal-sidebar,
+  .evolved-modal-shell .modal-content-pane {
+    height: 100dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    padding: max(18px, env(safe-area-inset-top)) 16px 116px;
+    background: transparent;
+    box-shadow: none;
+    border-radius: 0;
   }
 
   .evolved-modal-shell .drawer-handle,

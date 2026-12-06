@@ -90,6 +90,8 @@ interface SidebarProps {
   unreadCount: number;
   mobileDrawerOpen: boolean;
   onToggleMobileDrawer: (open: boolean) => void;
+  activeModal?: 'settings' | 'profile' | 'diary' | null;
+  onCloseActiveModal?: () => void;
 }
 
 interface FolderDef {
@@ -145,6 +147,8 @@ export function Sidebar({
   unreadCount,
   mobileDrawerOpen,
   onToggleMobileDrawer,
+  activeModal = null,
+  onCloseActiveModal,
 }: SidebarProps) {
   const [openFolders, setOpenFolders] = useState<Record<string, boolean>>({});
   const [mobileFolderId, setMobileFolderId] = useState<string | null>(null);
@@ -731,47 +735,82 @@ export function Sidebar({
     <>
       <aside className="reborn-sidebar">{renderDesktopSidebar()}</aside>
 
-      {/* Нижний плавающий док: при открытой странице «Меню» подсвечивается сама кнопка меню */}
+      {/* Нижний плавающий док: при открытых Настройках/Профиле/Дневнике вместо 4 квадратов показывается их иконка */}
       <nav className="mobile-dock" aria-label="Мобильная навигация">
         <button
-          className={`dock-btn ${!mobileDrawerOpen && activePage === 'timetable' ? 'active' : ''}`}
+          className={`dock-btn ${!activeModal && !mobileDrawerOpen && activePage === 'timetable' ? 'active' : ''}`}
           onClick={() => {
+            onCloseActiveModal?.();
             onToggleMobileDrawer(false);
             go('timetable');
           }}
           title="Расписание"
         >
-          <CalendarDots size={24} weight={!mobileDrawerOpen && activePage === 'timetable' ? 'fill' : 'regular'} />
+          <CalendarDots
+            size={24}
+            weight={!activeModal && !mobileDrawerOpen && activePage === 'timetable' ? 'fill' : 'regular'}
+          />
         </button>
         <button
-          className={`dock-btn ${!mobileDrawerOpen && activePage === 'marks' ? 'active' : ''}`}
+          className={`dock-btn ${!activeModal && !mobileDrawerOpen && activePage === 'marks' ? 'active' : ''}`}
           onClick={() => {
+            onCloseActiveModal?.();
             onToggleMobileDrawer(false);
             go('marks');
           }}
           title="Оценки"
         >
-          <ChartBar size={24} weight={!mobileDrawerOpen && activePage === 'marks' ? 'fill' : 'regular'} />
+          <ChartBar
+            size={24}
+            weight={!activeModal && !mobileDrawerOpen && activePage === 'marks' ? 'fill' : 'regular'}
+          />
         </button>
         {dynamicDockPage && (
           <button
-            className={`dock-btn ${!mobileDrawerOpen && activePage === dynamicDockPage ? 'active' : ''}`}
+            className={`dock-btn ${!activeModal && !mobileDrawerOpen && activePage === dynamicDockPage ? 'active' : ''}`}
             onClick={() => {
+              onCloseActiveModal?.();
               onToggleMobileDrawer(false);
               go(dynamicDockPage);
             }}
             title="Последний раздел"
           >
-            {renderOtherDockIcon(dynamicDockPage, !mobileDrawerOpen && activePage === dynamicDockPage)}
+            {renderOtherDockIcon(
+              dynamicDockPage,
+              !activeModal && !mobileDrawerOpen && activePage === dynamicDockPage,
+            )}
           </button>
         )}
         <button
-          className={`dock-btn dock-menu-btn ${mobileDrawerOpen ? 'active' : ''}`}
-          onClick={() => onToggleMobileDrawer(!mobileDrawerOpen)}
-          title="Меню"
+          className={`dock-btn dock-menu-btn ${activeModal || mobileDrawerOpen ? 'active' : ''}`}
+          onClick={() => {
+            if (activeModal) {
+              onCloseActiveModal?.();
+              onToggleMobileDrawer(true);
+            } else {
+              onToggleMobileDrawer(!mobileDrawerOpen);
+            }
+          }}
+          title={
+            activeModal === 'settings'
+              ? 'Настройки'
+              : activeModal === 'profile'
+                ? 'Профиль'
+                : activeModal === 'diary'
+                  ? 'Дневник'
+                  : 'Меню'
+          }
         >
-          <SquaresFour size={24} weight={mobileDrawerOpen ? 'fill' : 'regular'} />
-          {(hasUnreadInfo || unreadCount > 0) && <span className="dock-unread-dot" />}
+          {activeModal === 'settings' ? (
+            <Gear size={24} weight="fill" />
+          ) : activeModal === 'profile' ? (
+            <UserCircle size={24} weight="fill" />
+          ) : activeModal === 'diary' ? (
+            <BookOpenText size={24} weight="fill" />
+          ) : (
+            <SquaresFour size={24} weight={mobileDrawerOpen ? 'fill' : 'regular'} />
+          )}
+          {!activeModal && (hasUnreadInfo || unreadCount > 0) && <span className="dock-unread-dot" />}
         </button>
       </nav>
 

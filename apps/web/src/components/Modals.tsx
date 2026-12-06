@@ -86,6 +86,8 @@ interface SettingsModalProps {
   localData: RebornLocalData;
   appConfig?: AppPublicConfig | null;
   initialSection?: SettingsSection;
+  activeSubTab?: string | null;
+  onSubTabChange?: (sub: string | null) => void;
   onUpdateSettings: (patch: Partial<RebornSettings>) => void;
   onRestoreData?: (restored: RebornLocalData) => void;
   onOpenFeedback?: () => void;
@@ -139,16 +141,37 @@ export function SettingsModal({
   localData,
   appConfig,
   initialSection,
+  activeSubTab,
+  onSubTabChange,
   onUpdateSettings,
   onOpenFeedback,
   onBackToDrawer,
   onClose,
 }: SettingsModalProps) {
-  const [section, setSection] = useState<SettingsSection>(() => initialSection ?? 'general');
-  const [subView, setSubView] = useState<SubView>(null);
-  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  const validSections: SettingsSection[] = ['general', 'timetable', 'marks', 'appearance', 'study', 'version'];
+  const isValidSection = (v: string | null | undefined): v is SettingsSection =>
+    Boolean(v && validSections.includes(v as SettingsSection));
+
+  const [section, setSection] = useState<SettingsSection>(() =>
+    isValidSection(activeSubTab) ? activeSubTab : (initialSection ?? 'general'),
   );
+  const [subView, setSubView] = useState<SubView>(null);
+  const [mobileAtRoot, setMobileAtRoot] = useState(() => {
+    if (isValidSection(activeSubTab)) return false;
+    return typeof window !== 'undefined' ? window.innerWidth <= 960 : false;
+  });
+
+  useEffect(() => {
+    if (activeSubTab === undefined) return;
+    if (isValidSection(activeSubTab)) {
+      setSection(activeSubTab);
+      setSubView(null);
+      setMobileAtRoot(false);
+    } else if (activeSubTab === null && typeof window !== 'undefined' && window.innerWidth <= 960) {
+      setSubView(null);
+      setMobileAtRoot(true);
+    }
+  }, [activeSubTab]);
   const [paletteTarget, setPaletteTarget] = useState<'light' | 'dark'>(() =>
     resolveTheme(localData.settings.theme, {
       themeSwitchMode: localData.settings.themeSwitchMode,
@@ -216,6 +239,7 @@ export function SettingsModal({
     setSection(next);
     setSubView(null);
     setMobileAtRoot(false);
+    onSubTabChange?.(next);
   };
 
   const navItems: { id: SettingsSection; label: string; icon: (active: boolean) => React.ReactNode }[] = [
@@ -303,7 +327,10 @@ export function SettingsModal({
                 <button
                   type="button"
                   className="modal-subview-back modal-mobile-only"
-                  onClick={() => setMobileAtRoot(true)}
+                  onClick={() => {
+                    setMobileAtRoot(true);
+                    onSubTabChange?.(null);
+                  }}
                   title="Назад к разделам"
                 >
                   <ArrowLeft size={21} />

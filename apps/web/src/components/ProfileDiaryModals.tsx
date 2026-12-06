@@ -144,6 +144,8 @@ interface ProfileModalProps {
   onRegenerateKey: () => void;
   onMarkEncrypted: () => void;
   onRestoreData: (restored: RebornLocalData) => void;
+  activeSubTab?: string | null;
+  onSubTabChange?: (sub: string | null) => void;
   onBackToDrawer?: () => void;
   onClose: () => void;
 }
@@ -185,14 +187,35 @@ export function ProfileModal({
   onRegenerateKey,
   onMarkEncrypted,
   onRestoreData,
+  activeSubTab,
+  onSubTabChange,
   onBackToDrawer,
   onClose,
 }: ProfileModalProps) {
-  const [section, setSection] = useState<'profile' | 'data' | 'mcp' | 'admin'>('profile');
-  const [subView, setSubView] = useState<'none' | 'achievements' | 'sync' | 'enter_key'>('none');
-  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  const validProfileSections = ['profile', 'data', 'mcp', 'admin'] as const;
+  const isValidProfileSec = (v: string | null | undefined): v is 'profile' | 'data' | 'mcp' | 'admin' =>
+    Boolean(v && (validProfileSections as readonly string[]).includes(v));
+
+  const [section, setSection] = useState<'profile' | 'data' | 'mcp' | 'admin'>(() =>
+    isValidProfileSec(activeSubTab) ? activeSubTab : 'profile',
   );
+  const [subView, setSubView] = useState<'none' | 'achievements' | 'sync' | 'enter_key'>('none');
+  const [mobileAtRoot, setMobileAtRoot] = useState(() => {
+    if (isValidProfileSec(activeSubTab)) return false;
+    return typeof window !== 'undefined' ? window.innerWidth <= 960 : false;
+  });
+
+  useEffect(() => {
+    if (activeSubTab === undefined) return;
+    if (isValidProfileSec(activeSubTab)) {
+      setSection(activeSubTab);
+      setSubView('none');
+      setMobileAtRoot(false);
+    } else if (activeSubTab === null && typeof window !== 'undefined' && window.innerWidth <= 960) {
+      setSubView('none');
+      setMobileAtRoot(true);
+    }
+  }, [activeSubTab]);
   const [copiedKey, setCopiedKey] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
 
@@ -1111,6 +1134,7 @@ export function ProfileModal({
                 setSection('profile');
                 setSubView('none');
                 setMobileAtRoot(false);
+                onSubTabChange?.('profile');
               }}
             >
               <span className="modal-nav-icon">
@@ -1126,6 +1150,7 @@ export function ProfileModal({
                 setSection('data');
                 setSubView('none');
                 setMobileAtRoot(false);
+                onSubTabChange?.('data');
               }}
             >
               <span className="modal-nav-icon">
@@ -1141,6 +1166,7 @@ export function ProfileModal({
                 setSection('mcp');
                 setSubView('none');
                 setMobileAtRoot(false);
+                onSubTabChange?.('mcp');
               }}
             >
               <span className="modal-nav-icon">
@@ -1157,6 +1183,7 @@ export function ProfileModal({
                   setSection('admin');
                   setSubView('none');
                   setMobileAtRoot(false);
+                  onSubTabChange?.('admin');
                 }}
               >
                 <span className="modal-nav-icon">
@@ -1185,7 +1212,10 @@ export function ProfileModal({
                 <button
                   type="button"
                   className="modal-subview-back modal-mobile-only"
-                  onClick={() => setMobileAtRoot(true)}
+                  onClick={() => {
+                    setMobileAtRoot(true);
+                    onSubTabChange?.(null);
+                  }}
                   title="Назад к разделам"
                 >
                   <ArrowLeft size={21} />
@@ -2402,6 +2432,8 @@ interface DiaryModalProps {
   onUpdateNote: (id: string, patch: Partial<Omit<DiaryNote, 'id' | 'createdAt'>>) => void;
   onToggleNote: (id: string) => void;
   onDeleteNote: (id: string) => void;
+  activeSubTab?: string | null;
+  onSubTabChange?: (sub: string | null) => void;
   onBackToDrawer?: () => void;
   onClose: () => void;
 }
@@ -2527,14 +2559,34 @@ export function DiaryModal({
   onUpdateNote,
   onToggleNote,
   onDeleteNote,
+  activeSubTab,
+  onSubTabChange,
   onBackToDrawer,
   onClose,
 }: DiaryModalProps) {
   const todayDayIdx = (new Date().getDay() + 6) % 7; // 0 = Пн ... 6 = Вс
-  const [section, setSection] = useState<'tasks' | 'deadlines'>('tasks');
-  const [mobileAtRoot, setMobileAtRoot] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth <= 960 : false,
+  const isValidDiarySec = (v: string | null | undefined): v is 'tasks' | 'deadlines' =>
+    v === 'tasks' || v === 'deadlines';
+
+  const [section, setSection] = useState<'tasks' | 'deadlines'>(() =>
+    isValidDiarySec(activeSubTab) ? activeSubTab : 'tasks',
   );
+  const [mobileAtRoot, setMobileAtRoot] = useState(() => {
+    if (isValidDiarySec(activeSubTab)) return false;
+    return typeof window !== 'undefined' ? window.innerWidth <= 960 : false;
+  });
+
+  useEffect(() => {
+    if (activeSubTab === undefined) return;
+    if (isValidDiarySec(activeSubTab)) {
+      setSection(activeSubTab);
+      setEditorOpen(false);
+      setMobileAtRoot(false);
+    } else if (activeSubTab === null && typeof window !== 'undefined' && window.innerWidth <= 960) {
+      setEditorOpen(false);
+      setMobileAtRoot(true);
+    }
+  }, [activeSubTab]);
   const [selectedWeek, setSelectedWeek] = useState(currentWeek);
   const [selectedDayIdx, setSelectedDayIdx] = useState<number>(todayDayIdx);
   const diaryWeeksRef = useCenterActiveTab([selectedWeek, section]);
@@ -2844,6 +2896,7 @@ export function DiaryModal({
                 setSection('tasks');
                 setEditorOpen(false);
                 setMobileAtRoot(false);
+                onSubTabChange?.('tasks');
               }}
             >
               <span className="modal-nav-icon">
@@ -2859,6 +2912,7 @@ export function DiaryModal({
                 setSection('deadlines');
                 setEditorOpen(false);
                 setMobileAtRoot(false);
+                onSubTabChange?.('deadlines');
               }}
             >
               <span className="modal-nav-icon">
@@ -2886,7 +2940,10 @@ export function DiaryModal({
                 <button
                   type="button"
                   className="modal-subview-back modal-mobile-only"
-                  onClick={() => setMobileAtRoot(true)}
+                  onClick={() => {
+                    setMobileAtRoot(true);
+                    onSubTabChange?.(null);
+                  }}
                   title="Назад к разделам"
                 >
                   <ArrowLeft size={21} />

@@ -210,6 +210,16 @@ export function App() {
   const [settingsOpen, setSettingsOpen] = useState(() => initialRoute?.id === 'settings');
   const [profileOpen, setProfileOpen] = useState(() => initialRoute?.id === 'profile');
   const [diaryOpen, setDiaryOpen] = useState(() => initialRoute?.id === 'diary');
+  const [modalSubTab, setModalSubTab] = useState<string | null>(() => {
+    if (
+      initialRoute?.id === 'settings' ||
+      initialRoute?.id === 'profile' ||
+      initialRoute?.id === 'diary'
+    ) {
+      return resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null;
+    }
+    return null;
+  });
   const [searchOpen, setSearchOpen] = useState(() => initialRoute?.id === 'search');
   const [searchFromDrawer, setSearchFromDrawer] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(
@@ -267,14 +277,17 @@ export function App() {
         titleSection = 'Вход';
       }
     } else if (settingsOpen) {
-      nextPath = getAppRoutePath('settings');
-      titleSection = 'Настройки';
+      const subMeta = getAppSubRouteMeta('settings', modalSubTab);
+      nextPath = getAppRoutePath('settings', subMeta?.id ?? null);
+      titleSection = subMeta?.title ?? 'Настройки';
     } else if (profileOpen) {
-      nextPath = getAppRoutePath('profile');
-      titleSection = 'Профиль';
+      const subMeta = getAppSubRouteMeta('profile', modalSubTab);
+      nextPath = getAppRoutePath('profile', subMeta?.id ?? null);
+      titleSection = subMeta?.title ?? 'Профиль';
     } else if (diaryOpen) {
-      nextPath = getAppRoutePath('diary');
-      titleSection = 'Дневник';
+      const subMeta = getAppSubRouteMeta('diary', modalSubTab);
+      nextPath = getAppRoutePath('diary', subMeta?.id ?? null);
+      titleSection = subMeta?.title ?? 'Дневник';
     } else if (notificationsOpen) {
       nextPath = getAppRoutePath('notifications');
       titleSection = 'Уведомления';
@@ -319,6 +332,7 @@ export function App() {
     settingsOpen,
     profileOpen,
     diaryOpen,
+    modalSubTab,
     notificationsOpen,
     searchOpen,
     activePage,
@@ -347,6 +361,11 @@ export function App() {
       setDiaryOpen(route?.id === 'diary');
       setNotificationsOpen(route?.id === 'notifications');
       setSearchOpen(route?.id === 'search');
+      if (route?.id === 'settings' || route?.id === 'profile' || route?.id === 'diary') {
+        setModalSubTab(resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null);
+      } else {
+        setModalSubTab(null);
+      }
 
       if (route?.kind === 'page') {
         const nextPage = route.id as PageId;
@@ -1661,14 +1680,23 @@ export function App() {
         }}
         onOpenSettings={(fromDrawer) => {
           setModalFromDrawer(Boolean(fromDrawer));
+          setModalSubTab(null);
+          setProfileOpen(false);
+          setDiaryOpen(false);
           setSettingsOpen(true);
         }}
         onOpenProfile={(fromDrawer) => {
           setModalFromDrawer(Boolean(fromDrawer));
+          setModalSubTab(null);
+          setSettingsOpen(false);
+          setDiaryOpen(false);
           setProfileOpen(true);
         }}
         onOpenDiary={(fromDrawer) => {
           setModalFromDrawer(Boolean(fromDrawer));
+          setModalSubTab(null);
+          setSettingsOpen(false);
+          setProfileOpen(false);
           setDiaryOpen(true);
         }}
         onOpenLogin={() => {
@@ -1681,6 +1709,16 @@ export function App() {
         unreadCount={unreadCount}
         mobileDrawerOpen={mobileDrawerOpen}
         onToggleMobileDrawer={setMobileDrawerOpen}
+        activeModal={
+          settingsOpen ? 'settings' : profileOpen ? 'profile' : diaryOpen ? 'diary' : null
+        }
+        onCloseActiveModal={() => {
+          setSettingsOpen(false);
+          setProfileOpen(false);
+          setDiaryOpen(false);
+          setModalSubTab(null);
+          setModalFromDrawer(false);
+        }}
       />
 
       <main className="reborn-main">
@@ -1903,6 +1941,8 @@ export function App() {
                 ? 'marks'
                 : 'general'
           }
+          activeSubTab={modalSubTab}
+          onSubTabChange={setModalSubTab}
           onUpdateSettings={updateSettings}
           onRestoreData={setLocalData}
           onOpenFeedback={() => {
@@ -1951,6 +1991,8 @@ export function App() {
             setLocalData((prev) => ({ ...prev, usedEncryption: true }))
           }
           onRestoreData={(restored) => setLocalData(restored)}
+          activeSubTab={modalSubTab}
+          onSubTabChange={setModalSubTab}
           onBackToDrawer={
             modalFromDrawer
               ? () => {
@@ -1985,6 +2027,8 @@ export function App() {
           onUpdateNote={updateNote}
           onToggleNote={toggleNote}
           onDeleteNote={deleteNote}
+          activeSubTab={modalSubTab}
+          onSubTabChange={setModalSubTab}
           onBackToDrawer={
             modalFromDrawer
               ? () => {

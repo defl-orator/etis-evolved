@@ -94,9 +94,42 @@ export const APP_ROUTES: AppRouteMeta[] = [
   { id: 'personal-records', slug: 'records', title: 'Личная запись', kind: 'page', aliases: ['personal-records'] },
 
   // Модальные окна
-  { id: 'diary', slug: 'diary', title: 'Дневник', kind: 'modal' },
-  { id: 'profile', slug: 'profile', title: 'Профиль', kind: 'modal' },
-  { id: 'settings', slug: 'settings', title: 'Настройки', kind: 'modal' },
+  {
+    id: 'diary',
+    slug: 'diary',
+    title: 'Дневник',
+    kind: 'modal',
+    subRoutes: [
+      { id: 'tasks', slug: 'tasks', title: 'Задачи — Дневник' },
+      { id: 'deadlines', slug: 'deadlines', title: 'Дедлайны — Дневник' },
+    ],
+  },
+  {
+    id: 'profile',
+    slug: 'profile',
+    title: 'Профиль',
+    kind: 'modal',
+    subRoutes: [
+      { id: 'profile', slug: 'me', title: 'Мой профиль — Профиль', aliases: ['profile'] },
+      { id: 'data', slug: 'data', title: 'Данные — Профиль' },
+      { id: 'mcp', slug: 'mcp', title: 'MCP-сервер — Профиль' },
+      { id: 'admin', slug: 'admin', title: 'Админ-панель — Профиль' },
+    ],
+  },
+  {
+    id: 'settings',
+    slug: 'settings',
+    title: 'Настройки',
+    kind: 'modal',
+    subRoutes: [
+      { id: 'general', slug: 'general', title: 'Общие — Настройки' },
+      { id: 'timetable', slug: 'timetable', title: 'Расписание — Настройки', aliases: ['schedule'] },
+      { id: 'marks', slug: 'marks', title: 'Оценки — Настройки' },
+      { id: 'appearance', slug: 'appearance', title: 'Внешний вид — Настройки' },
+      { id: 'study', slug: 'study', title: 'Обучение — Настройки' },
+      { id: 'version', slug: 'version', title: 'Версия — Настройки' },
+    ],
+  },
   { id: 'notifications', slug: 'notifications', title: 'Уведомления', kind: 'modal' },
   { id: 'search', slug: 'search', title: 'Поиск', kind: 'modal' },
 
