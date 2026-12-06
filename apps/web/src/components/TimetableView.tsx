@@ -15,6 +15,7 @@ import {
   DotsThree,
   Export,
   ForkKnife,
+  Globe,
   Headset,
   Hourglass,
   MapPin,
@@ -24,7 +25,6 @@ import {
   ShareNetwork,
   SpinnerGap,
   User,
-  VideoCamera,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair, ITimeTable, ITimeTableDay } from '@etis-pwa/core';
 import type {
@@ -1303,17 +1303,35 @@ export function TimetableView({
                                 {pair.building ? `/${pair.building}` : ''}
                               </span>
                             )}
-                            {pair.onlineLink && (
-                              <a
-                                href={pair.onlineLink}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="pair-online-pill"
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                <VideoCamera size={14} weight="fill" /> Онлайн
-                              </a>
-                            )}
+                            {pair.onlineLink && (() => {
+                              const u = pair.onlineLink.toLowerCase();
+                              const platform = u.includes('zoom')
+                                ? { name: 'Zoom', color: '#2D8CFF' }
+                                : u.includes('telemost')
+                                  ? { name: 'Телемост', color: '#FF9500' }
+                                  : u.includes('teams')
+                                    ? { name: 'Teams', color: '#5856D6' }
+                                    : u.includes('meet.google')
+                                      ? { name: 'Meet', color: '#34C759' }
+                                      : { name: 'Онлайн', color: '#AF52DE' };
+                              return (
+                                <a
+                                  href={pair.onlineLink}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="pair-meta-item"
+                                  style={{
+                                    color: platform.color,
+                                    fontWeight: 600,
+                                    textDecoration: 'none',
+                                  }}
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  <Globe size={18} weight="regular" color={platform.color} />
+                                  {platform.name}
+                                </a>
+                              );
+                            })()}
                             {pair.teacher &&
                               (onOpenTeacherTimetable ? (
                                 <button

@@ -140,6 +140,9 @@ export function getConsultationPairsForDay(
     const slots = parseConsultationSchedule(item.schedule);
     const linkMatch = item.note?.match(/https?:\/\/\S+/i);
     const onlineLink = linkMatch ? linkMatch[0].replace(/[.,;)]+$/, '') : undefined;
+    const rawRoom = item.room?.trim() || '';
+    const audience =
+      onlineLink && /^(онлайн|дистанционно|online)$/i.test(rawRoom) ? '' : rawRoom;
 
     slots.forEach((slot, idx) => {
       if (slot.weekday.toLowerCase() !== targetDayLower) return;
@@ -155,11 +158,11 @@ export function getConsultationPairsForDay(
         type: 'consultation',
         typeLabel: 'Консультация',
         shortType: 'КОНС',
-        audience: item.room?.trim() || '',
+        audience,
         building: '',
         teacher: shortenTeacherName(item.teacher),
         onlineLink,
-        isDistance: Boolean(onlineLink && !item.room?.trim()),
+        isDistance: Boolean(onlineLink && !audience),
         source: 'docx',
       });
     });
