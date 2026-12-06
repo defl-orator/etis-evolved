@@ -8432,27 +8432,79 @@ body:has(.mobile-drawer-backdrop.open) {
   background: var(--color-red);
 }
 
-/* Отключаем ложные :hover-реакции на тач-устройствах при скроллинге */
+/* Запрет выделения и системного меню при удержании в доке и навигации */
+.mobile-dock,
+.mobile-dock *,
+.dock-btn,
+.mobile-sheet-row,
+.modal-nav-btn,
+.week-btn,
+.segment-btn {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* Отключаем ложные :hover-реакции, фоны и подчёркивания на тач-устройствах при скроллинге */
 @media (hover: none), (pointer: coarse) {
   .pair-row:hover,
   .mobile-sheet-row:not(.is-active-row):hover,
   .modal-nav-btn:hover,
+  .modal-row-clickable:hover,
   .marks-row:hover,
+  .marks-table tbody tr:hover,
+  .marks-table tbody tr:hover td,
   .sidebar-nav-item:not(.active):hover,
   .sidebar-sub-item:not(.active):hover,
   .week-btn:not(.active):hover,
-  .mobile-subview-back-btn:hover {
-    background: transparent;
-    transform: none;
+  .segment-btn:not(.active):hover,
+  .mobile-subview-back-btn:hover,
+  .gsearch-item:hover,
+  .pair-teacher-btn:hover {
+    background: transparent !important;
+    transform: none !important;
   }
 
   .reborn-card:hover,
   .day-card:hover,
   .gsearch-card-item:not(.active):hover,
   .ann-card:hover,
-  .msg-card:hover {
-    background: var(--color-card);
-    transform: none;
+  .announce-card:hover,
+  .msg-card:hover,
+  .teacher-card:hover,
+  .cons-teacher-card:hover {
+    background: var(--color-card) !important;
+    transform: none !important;
+  }
+
+  .attachment-pill:hover,
+  .round-icon-btn:hover {
+    background: var(--color-highlight) !important;
+    transform: none !important;
+  }
+
+  a:hover,
+  .pair-subject-btn:hover,
+  .pair-teacher-btn:hover,
+  .footer-link-btn:hover,
+  .login-forgot-link:hover,
+  .inline-etis-link:hover,
+  .gsearch-clear-link:hover,
+  .cons-meta-row a:hover,
+  .tpr-inline-link:hover,
+  .topic-link-btn:hover,
+  .lib-book-link:hover,
+  .resource-link:hover {
+    text-decoration: none !important;
+  }
+
+  .pair-subject-btn:hover {
+    color: var(--color-text-primary) !important;
+  }
+
+  .pair-teacher-btn:hover {
+    color: var(--color-text-secondary) !important;
   }
 
   .pair-row:hover .pair-hover-actions,
