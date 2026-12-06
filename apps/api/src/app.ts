@@ -59,10 +59,39 @@ const PAGE_ID_TO_ETIS: Record<string, { path: string; title: string }> = {
 
 export const app = new Hono<{ Bindings: WorkerBindings }>();
 
+const ALLOWED_ORIGINS = new Set([
+  'https://etisevolved.ru',
+  'https://www.etisevolved.ru',
+  'https://etis-evolved.defl-orator.workers.dev',
+]);
+
+function isTrustedOrigin(origin: string | undefined): string {
+  if (!origin) return '';
+  if (ALLOWED_ORIGINS.has(origin)) return origin;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return origin;
+  return '';
+}
+
+const APP_CSP =
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
+
+app.use('*', async (c, next) => {
+  await next();
+  c.header('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=()');
+  c.header('Cross-Origin-Opener-Policy', 'same-origin');
+  if (!c.res.headers.has('Content-Security-Policy')) {
+    c.header('Content-Security-Policy', APP_CSP);
+  }
+});
+
 app.use(
   '/api/*',
   cors({
-    origin: (origin) => origin || '*',
+    origin: (origin) => isTrustedOrigin(origin),
     credentials: true,
     allowHeaders: ['Content-Type', 'X-Admin-Key'],
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],

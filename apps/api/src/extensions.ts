@@ -1556,12 +1556,19 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
       return c.json({ ok: false, error: 'Поддерживаются только ссылки http(s):// и webcal://' }, 400);
     }
-    const host = parsed.hostname.toLowerCase();
-    if (
-      host === 'localhost' ||
-      host.endsWith('.local') ||
-      /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[::1\])/.test(host)
-    ) {
+    const isBlockedHost = (rawHost: string) => {
+      const h = rawHost.toLowerCase();
+      return (
+        h === 'localhost' ||
+        h.endsWith('.local') ||
+        h.endsWith('.internal') ||
+        /^\d+$/.test(h) ||
+        /^(127\.|10\.|192\.168\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?(::1|fe80:|fc|fd))/i.test(
+          h,
+        )
+      );
+    };
+    if (isBlockedHost(parsed.hostname)) {
       return c.json({ ok: false, error: 'Недопустимый адрес календаря' }, 400);
     }
 
@@ -1573,12 +1580,25 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         },
         redirect: 'follow',
       });
+      if (resp.url) {
+        try {
+          const finalUrl = new URL(resp.url);
+          if (isBlockedHost(finalUrl.hostname)) {
+            return c.json({ ok: false, error: 'Недопустимый редирект календаря' }, 400);
+          }
+        } catch {
+          // ignore
+        }
+      }
       if (!resp.ok) {
         return c.json({ ok: false, error: `Календарь вернул статус ${resp.status}` }, 502);
       }
       const text = await resp.text();
       if (text.length > 2 * 1024 * 1024) {
         return c.json({ ok: false, error: 'Файл календаря слишком большой (>2 МБ)' }, 413);
+      }
+      if (!text.includes('BEGIN:VCALENDAR')) {
+        return c.json({ ok: false, error: 'Ответ сервера не является корректным файлом .ics' }, 400);
       }
       return c.json({ ok: true, data: { text } });
     } catch (err) {

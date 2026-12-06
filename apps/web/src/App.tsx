@@ -17,17 +17,19 @@ import {
   getAppRouteMeta,
   getAppRoutePath,
   getAppSubRouteMeta,
-  inferActualWeekFromTimetable,
   resolveAppRouteFromPath,
   resolveAppSubRouteFromPath,
-  type DiaryNote,
-  type IMessage,
-  type IMessagesPage,
-  type IPair,
-  type ISemesterHistory,
-  type ISessionMarks,
-  type ITimeTable,
-  type StudentInfo,
+} from '@etis-pwa/core/routes';
+import { inferActualWeekFromTimetable } from '@etis-pwa/core/week';
+import type {
+  DiaryNote,
+  IMessage,
+  IMessagesPage,
+  IPair,
+  ISemesterHistory,
+  ISessionMarks,
+  ITimeTable,
+  StudentInfo,
 } from '@etis-pwa/core';
 import {
   checkAuth,
