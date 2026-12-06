@@ -9834,7 +9834,7 @@ html.is-mobile-device body {
   }
 
   .pair-row .pair-note-icon:not(.has-note),
-  .pair-row .pair-important-btn:not(.is-important),
+  .pair-row .pair-important-btn:not(.active),
   .pair-row .pair-eval-btn {
     opacity: 0;
     transform: scale(0.86);

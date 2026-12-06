@@ -1272,12 +1272,26 @@ export function PairModal({
   onResetOverride,
   onClose,
 }: PairModalProps) {
+  const isPairPassed = (() => {
+    if (!dayIso || !/^\d{4}-\d{2}-\d{2}$/.test(dayIso)) return false;
+    const endOrStart = pair.timeEnd || pair.timeStart || '23:59';
+    const [hh, mm] = endOrStart.split(':').map((n) => Number.parseInt(n, 10));
+    const pairEnd = new Date(
+      Number(dayIso.slice(0, 4)),
+      Number(dayIso.slice(5, 7)) - 1,
+      Number(dayIso.slice(8, 10)),
+      Number.isFinite(hh) ? hh : 23,
+      Number.isFinite(mm) ? mm : 59,
+    );
+    return pairEnd.getTime() < Date.now();
+  })();
+
   const [tab, setTab] = useState<'note' | 'reminder' | 'edit'>('note');
   const [noteText, setNoteText] = useState(existingNote?.text ?? '');
   const [noteDetails, setNoteDetails] = useState(existingNote?.details ?? '');
   const [carryOver, setCarryOver] = useState(Boolean(existingNote?.carryOver));
   const [reminderEnabled, setReminderEnabled] = useState(
-    Boolean(existingNote?.dueDate && existingNote.dueDate.includes('-')),
+    !isPairPassed && Boolean(existingNote?.dueDate && existingNote.dueDate.includes('-')),
   );
   const [reminderLead, setReminderLead] = useState<string>(existingNote?.reminder || '30m');
   const [pushPerm, setPushPerm] = useState(() => getSystemNotificationPermission());
@@ -1312,6 +1326,21 @@ export function PairModal({
 
   const handleSaveReminder = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPairPassed) return;
+    if (reminderEnabled && dueDate) {
+      const [hh, mm] = (dueTime || '00:00').split(':').map((n) => Number.parseInt(n, 10));
+      const targetTime = new Date(
+        Number(dueDate.slice(0, 4)),
+        Number(dueDate.slice(5, 7)) - 1,
+        Number(dueDate.slice(8, 10)),
+        Number.isFinite(hh) ? hh : 0,
+        Number.isFinite(mm) ? mm : 0,
+      );
+      if (targetTime.getTime() < Date.now()) {
+        emitPush('Время уже прошло', 'Выберите будущие дату и время для push-напоминания', 'warning');
+        return;
+      }
+    }
     if (reminderEnabled && pushPerm === 'default') {
       const nextPerm = await requestSystemNotificationPermission();
       setPushPerm(nextPerm);
@@ -1447,12 +1476,23 @@ export function PairModal({
               <div className="modal-row">
                 <div>
                   <div className="modal-row-title">Push-напоминание о паре</div>
-                  <div className="modal-row-sub">Придёт как push-уведомление и сохранится в колокольчике</div>
+                  <div className="modal-row-sub">
+                    {isPairPassed
+                      ? 'Пара уже прошла — включить push-напоминание нельзя'
+                      : 'Придёт как push-уведомление и сохранится в колокольчике'}
+                  </div>
                 </div>
-                <IosToggle checked={reminderEnabled} onChange={setReminderEnabled} />
+                <div style={isPairPassed ? { opacity: 0.45, pointerEvents: 'none' } : undefined}>
+                  <IosToggle
+                    checked={isPairPassed ? false : reminderEnabled}
+                    onChange={(v) => {
+                      if (!isPairPassed) setReminderEnabled(v);
+                    }}
+                  />
+                </div>
               </div>
 
-              {reminderEnabled && pushPerm === 'default' && (
+              {!isPairPassed && reminderEnabled && pushPerm === 'default' && (
                 <div className="modal-row">
                   <div>
                     <div className="modal-row-title">Системные уведомления</div>
@@ -1469,7 +1509,7 @@ export function PairModal({
                 </div>
               )}
 
-              {reminderEnabled && pushPerm === 'denied' && (
+              {!isPairPassed && reminderEnabled && pushPerm === 'denied' && (
                 <div className="modal-row">
                   <div className="modal-row-sub">
                     Системные push заблокированы в браузере — напоминание придёт внутри приложения и в колокольчик.
@@ -1484,6 +1524,7 @@ export function PairModal({
                 className="input"
                 placeholder={`Например: подготовить отчёт (${pair.subject})`}
                 value={noteText}
+                disabled={isPairPassed}
                 onChange={(e) => setNoteText(e.target.value)}
               />
             </div>
@@ -1495,6 +1536,7 @@ export function PairModal({
                   className="input"
                   type="date"
                   value={dueDate}
+                  disabled={isPairPassed}
                   onChange={(e) => {
                     setDueDate(e.target.value);
                     if (!reminderEnabled) setReminderEnabled(true);
@@ -1507,6 +1549,7 @@ export function PairModal({
                   className="input"
                   type="time"
                   value={dueTime}
+                  disabled={isPairPassed}
                   onChange={(e) => {
                     setDueTime(e.target.value);
                     if (!reminderEnabled) setReminderEnabled(true);
@@ -1520,6 +1563,7 @@ export function PairModal({
               <select
                 className="select"
                 value={reminderLead}
+                disabled={isPairPassed}
                 onChange={(e) => {
                   setReminderLead(e.target.value);
                   if (!reminderEnabled) setReminderEnabled(true);
@@ -1551,7 +1595,12 @@ export function PairModal({
               </div>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="btn" onClick={onClose}>Закрыть</button>
-                <button type="submit" className="btn btn-gradient" style={{ padding: '9px 20px' }}>
+                <button
+                  type="submit"
+                  className="btn btn-gradient"
+                  style={{ padding: '9px 20px' }}
+                  disabled={isPairPassed}
+                >
                   Сохранить
                 </button>
               </div>
