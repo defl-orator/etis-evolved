@@ -3005,7 +3005,7 @@ textarea {
     grid-template-columns: repeat(6, 1fr);
   }
 
-  /* Плавающее меню снизу: концентрично скруглению iPhone (height/2 + margin = 34 + 21 = 55px), равные отступы слева/справа/снизу */
+  /* Плавающее меню снизу: ультра-прозрачное стекло (Liquid Glass) + скользящая капсула с упругой анимацией iOS 26/27 */
   .mobile-dock {
     position: fixed;
     left: 21px;
@@ -3019,13 +3019,13 @@ textarea {
     height: 68px;
     padding: 5px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.44);
-    backdrop-filter: blur(18px) saturate(195%) brightness(1.05);
-    -webkit-backdrop-filter: blur(18px) saturate(195%) brightness(1.05);
+    background: rgba(255, 255, 255, 0.24);
+    backdrop-filter: blur(22px) saturate(210%) brightness(1.06);
+    -webkit-backdrop-filter: blur(22px) saturate(210%) brightness(1.06);
     border: none;
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.78),
-      0 0 0 0.5px rgba(15, 23, 42, 0.07);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.68),
+      0 0 0 0.5px rgba(15, 23, 42, 0.06);
     z-index: 68;
   }
 
@@ -3035,16 +3035,62 @@ textarea {
 
   [theme='dark'] .mobile-dock,
   [theme='night'] .mobile-dock {
-    background: rgba(28, 30, 36, 0.48);
-    backdrop-filter: blur(18px) saturate(180%);
-    -webkit-backdrop-filter: blur(18px) saturate(180%);
+    background: rgba(24, 26, 32, 0.3);
+    backdrop-filter: blur(22px) saturate(190%);
+    -webkit-backdrop-filter: blur(22px) saturate(190%);
     border: none;
     box-shadow:
-      inset 0 0 0 1px rgba(255, 255, 255, 0.16),
-      0 0 0 0.5px rgba(0, 0, 0, 0.25);
+      inset 0 0 0 1px rgba(255, 255, 255, 0.14),
+      0 0 0 0.5px rgba(0, 0, 0, 0.22);
+  }
+
+  .dock-sliding-indicator {
+    position: absolute;
+    top: 5px;
+    bottom: 5px;
+    left: 5px;
+    pointer-events: none;
+    z-index: 0;
+    transition:
+      transform 0.42s cubic-bezier(0.32, 1.18, 0.36, 1),
+      width 0.34s cubic-bezier(0.32, 1.18, 0.36, 1);
+    will-change: transform, width;
+  }
+
+  .dock-sliding-pill {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.075);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55);
+    animation: dockGlassMorph 0.42s cubic-bezier(0.28, 1.15, 0.36, 1);
+  }
+
+  [theme='dark'] .dock-sliding-pill,
+  [theme='night'] .dock-sliding-pill {
+    background: rgba(255, 255, 255, 0.13);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  }
+
+  @keyframes dockGlassMorph {
+    0% {
+      transform: scale(1, 1);
+    }
+    38% {
+      transform: scale(1.1, 0.92);
+    }
+    72% {
+      transform: scale(0.97, 1.03);
+    }
+    100% {
+      transform: scale(1, 1);
+    }
   }
 
   .dock-btn {
+    position: relative;
+    z-index: 1;
     flex: 1 1 0;
     min-width: 0;
     height: 58px;
@@ -3056,20 +3102,30 @@ textarea {
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
-      color 0.22s cubic-bezier(0.2, 0.8, 0.2, 1),
-      transform 0.16s ease;
+    transition: color 0.24s ease;
+  }
+
+  .dock-btn svg {
+    transition: transform 0.32s cubic-bezier(0.32, 1.35, 0.45, 1);
+  }
+
+  .dock-btn:active svg {
+    transform: scale(0.86);
   }
 
   .dock-btn.active {
-    background: rgba(0, 0, 0, 0.08);
+    background: transparent;
     color: var(--color-accent-primary) !important;
     box-shadow: none !important;
   }
 
+  .dock-btn.active svg {
+    transform: scale(1.06);
+  }
+
   [theme='dark'] .dock-btn.active,
   [theme='night'] .dock-btn.active {
-    background: rgba(255, 255, 255, 0.14);
+    background: transparent;
     color: var(--color-accent-primary) !important;
     box-shadow: none !important;
   }

@@ -735,8 +735,35 @@ export function Sidebar({
     <>
       <aside className="reborn-sidebar">{renderDesktopSidebar()}</aside>
 
-      {/* Нижний плавающий док: при открытых Настройках/Профиле/Дневнике вместо 4 квадратов показывается их иконка */}
+      {/* Нижний плавающий док: скользящая Liquid Glass капсула (как в iOS 26/27) */}
+      {(() => {
+        const totalTabs = dynamicDockPage ? 4 : 3;
+        const activeTabIndex =
+          activeModal || mobileDrawerOpen
+            ? totalTabs - 1
+            : activePage === 'timetable'
+              ? 0
+              : activePage === 'marks'
+                ? 1
+                : dynamicDockPage && activePage === dynamicDockPage
+                  ? 2
+                  : 0;
+        const gapPx = 4;
+        const padPx = 5;
+        const indicatorWidth = `calc((100% - ${padPx * 2}px - ${(totalTabs - 1) * gapPx}px) / ${totalTabs})`;
+        const indicatorTransform = `translate3d(calc(${activeTabIndex} * 100% + ${activeTabIndex * gapPx}px), 0, 0)`;
+
+        return (
       <nav className="mobile-dock" aria-label="Мобильная навигация">
+        <span
+          className="dock-sliding-indicator"
+          style={{
+            width: indicatorWidth,
+            transform: indicatorTransform,
+          }}
+        >
+          <span key={`${activeTabIndex}-${totalTabs}`} className="dock-sliding-pill" />
+        </span>
         <button
           className={`dock-btn ${!activeModal && !mobileDrawerOpen && activePage === 'timetable' ? 'active' : ''}`}
           onClick={() => {
@@ -813,6 +840,8 @@ export function Sidebar({
           {!activeModal && (hasUnreadInfo || unreadCount > 0) && <span className="dock-unread-dot" />}
         </button>
       </nav>
+        );
+      })()}
 
       {/* Полноэкранная мобильная страница «Меню» с групповыми карточками */}
       <div
