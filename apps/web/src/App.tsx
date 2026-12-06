@@ -48,6 +48,7 @@ import {
   type AppPublicConfig,
 } from './api/client';
 import { applyVisualSettings } from './features/theme';
+import { DocumentReaderModal } from './components/DocumentReaderModal';
 import {
   DEFAULT_SYNC_PREFS,
   generateRecoveryKey,
@@ -2304,6 +2305,8 @@ export function App() {
         onLogout={handleLogout}
         onClose={() => setReauthOpen(false)}
       />
+
+      <DocumentReaderModal />
     </div>
   );
 }

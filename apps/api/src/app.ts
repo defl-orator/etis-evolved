@@ -74,7 +74,7 @@ function isTrustedOrigin(origin: string | undefined): string {
 }
 
 const APP_CSP =
-  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
+  "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https:; connect-src 'self' https://fonts.googleapis.com https://fonts.gstatic.com; frame-src 'self' blob:; frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'";
 
 app.use('*', async (c, next) => {
   await next();
@@ -656,6 +656,7 @@ app.get('/api/file', async (c) => {
   if (!session) return c.text('Необходима авторизация', 401);
 
   const target = c.req.query('url');
+  const inlineMode = c.req.query('inline') === '1';
   if (!target) return c.text('Не указан url файла', 400);
 
   try {
@@ -664,7 +665,15 @@ app.get('/api/file', async (c) => {
     const contentType = upstream.headers.get('content-type');
     const contentDisposition = upstream.headers.get('content-disposition');
     if (contentType) headers.set('Content-Type', contentType);
-    if (contentDisposition) headers.set('Content-Disposition', contentDisposition);
+    if (contentDisposition) {
+      headers.set(
+        'Content-Disposition',
+        inlineMode
+          ? contentDisposition.replace(/^\s*attachment\b/i, 'inline')
+          : contentDisposition,
+      );
+    }
+    headers.set('Access-Control-Expose-Headers', 'Content-Disposition, Content-Type, Content-Length');
     return new Response(upstream.body, { status: upstream.status, headers });
   } catch {
     return c.text('Не удалось скачать файл из ЕТИС', 502);
