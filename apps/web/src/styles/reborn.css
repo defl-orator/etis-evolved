@@ -3000,30 +3000,32 @@ textarea {
     grid-template-columns: repeat(6, 1fr);
   }
 
-  /* Плавающее меню снизу на всю ширину в стиле Liquid Glass (без тени, игнорирует safe-area на iOS) */
+  /* Плавающее меню снизу: концентрично скруглению iPhone (height/2 + margin = 34 + 21 = 55px), равные отступы слева/справа/снизу */
   .mobile-dock {
     position: fixed;
-    left: 16px;
-    right: 16px;
-    bottom: 22px;
+    left: 21px;
+    right: 21px;
+    bottom: 21px;
     transform: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 4px;
-    height: 60px;
-    padding: 4px;
+    height: 68px;
+    padding: 5px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.42);
-    backdrop-filter: blur(18px) saturate(190%) brightness(1.06);
-    -webkit-backdrop-filter: blur(18px) saturate(190%) brightness(1.06);
-    border: 1px solid rgba(255, 255, 255, 0.72);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    background: rgba(255, 255, 255, 0.44);
+    backdrop-filter: blur(18px) saturate(195%) brightness(1.05);
+    -webkit-backdrop-filter: blur(18px) saturate(195%) brightness(1.05);
+    border: none;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.78),
+      0 0 0 0.5px rgba(15, 23, 42, 0.07);
     z-index: 50;
   }
 
   html.is-android-device .mobile-dock {
-    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(21px + env(safe-area-inset-bottom, 0px));
   }
 
   [theme='dark'] .mobile-dock,
@@ -3031,14 +3033,16 @@ textarea {
     background: rgba(28, 30, 36, 0.48);
     backdrop-filter: blur(18px) saturate(180%);
     -webkit-backdrop-filter: blur(18px) saturate(180%);
-    border-color: rgba(255, 255, 255, 0.16);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    border: none;
+    box-shadow:
+      inset 0 0 0 1px rgba(255, 255, 255, 0.16),
+      0 0 0 0.5px rgba(0, 0, 0, 0.25);
   }
 
   .dock-btn {
     flex: 1 1 0;
     min-width: 0;
-    height: 50px;
+    height: 58px;
     border-radius: 999px;
     border: none;
     background: transparent;
