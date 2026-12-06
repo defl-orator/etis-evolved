@@ -1123,7 +1123,7 @@ export function ProfileModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className={`evolved-modal-shell ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        className={`evolved-modal-shell mobile-fullpage-modal ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="drawer-handle modal-sheet-handle" />
@@ -3186,7 +3186,7 @@ export function DiaryModal({
   return (
     <div className="modal-backdrop" onClick={onClose}>
       <div
-        className={`evolved-modal-shell ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        className={`evolved-modal-shell mobile-fullpage-modal ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="drawer-handle modal-sheet-handle" />

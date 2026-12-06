@@ -55,6 +55,7 @@ const PAGE_ID_TO_ETIS: Record<string, { path: string; title: string }> = {
   'change-password': { path: 'stu.change_pass_form', title: 'Смена пароля' },
   'change-email': { path: 'stu_email_pkg.change_email', title: 'Указать email' },
   'personal-records': { path: 'stu.change_pr_page', title: 'Смена личной записи' },
+  'schedule-detail': { path: 'stu.schedule_detail', title: 'Подробное расписание' },
 };
 
 export const app = new Hono<{ Bindings: WorkerBindings }>();

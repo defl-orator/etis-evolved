@@ -1269,7 +1269,7 @@ textarea {
   background: transparent;
   color: var(--color-text-primary);
   font-size: 0.98rem;
-  font-weight: 700;
+  font-weight: 500;
   text-align: left;
   cursor: pointer;
   transition: background var(--transition), color var(--transition);
@@ -8106,7 +8106,7 @@ textarea {
   }
 
   /* Настройки / Профиль / Дневник на мобильных: полноэкранная страница (как «Меню»), док виден снизу, без серых полос */
-  .modal-backdrop:has(.evolved-modal-shell) {
+  .modal-backdrop:has(.evolved-modal-shell.mobile-fullpage-modal) {
     background: var(--color-body);
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
@@ -8116,7 +8116,7 @@ textarea {
     z-index: 65;
   }
 
-  .evolved-modal-shell {
+  .evolved-modal-shell.mobile-fullpage-modal {
     height: 100dvh;
     max-height: 100dvh;
     border-radius: 0;
@@ -8127,8 +8127,8 @@ textarea {
     animation: none;
   }
 
-  .evolved-modal-shell .modal-sidebar,
-  .evolved-modal-shell .modal-content-pane {
+  .evolved-modal-shell.mobile-fullpage-modal .modal-sidebar,
+  .evolved-modal-shell.mobile-fullpage-modal .modal-content-pane {
     height: 100dvh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
@@ -8138,8 +8138,16 @@ textarea {
     border-radius: 0;
   }
 
-  .evolved-modal-shell .drawer-handle,
-  .evolved-modal-shell .modal-sheet-close-btn {
+  .evolved-modal-shell.mobile-fullpage-modal.mobile-in-detail .modal-content-pane {
+    animation: mobileFolderIn 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .evolved-modal-shell.mobile-fullpage-modal.mobile-at-root .modal-sidebar {
+    animation: mobileFolderBack 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+
+  .evolved-modal-shell.mobile-fullpage-modal .drawer-handle,
+  .evolved-modal-shell.mobile-fullpage-modal .modal-sheet-close-btn {
     display: none;
   }
 

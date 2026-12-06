@@ -20,7 +20,16 @@ export const APP_BRAND_TITLE = 'ЕТИС EVOLVED';
 
 export const APP_ROUTES: AppRouteMeta[] = [
   // Основные разделы
-  { id: 'timetable', slug: 'schedule', title: 'Расписание', kind: 'page', aliases: ['timetable'] },
+  {
+    id: 'timetable',
+    slug: 'schedule',
+    title: 'Расписание',
+    kind: 'page',
+    aliases: ['timetable'],
+    subRoutes: [
+      { id: 'detail', slug: 'detail', title: 'Подробное расписание' },
+    ],
+  },
   {
     id: 'marks',
     slug: 'marks',

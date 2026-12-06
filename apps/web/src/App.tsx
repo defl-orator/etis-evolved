@@ -82,6 +82,7 @@ import { LoginPage } from './components/LoginPage';
 import { GlobalSearchModal, type GlobalSearchItem } from './components/GlobalSearchModal';
 import { Sidebar, type PageId } from './components/Sidebar';
 import { TimetableView, type TimetableModalType } from './components/TimetableView';
+import { ScheduleDetailPage } from './components/ScheduleDetailPage';
 import { MarksView } from './components/MarksView';
 import { SectionsView } from './components/SectionsView';
 import {
@@ -1784,7 +1785,18 @@ export function App() {
           />
         )}
 
-        {!activeEvalRef && activePage === 'timetable' && !activeSubjectPair && (
+        {!activeEvalRef && activePage === 'timetable' && activeSubTab === 'detail' && (
+          <ScheduleDetailPage
+            initialWeek={selectedWeek ?? timetable?.week ?? actualCurrentWeek ?? 1}
+            firstWeek={timetable?.weekInfo.first ?? 1}
+            lastWeek={timetable?.weekInfo.last ?? 47}
+            timetable={timetable}
+            demoMode={demoMode}
+            onBack={() => setActiveSubTab(null)}
+          />
+        )}
+
+        {!activeEvalRef && activePage === 'timetable' && activeSubTab !== 'detail' && !activeSubjectPair && (
           <>
             {!timetable && timetableQuery.isLoading && <TimetableSkeletonList />}
             {!timetable && timetableQuery.error && (
@@ -1814,6 +1826,10 @@ export function App() {
                 importantPairIds={localData.importantPairIds}
                 onToggleImportantPair={toggleImportantPair}
                 onOpenTimetableModal={(modal, weekday) => {
+                  if (modal === 'detailed') {
+                    setActiveSubTab('detail');
+                    return;
+                  }
                   setShareScope(weekday);
                   setTimetableModal(modal);
                 }}
