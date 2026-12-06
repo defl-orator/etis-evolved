@@ -2772,7 +2772,6 @@ textarea {
 .segment-btn.active,
 .semester-seg-btn.active,
 .absence-term-btn.active,
-.dock-btn.active,
 .btn-gradient,
 .login-pill-submit,
 .diary-plus-btn,
@@ -2790,7 +2789,6 @@ textarea {
 [data-glass='on'] .segment-btn.active,
 [data-glass='on'] .semester-seg-btn.active,
 [data-glass='on'] .absence-term-btn.active,
-[data-glass='on'] .dock-btn.active,
 [data-glass='on'] .btn-gradient,
 [data-glass='on'] .login-pill-submit,
 [data-glass='on'] .diary-plus-btn,
@@ -3002,42 +3000,39 @@ textarea {
     grid-template-columns: repeat(6, 1fr);
   }
 
-  /* Плавающее меню снизу на всю ширину в стиле Liquid Glass (на iOS игнорируем safe-area) */
+  /* Плавающее меню снизу на всю ширину в стиле Liquid Glass (без тени, игнорирует safe-area на iOS) */
   .mobile-dock {
     position: fixed;
-    left: 14px;
-    right: 14px;
-    bottom: 12px;
+    left: 16px;
+    right: 16px;
+    bottom: 22px;
     transform: none;
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 4px;
-    height: 62px;
-    padding: 5px;
+    height: 60px;
+    padding: 4px;
     border-radius: 999px;
-    background: rgba(255, 255, 255, 0.72);
-    backdrop-filter: blur(28px) saturate(210%);
-    -webkit-backdrop-filter: blur(28px) saturate(210%);
-    border: 1px solid rgba(255, 255, 255, 0.8);
-    box-shadow:
-      0 8px 28px rgba(15, 23, 42, 0.12),
-      inset 0 1px 0 rgba(255, 255, 255, 0.88),
-      inset 0 -1px 0 rgba(255, 255, 255, 0.35);
+    background: rgba(255, 255, 255, 0.42);
+    backdrop-filter: blur(18px) saturate(190%) brightness(1.06);
+    -webkit-backdrop-filter: blur(18px) saturate(190%) brightness(1.06);
+    border: 1px solid rgba(255, 255, 255, 0.72);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
     z-index: 50;
   }
 
   html.is-android-device .mobile-dock {
-    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+    bottom: calc(22px + env(safe-area-inset-bottom, 0px));
   }
 
   [theme='dark'] .mobile-dock,
   [theme='night'] .mobile-dock {
-    background: rgba(28, 30, 36, 0.74);
+    background: rgba(28, 30, 36, 0.48);
+    backdrop-filter: blur(18px) saturate(180%);
+    -webkit-backdrop-filter: blur(18px) saturate(180%);
     border-color: rgba(255, 255, 255, 0.16);
-    box-shadow:
-      0 10px 30px rgba(0, 0, 0, 0.44),
-      inset 0 1px 0 rgba(255, 255, 255, 0.14);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
   }
 
   .dock-btn {
@@ -3058,16 +3053,16 @@ textarea {
   }
 
   .dock-btn.active {
-    background: rgba(0, 0, 0, 0.075);
-    color: var(--color-accent-primary);
-    box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.65);
+    background: rgba(0, 0, 0, 0.08);
+    color: var(--color-accent-primary) !important;
+    box-shadow: none !important;
   }
 
   [theme='dark'] .dock-btn.active,
   [theme='night'] .dock-btn.active {
-    background: rgba(255, 255, 255, 0.12);
-    color: var(--color-accent-primary);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    background: rgba(255, 255, 255, 0.14);
+    color: var(--color-accent-primary) !important;
+    box-shadow: none !important;
   }
 }
 
@@ -8001,7 +7996,11 @@ textarea {
     opacity: 0.9;
   }
 
-  .dock-btn.active,
+  .dock-btn.active {
+    color: var(--color-accent-primary) !important;
+    opacity: 1;
+  }
+
   .mobile-sheet-row.is-active-row svg {
     color: #ffffff;
     opacity: 1;
