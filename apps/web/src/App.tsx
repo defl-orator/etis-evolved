@@ -2223,6 +2223,12 @@ export function App() {
           marksCount={(historyQuery.data ?? []).reduce((acc, s) => acc + s.grades.length, 0)}
           overallGpa={overallGpa}
           appConfig={appConfig}
+          demoMode={demoMode}
+          weekRange={
+            timetable
+              ? { first: timetable.weekInfo.first, last: timetable.weekInfo.last }
+              : undefined
+          }
           onAppConfigUpdated={setAppConfig}
           onClearNotes={() => setLocalData((prev) => ({ ...prev, notes: [] }))}
           onClearCustomPairs={() => setLocalData((prev) => ({ ...prev, customPairs: [] }))}

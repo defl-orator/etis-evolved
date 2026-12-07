@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import {
   Alarm,
   ArrowLeft,
@@ -48,6 +49,11 @@ import {
   deleteAdminCrash,
   fetchAdminCrashes,
   fetchAdminStats,
+  fetchLiveMarks,
+  fetchLiveMarksDiploma,
+  fetchLiveMarksHistory,
+  fetchLiveMarksRating,
+  fetchLiveTimeTable,
   fetchMcpTokenStatus,
   fetchPublicAppConfig,
   revokeMcpToken,
@@ -82,6 +88,7 @@ import {
 } from '../features/cloudSync';
 import { clearAllOfflineCache, getOfflineCacheStats } from '../features/offlineCache';
 import { emitPush } from '../features/push';
+import { readOfflineCache, writeOfflineCache } from '../features/offlineCache';
 import { useCenterActiveTab } from '../features/centerActiveTab';
 
 function IosSwitch({ checked, onChange }: { checked: boolean; onChange: (v: boolean) => void }) {
@@ -141,6 +148,8 @@ interface ProfileModalProps {
   marksCount: number;
   overallGpa: number;
   appConfig?: AppPublicConfig | null;
+  demoMode?: boolean;
+  weekRange?: { first: number; last: number };
   onAppConfigUpdated?: (cfg: AppPublicConfig) => void;
   onClearNotes: () => void;
   onClearCustomPairs: () => void;
@@ -184,6 +193,8 @@ export function ProfileModal({
   marksCount,
   overallGpa,
   appConfig: initialAppConfig,
+  demoMode,
+  weekRange,
   onAppConfigUpdated,
   onClearNotes,
   onClearCustomPairs,
@@ -197,6 +208,179 @@ export function ProfileModal({
   onBackToDrawer,
   onClose,
 }: ProfileModalProps) {
+  const queryClient = useQueryClient();
+  const prefetchAbortRef = useRef(false);
+  const [prefetchRunning, setPrefetchRunning] = useState(false);
+  const [prefetchProgress, setPrefetchProgress] = useState<{
+    done: number;
+    total: number;
+    label: string;
+  } | null>(null);
+  const [prefetchError, setPrefetchError] = useState<string | null>(null);
+  const [cacheTick, setCacheTick] = useState(0);
+
+  const firstWeekNum = weekRange?.first ?? 1;
+  const lastWeekNum = weekRange?.last ?? 47;
+  const totalWeeksInSemester = Math.max(1, lastWeekNum - firstWeekNum + 1);
+
+  const cachedStats = useMemo(() => {
+    let weeksCached = 0;
+    for (let w = firstWeekNum; w <= lastWeekNum; w += 1) {
+      if (readOfflineCache(`week:${w}`)) weeksCached += 1;
+    }
+    const hasMarks = Boolean(readOfflineCache('marks:cur') || readOfflineCache('marks-history'));
+    return { weeksCached, hasMarks };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [firstWeekNum, lastWeekNum, cacheTick]);
+
+  useEffect(() => {
+    return () => {
+      prefetchAbortRef.current = true;
+    };
+  }, []);
+
+  const handlePrefetchAll = async () => {
+    if (demoMode) {
+      emitPush('Недоступно в демо-режиме', 'Войдите в аккаунт ЕТИС для кэширования', 'info');
+      return;
+    }
+    prefetchAbortRef.current = false;
+    setPrefetchRunning(true);
+    setPrefetchError(null);
+
+    const weeks: number[] = [];
+    for (let w = firstWeekNum; w <= lastWeekNum; w += 1) weeks.push(w);
+    // +4 шага для оценок (текущие, история, рейтинг, диплом; доп. семестры добавим динамически)
+    let totalSteps = weeks.length + 4;
+    let doneSteps = 0;
+    const historyPatch: Record<string, number> = { ...(localData.weeklyPairsHistory ?? {}) };
+    let loadedWeeks = 0;
+
+    const sleep = (ms: number) => new Promise((r) => window.setTimeout(r, ms));
+
+    try {
+      for (const w of weeks) {
+        if (prefetchAbortRef.current) break;
+        setPrefetchProgress({
+          done: doneSteps,
+          total: totalSteps,
+          label: `Расписание: неделя ${w} из ${lastWeekNum}…`,
+        });
+        const res = await fetchLiveTimeTable(w);
+        writeOfflineCache(`week:${w}`, res);
+        queryClient.setQueryData(['live-timetable', 'live', w], res);
+        historyPatch[String(w)] = res.timetable.days.reduce((acc, d) => acc + d.pairs.length, 0);
+        loadedWeeks += 1;
+        doneSteps += 1;
+        setCacheTick((t) => t + 1);
+        if (!prefetchAbortRef.current) await sleep(150);
+      }
+
+      if (!prefetchAbortRef.current) {
+        setPrefetchProgress({ done: doneSteps, total: totalSteps, label: 'Оценки: текущий семестр…' });
+        const curMarks = await fetchLiveMarks();
+        writeOfflineCache('marks:cur', curMarks);
+        queryClient.setQueryData(['live-marks', 'live', undefined], curMarks);
+        if (curMarks.currentSession) {
+          writeOfflineCache(`marks:${curMarks.currentSession}`, curMarks);
+          queryClient.setQueryData(['live-marks', 'live', curMarks.currentSession], curMarks);
+        }
+        doneSteps += 1;
+
+        const extraTerms = (curMarks.availableSessions ?? []).filter(
+          (t) => t !== curMarks.currentSession,
+        );
+        totalSteps += extraTerms.length;
+        for (const term of extraTerms) {
+          if (prefetchAbortRef.current) break;
+          setPrefetchProgress({
+            done: doneSteps,
+            total: totalSteps,
+            label: `Оценки: ${term} семестр…`,
+          });
+          try {
+            const tm = await fetchLiveMarks(term);
+            writeOfflineCache(`marks:${term}`, tm);
+            queryClient.setQueryData(['live-marks', 'live', term], tm);
+          } catch {
+            // пропускаем недоступный семестр
+          }
+          doneSteps += 1;
+          if (!prefetchAbortRef.current) await sleep(150);
+        }
+      }
+
+      if (!prefetchAbortRef.current) {
+        setPrefetchProgress({ done: doneSteps, total: totalSteps, label: 'Оценки: история сессий…' });
+        const hist = await fetchLiveMarksHistory();
+        writeOfflineCache('marks-history', hist);
+        queryClient.setQueryData(['live-history', 'live'], hist);
+        doneSteps += 1;
+        await sleep(150);
+      }
+
+      if (!prefetchAbortRef.current) {
+        setPrefetchProgress({ done: doneSteps, total: totalSteps, label: 'Оценки: итоговый рейтинг…' });
+        try {
+          const rating = await fetchLiveMarksRating();
+          writeOfflineCache('marks-rating', rating);
+          queryClient.setQueryData(['live-marks-rating', 'live', undefined], rating);
+        } catch {
+          // ignore optional rating error
+        }
+        doneSteps += 1;
+        await sleep(150);
+      }
+
+      if (!prefetchAbortRef.current) {
+        setPrefetchProgress({ done: doneSteps, total: totalSteps, label: 'Оценки: приложение к диплому…' });
+        try {
+          const dip = await fetchLiveMarksDiploma();
+          writeOfflineCache('marks-diploma', dip);
+          queryClient.setQueryData(['live-marks-diploma', 'live'], dip);
+        } catch {
+          // ignore optional diploma error
+        }
+        doneSteps += 1;
+      }
+
+      onRestoreData({
+        ...localData,
+        weeklyPairsHistory: historyPatch,
+      });
+      setCacheTick((t) => t + 1);
+
+      if (prefetchAbortRef.current) {
+        emitPush(
+          'Загрузка остановлена',
+          `Сохранено в кэш недель: ${loadedWeeks}`,
+          'info',
+        );
+      } else {
+        setPrefetchProgress({ done: totalSteps, total: totalSteps, label: 'Готово!' });
+        emitPush(
+          'Всё расписание и оценки в кэше',
+          `Сохранено ${loadedWeeks} недель и все разделы оценок`,
+          'success',
+        );
+      }
+    } catch (err) {
+      if (loadedWeeks > 0) {
+        onRestoreData({
+          ...localData,
+          weeklyPairsHistory: historyPatch,
+        });
+      }
+      setPrefetchError(
+        err instanceof Error
+          ? err.message
+          : 'Не удалось завершить загрузку (проверьте сеть или сессию ЕТИС)',
+      );
+    } finally {
+      setPrefetchRunning(false);
+    }
+  };
+
   const validProfileSections = ['profile', 'data', 'mcp', 'admin'] as const;
   const isValidProfileSec = (v: string | null | undefined): v is 'profile' | 'data' | 'mcp' | 'admin' =>
     Boolean(v && (validProfileSections as readonly string[]).includes(v));
@@ -1581,6 +1765,89 @@ export function ProfileModal({
 
               {e2eeStatus && <div style={{ color: 'var(--color-green)', fontSize: '0.84rem', fontWeight: 600, padding: '0 6px' }}>{e2eeStatus}</div>}
               {e2eeError && <div style={{ color: 'var(--color-red)', fontSize: '0.84rem', padding: '0 6px' }}>{e2eeError}</div>}
+
+              {/* Оффлайн-кэш расписания и оценок */}
+              <div className="modal-group-card">
+                <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 12 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                    <span
+                      className="data-icon-box"
+                      style={{
+                        background: cachedStats.weeksCached >= totalWeeksInSemester ? 'var(--color-green-soft)' : 'var(--color-highlight)',
+                        color: cachedStats.weeksCached >= totalWeeksInSemester ? 'var(--color-green)' : 'var(--color-accent-primary)',
+                      }}
+                    >
+                      <Database size={20} />
+                    </span>
+                    <div style={{ minWidth: 0, flex: 1 }}>
+                      <div className="modal-row-title">Оффлайн-кэш расписания и оценок</div>
+                      <div className="modal-row-sub">
+                        В кэше: {cachedStats.weeksCached} из {totalWeeksInSemester} недель
+                        {cachedStats.hasMarks ? ' · оценки сохранены' : ' · оценки ещё не загружены'}
+                      </div>
+                    </div>
+                  </div>
+
+                  {prefetchProgress && (prefetchRunning || prefetchProgress.done === prefetchProgress.total) && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.78rem', color: 'var(--color-text-secondary)' }}>
+                        <span>{prefetchProgress.label}</span>
+                        <span>
+                          {Math.min(100, Math.round((prefetchProgress.done / Math.max(1, prefetchProgress.total)) * 100))}%
+                        </span>
+                      </div>
+                      <div
+                        style={{
+                          height: 6,
+                          borderRadius: 999,
+                          background: 'var(--color-highlight)',
+                          overflow: 'hidden',
+                        }}
+                      >
+                        <div
+                          style={{
+                            height: '100%',
+                            width: `${Math.min(100, Math.round((prefetchProgress.done / Math.max(1, prefetchProgress.total)) * 100))}%`,
+                            background: 'var(--gradient-main)',
+                            borderRadius: 999,
+                            transition: 'width 0.2s ease',
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )}
+
+                  {prefetchError && (
+                    <div style={{ color: 'var(--color-red)', fontSize: '0.82rem' }}>{prefetchError}</div>
+                  )}
+
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                    {prefetchRunning ? (
+                      <button
+                        type="button"
+                        className="btn"
+                        style={{ color: 'var(--color-red)' }}
+                        onClick={() => {
+                          prefetchAbortRef.current = true;
+                        }}
+                      >
+                        <X size={15} />
+                        <span>Остановить</span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-gradient"
+                        disabled={demoMode}
+                        onClick={() => void handlePrefetchAll()}
+                      >
+                        <DownloadSimple size={16} />
+                        <span>Загрузить всё расписание и оценки</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
 
               {/* Полный список «Мои данные» 1-в-1 с ЕТИС REBORN */}
               <div className="modal-group-card">
