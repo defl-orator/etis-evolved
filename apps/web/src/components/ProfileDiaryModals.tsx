@@ -287,9 +287,11 @@ export function ProfileModal({
         }
         doneSteps += 1;
 
-        const extraTerms = (curMarks.availableSessions ?? []).filter(
-          (t) => t !== curMarks.currentSession,
-        );
+        const maxTerm = Math.max(curMarks.latestSession || 0, curMarks.currentSession || 0);
+        const extraTerms: number[] = [];
+        for (let t = 1; t <= maxTerm; t += 1) {
+          if (t !== curMarks.currentSession) extraTerms.push(t);
+        }
         totalSteps += extraTerms.length;
         for (const term of extraTerms) {
           if (prefetchAbortRef.current) break;
