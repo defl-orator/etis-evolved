@@ -5672,17 +5672,32 @@ textarea {
 }
 
 .tpr-theme-row {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   padding: 13px 4px;
-  border-bottom: 1px solid var(--color-divider);
+}
+
+.tpr-theme-row::after {
+  content: '';
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 0;
+  height: 1px;
+  background: var(--color-divider);
+  pointer-events: none;
 }
 
 .tpr-theme-row:last-child {
-  border-bottom: none;
   padding-bottom: 2px;
+}
+
+.tpr-theme-row:last-child::after,
+.tpr-theme-row.is-module::after {
+  display: none;
 }
 
 .tpr-theme-row.is-module {
@@ -5701,8 +5716,17 @@ textarea {
   transition: background 0.14s ease;
 }
 
+.tpr-theme-row.is-clickable::after {
+  left: 10px;
+  right: 10px;
+}
+
 .tpr-theme-row.is-clickable:hover {
   background: var(--color-highlight);
+}
+
+.tpr-theme-row.is-clickable:hover::after {
+  opacity: 0;
 }
 
 .tpr-theme-title {

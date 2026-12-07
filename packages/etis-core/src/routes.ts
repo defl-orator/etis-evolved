@@ -163,6 +163,7 @@ export const APP_ROUTES: AppRouteMeta[] = [
     kind: 'modal',
     aliases: ['subject'],
     subRoutes: [
+      { id: 'theme', slug: 'theme', title: 'Тема — УМК' },
       { id: 'review', slug: 'review', title: 'Отзыв по УМК' },
     ],
   },

@@ -1258,7 +1258,7 @@ export async function pullCloudSync(
           showOriginalInParens: true,
           showWindows: true,
           showCustomPairWindows: true,
-          hideDaysOff: false,
+          hideDaysOff: true,
           mergeDaysOff: true,
           dimPastPairs: false,
           datesOnLeft: false,

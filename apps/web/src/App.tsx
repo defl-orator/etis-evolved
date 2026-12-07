@@ -292,6 +292,8 @@ export function App() {
   const [activeSubjectPair, setActiveSubjectPair] = useState<IPair | null>(null);
   const [activeThemeRef, setActiveThemeRef] = useState<{ href: string; title: string } | null>(null);
   const [activeSectionSubjectRef, setActiveSectionSubjectRef] = useState<{ href: string; title: string } | null>(null);
+  const [activeUmkTheme, setActiveUmkTheme] = useState<{ href: string; title: string } | null>(null);
+  const [umkPopSignal, setUmkPopSignal] = useState(0);
   const [activeEvalRef, setActiveEvalRef] = useState<{ url: string; title: string; subtitle?: string } | null>(null);
   const [modalFromDrawer, setModalFromDrawer] = useState(false);
   const [teacherTtName, setTeacherTtName] = useState<string | null>(null);
@@ -371,13 +373,17 @@ export function App() {
         titleSection = activeEvalRef.title ? `Отзыв — ${activeEvalRef.title}` : 'Отзыв по УМК';
       } else if (activePage === 'marks' && activeThemeRef) {
         nextPath = getAppRoutePath('marks', 'theme');
-        titleSection = activeThemeRef.title;
+        titleSection = activeUmkTheme?.title || activeThemeRef.title;
       } else if (activeSectionSubjectRef) {
-        nextPath = getAppRoutePath('umk');
-        titleSection = activeSectionSubjectRef.title;
+        nextPath = activeUmkTheme
+          ? getAppRoutePath('umk', 'theme')
+          : getAppRoutePath('umk');
+        titleSection = activeUmkTheme?.title || activeSectionSubjectRef.title;
       } else if (activeSubjectPair) {
-        nextPath = getAppRoutePath('umk');
-        titleSection = activeSubjectPair.subject;
+        nextPath = activeUmkTheme
+          ? getAppRoutePath('umk', 'theme')
+          : getAppRoutePath('umk');
+        titleSection = activeUmkTheme?.title || activeSubjectPair.subject;
       }
     }
 
@@ -423,6 +429,7 @@ export function App() {
     activeThemeRef,
     activeSectionSubjectRef,
     activeSubjectPair,
+    activeUmkTheme,
   ]);
 
   // Навигация браузера «Назад / Вперёд» по разделам и окнам
@@ -470,11 +477,16 @@ export function App() {
         setActiveSectionSubjectRef(st?.activeSectionSubjectRef ?? null);
         setActiveThemeRef(st?.activeThemeRef ?? null);
         setActiveEvalRef(subRoute?.id === 'review' ? (st?.activeEvalRef ?? null) : null);
+        if (subRoute?.id !== 'theme') {
+          setActiveUmkTheme(null);
+          setUmkPopSignal((n) => n + 1);
+        }
       } else if (route?.id === 'marks' && subRoute?.id === 'theme') {
         setActivePage('marks');
         setActiveEvalRef(null);
         setActiveSubjectPair(null);
         setActiveSectionSubjectRef(null);
+        setActiveUmkTheme(null);
         setActiveThemeRef(st?.activeThemeRef ?? null);
         if (st?.activeSubTab) setActiveSubTab(st.activeSubTab);
       } else if (route?.kind === 'page') {
@@ -486,6 +498,7 @@ export function App() {
         setActiveSubjectPair(null);
         setActiveThemeRef(null);
         setActiveSectionSubjectRef(null);
+        setActiveUmkTheme(null);
         setActiveEvalRef(null);
         setActivePage(nextPage);
         setActiveSubTab(nextSub);
@@ -1967,7 +1980,12 @@ export function App() {
             timetable={timetable}
             demoMode={demoMode}
             onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
-            onBack={() => setActiveSubjectPair(null)}
+            onThemeChange={setActiveUmkTheme}
+            popThemeSignal={umkPopSignal}
+            onBack={() => {
+              setActiveUmkTheme(null);
+              setActiveSubjectPair(null);
+            }}
           />
         )}
 
@@ -2085,7 +2103,12 @@ export function App() {
             timetable={timetable}
             demoMode={demoMode}
             onOpenEval={(url, title, subtitle) => setActiveEvalRef({ url, title, subtitle })}
-            onBack={() => setActiveSectionSubjectRef(null)}
+            onThemeChange={setActiveUmkTheme}
+            popThemeSignal={umkPopSignal}
+            onBack={() => {
+              setActiveUmkTheme(null);
+              setActiveSectionSubjectRef(null);
+            }}
           />
         )}
 

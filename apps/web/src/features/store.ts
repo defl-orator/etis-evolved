@@ -223,7 +223,7 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   // Расписание
   showWindows: true,
   showCustomPairWindows: true,
-  hideDaysOff: false,
+  hideDaysOff: true,
   mergeDaysOff: true,
   dimPastPairs: false,
   datesOnLeft: false,

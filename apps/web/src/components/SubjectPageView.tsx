@@ -35,6 +35,8 @@ interface SubjectPageViewProps {
   timetable?: ITimeTable;
   demoMode?: boolean;
   onOpenEval?: (url: string, title: string, subtitle?: string) => void;
+  onThemeChange?: (theme: { href: string; title: string } | null) => void;
+  popThemeSignal?: number;
   onBack: () => void;
 }
 
@@ -225,6 +227,8 @@ export function SubjectPageView({
   timetable,
   demoMode,
   onOpenEval,
+  onThemeChange,
+  popThemeSignal,
   onBack,
 }: SubjectPageViewProps) {
   const rootHref = pair?.subjectLink ?? initialHref;
@@ -240,6 +244,21 @@ export function SubjectPageView({
   useEffect(() => {
     setHrefStack(rootHref ? [{ href: rootHref, title: fallbackTitle }] : []);
   }, [rootHref, fallbackTitle]);
+
+  useEffect(() => {
+    if (!popThemeSignal) return;
+    setHrefStack((prev) => (prev.length > 1 ? prev.slice(0, -1) : prev));
+  }, [popThemeSignal]);
+
+  useEffect(() => {
+    if (!onThemeChange) return;
+    if (hrefStack.length > 1) {
+      const top = hrefStack[hrefStack.length - 1];
+      onThemeChange({ href: top.href, title: top.title || 'Тема' });
+    } else {
+      onThemeChange(null);
+    }
+  }, [hrefStack, onThemeChange]);
 
   const currentEntry = hrefStack[hrefStack.length - 1];
   const currentHref = currentEntry?.href;
