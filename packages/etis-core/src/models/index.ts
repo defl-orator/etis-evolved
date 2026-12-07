@@ -205,6 +205,12 @@ export interface GenericEtisPage {
   blocks: GenericPageBlock[];
 }
 
+export interface ExtraNavLink {
+  title: string;
+  href: string;
+  rawHref: string;
+}
+
 export interface StudentInfo {
   name: string;
   group: string;
@@ -216,6 +222,8 @@ export interface StudentInfo {
   email: string;
   announceCount?: number;
   messageCount?: number;
+  availablePages?: string[];
+  extraNavLinks?: ExtraNavLink[];
 }
 
 export interface DiaryNote {

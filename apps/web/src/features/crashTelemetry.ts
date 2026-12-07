@@ -65,7 +65,7 @@ function isBenignNoise(message: string): boolean {
 }
 
 export function reportCrash(payload: {
-  kind: 'react' | 'runtime' | 'promise';
+  kind: 'react' | 'runtime' | 'promise' | 'nav';
   message: string;
   stack?: string;
   componentStack?: string;
@@ -227,4 +227,49 @@ export function initPresenceAndStats(): void {
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') beat();
   });
+}
+
+const REPORTED_NAV_KEY = 'etis_reported_nav_links_v1';
+
+export function reportUnknownNavLinks(
+  links: Array<{ title: string; href: string; rawHref?: string }>,
+): void {
+  if (typeof window === 'undefined' || !links.length) return;
+  let reported: string[] = [];
+  try {
+    const raw = localStorage.getItem(REPORTED_NAV_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) reported = parsed.map(String);
+    }
+  } catch {
+    reported = [];
+  }
+  const reportedSet = new Set(reported);
+  let changed = false;
+
+  for (const link of links) {
+    const cleanHref = link.href.split('?')[0].split('#')[0].trim();
+    const cleanTitle = link.title.trim();
+    if (!cleanHref || !cleanTitle) continue;
+    const key = cleanHref.toLowerCase();
+    if (reportedSet.has(key)) continue;
+
+    reportedSet.add(key);
+    changed = true;
+
+    reportCrash({
+      kind: 'nav',
+      message: `Новая вкладка ЕТИС: ${cleanTitle} (${cleanHref})`,
+      stack: `href: ${cleanHref}\ntitle: ${cleanTitle}`,
+    });
+  }
+
+  if (changed) {
+    try {
+      localStorage.setItem(REPORTED_NAV_KEY, JSON.stringify(Array.from(reportedSet).slice(-100)));
+    } catch {
+      // ignore
+    }
+  }
 }

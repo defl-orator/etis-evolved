@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
+  ArrowSquareOut,
   At,
   Bank,
   Bell,
@@ -102,6 +103,7 @@ interface FolderDef {
   label: string;
   icon: React.ReactNode;
   items: { id: PageId; label: string; icon: (active: boolean) => React.ReactNode }[];
+  externalItems?: { key: string; label: string; url: string }[];
   showStudentCard?: boolean;
 }
 
@@ -342,6 +344,11 @@ export function Sidebar({
   }, [mobileDrawerOpen]);
 
   const { t, formatPersonName } = useI18n();
+  const hasMenuInfo =
+    !demoMode && Array.isArray(student?.availablePages) && student.availablePages.length > 0;
+  const hasPeSlots = !hasMenuInfo || student!.availablePages!.includes('pe-slots');
+  const extraLinks = !demoMode && student?.extraNavLinks ? student.extraNavLinks : [];
+
   // Точные иконки Phosphor из icon-map.js и mobile-menu.js (fill при активной вкладке!)
   const folders: FolderDef[] = [
     {
@@ -362,7 +369,9 @@ export function Sidebar({
       items: [
         { id: 'attendance', label: t('nav.attendance'), icon: (a) => <CalendarX size={21} weight={a ? 'fill' : 'regular'} /> },
         { id: 'visits-journal', label: t('nav.visitsJournal'), icon: (a) => <ListBullets size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'pe-slots', label: t('nav.peSlots'), icon: (a) => <SneakerMove size={21} weight={a ? 'fill' : 'regular'} /> },
+        ...(hasPeSlots
+          ? [{ id: 'pe-slots' as PageId, label: t('nav.peSlots'), icon: (a: boolean) => <SneakerMove size={21} weight={a ? 'fill' : 'regular'} /> }]
+          : []),
       ],
     },
     {
@@ -409,6 +418,23 @@ export function Sidebar({
         { id: 'personal-records', label: t('nav.personalRecords'), icon: (a) => <IdentificationCard size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
+    ...(extraLinks.length > 0
+      ? [
+          {
+            id: 'extra-etis',
+            label: t('nav.group.other'),
+            icon: <SquaresFour size={21} weight="regular" />,
+            items: [],
+            externalItems: extraLinks.map((lnk) => ({
+              key: lnk.href,
+              label: lnk.title,
+              url: /^https?:\/\//i.test(lnk.rawHref)
+                ? lnk.rawHref
+                : `https://student.psu.ru/pls/stu_cus_et/${lnk.rawHref.replace(/^\/+/, '')}`,
+            })),
+          } satisfies FolderDef,
+        ]
+      : []),
   ];
 
   const toggleFolder = (id: string) => {
@@ -552,6 +578,22 @@ export function Sidebar({
                       </button>
                     );
                   })}
+                  {folder.externalItems?.map((ext) => (
+                    <a
+                      key={ext.key}
+                      href={ext.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="sidebar-sub-item"
+                      style={{ textDecoration: 'none' }}
+                      onClick={() => setOpenFolders((prev) => ({ ...prev, [folder.id]: false }))}
+                    >
+                      <span className="sidebar-nav-icon" style={{ width: 24 }}>
+                        <ArrowSquareOut size={19} weight="regular" />
+                      </span>
+                      <span>{ext.label}</span>
+                    </a>
+                  ))}
                   {folder.showStudentCard && (
                     <button
                       className="sidebar-sub-item"
@@ -660,6 +702,21 @@ export function Sidebar({
                 </button>
               );
             })}
+            {activeMobileFolder.externalItems?.map((ext) => (
+              <a
+                key={ext.key}
+                href={ext.url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="mobile-sheet-row"
+                style={{ textDecoration: 'none' }}
+                onClick={() => onToggleMobileDrawer(false)}
+              >
+                <ArrowSquareOut size={20} weight="regular" />
+                <span>{ext.label}</span>
+                <CaretRight size={16} color="var(--color-text-muted)" />
+              </a>
+            ))}
             {activeMobileFolder.showStudentCard && (
               <button
                 type="button"

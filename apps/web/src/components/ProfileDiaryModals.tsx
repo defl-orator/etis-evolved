@@ -2435,12 +2435,18 @@ export function ProfileModal({
                                   <span
                                     className="sync-device-badge"
                                     style={{
-                                      background: 'rgba(255, 59, 48, 0.14)',
-                                      color: 'var(--color-red)',
+                                      background:
+                                        cr.kind === 'nav'
+                                          ? 'var(--color-accent-active)'
+                                          : 'rgba(255, 59, 48, 0.14)',
+                                      color:
+                                        cr.kind === 'nav'
+                                          ? 'var(--color-accent-primary)'
+                                          : 'var(--color-red)',
                                       fontSize: '0.72rem',
                                     }}
                                   >
-                                    {cr.kind.toUpperCase()} ×{cr.count}
+                                    {cr.kind === 'nav' ? 'НОВАЯ ВКЛАДКА' : cr.kind.toUpperCase()} ×{cr.count}
                                   </span>
                                   <span className="muted" style={{ fontSize: '0.76rem' }}>
                                     {formatDeviceDate(cr.lastSeen)}

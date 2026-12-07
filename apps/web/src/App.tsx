@@ -78,6 +78,7 @@ import {
   DEMO_STUDENT,
 } from './features/demoData';
 import { emitPush, subscribePush, type PushToast } from './features/push';
+import { reportUnknownNavLinks } from './features/crashTelemetry';
 import { getLastCloudSyncTs, pullCloudSync, pushCloudSync } from './features/cloudSync';
 import { LoginPage } from './components/LoginPage';
 import type { GlobalSearchItem } from './components/GlobalSearchModal';
@@ -1119,6 +1120,12 @@ export function App() {
       });
     }
   }, [marksQuery.data, marksQuery.isPlaceholderData, demoMode, localData.settings.notifyMarks]);
+
+  useEffect(() => {
+    if (!demoMode && student.extraNavLinks && student.extraNavLinks.length > 0) {
+      reportUnknownNavLinks(student.extraNavLinks);
+    }
+  }, [demoMode, student.extraNavLinks]);
 
   useEffect(() => {
     if (timetableQuery.data?.student) {

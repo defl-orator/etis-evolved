@@ -612,7 +612,7 @@ export function revokeMcpToken(): Promise<{ revoked: boolean }> {
 
 export interface CrashReportEntry {
   id: string;
-  kind: 'react' | 'runtime' | 'promise';
+  kind: 'react' | 'runtime' | 'promise' | 'nav';
   message: string;
   stack?: string;
   componentStack?: string;

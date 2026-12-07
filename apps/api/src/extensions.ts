@@ -1818,7 +1818,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   /* ==================== 9. ТЕЛЕМЕТРИЯ КРАШЕЙ (ОБЕЗЛИЧЕННАЯ, БЕЗ PII) ==================== */
   interface CrashReportEntry {
     id: string;
-    kind: 'react' | 'runtime' | 'promise';
+    kind: 'react' | 'runtime' | 'promise' | 'nav';
     message: string;
     stack?: string;
     componentStack?: string;
@@ -1852,7 +1852,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
     const rawKind = String(body.kind ?? 'runtime');
     const kind: CrashReportEntry['kind'] =
-      rawKind === 'react' || rawKind === 'promise' ? rawKind : 'runtime';
+      rawKind === 'react' || rawKind === 'promise' || rawKind === 'nav' ? rawKind : 'runtime';
     const stack = body.stack ? String(body.stack).trim().slice(0, 2400) : undefined;
     const componentStack = body.componentStack
       ? String(body.componentStack).trim().slice(0, 1200)

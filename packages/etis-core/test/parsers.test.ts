@@ -12,6 +12,7 @@ import {
   parseFeedbackPage,
   parseMarksDiplomaPage,
   parseMarksRatingPage,
+  parseMenu,
   parsePortfolioPage,
   parsePublicTimetableHtml,
   parseSessionHistory,
@@ -489,5 +490,28 @@ describe('@etis-pwa/core parsers & helpers', () => {
     assert.equal(diff.scheduleChanges[0].kind, 'updated');
     assert.equal(diff.newAnnounces.length, 1);
     assert.equal(diff.newMessages.length, 1);
+  });
+
+  it('detects available pages and unknown extra nav links in parseMenu', () => {
+    const html = `
+      <div class="span12">Иванов Иван (01.01.2004 г.р.)\nИТ\nочная\n2023</div>
+      <div class="span3">
+        <ul class="nav">
+          <li><a href="stu.timetable">Мое расписание</a></li>
+          <li><a href="stu.signs">Мои оценки</a></li>
+          <li><a href="stu_ann.announces">Объявления (2)</a></li>
+          <li><a href="stu.starosta?p_grp=123">Журнал старосты</a></li>
+          <li><a href="stu.logout">Выход</a></li>
+        </ul>
+      </div>
+    `;
+    const info = parseMenu(html);
+    assert.equal(info.announceCount, 2);
+    assert.ok(info.availablePages?.includes('timetable'));
+    assert.ok(info.availablePages?.includes('marks'));
+    assert.equal(info.availablePages?.includes('pe-slots'), false);
+    assert.equal(info.extraNavLinks?.length, 1);
+    assert.equal(info.extraNavLinks?.[0].href, 'stu.starosta');
+    assert.equal(info.extraNavLinks?.[0].title, 'Журнал старосты');
   });
 });
