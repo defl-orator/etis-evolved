@@ -1242,18 +1242,6 @@ export function ProfileModal({
   const localNotifsCount = (localData.notificationsHistory ?? []).length;
   const localTimeSpentMin = Math.round((localData.timeSpentSec ?? 0) / 60);
   const localExtCalsCount = (localData.externalCalendars ?? []).length;
-  const localQuickLoginCount = (() => {
-    try {
-      const raw = localStorage.getItem('etis_evolved_saved_accounts_v1');
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed.length;
-      }
-    } catch {
-      // ignore
-    }
-    return localStorage.getItem('etis_evolved_last_login') ? 1 : 0;
-  })();
   const localDiplomaVal = (() => {
     const raw = localData.diplomaGpa;
     if (!raw) return overallGpa > 0 ? overallGpa.toFixed(2) : 'Нет';
@@ -2060,27 +2048,6 @@ export function ProfileModal({
                       className="round-icon-btn danger"
                       onClick={() => onRestoreData({ ...localData, externalCalendars: [], icsEvents: [] })}
                       title="Удалить внешние календари"
-                    >
-                      <Trash size={16} />
-                    </button>
-                  )}
-                </div>
-
-                <div className="modal-row">
-                  <div>
-                    <div className="modal-row-title">Данные быстрого входа</div>
-                    {renderSyncIndicator(localQuickLoginCount, undefined, false)}
-                  </div>
-                  {localQuickLoginCount > 0 && (
-                    <button
-                      type="button"
-                      className="round-icon-btn danger"
-                      onClick={() => {
-                        localStorage.removeItem('etis_evolved_last_login');
-                        localStorage.removeItem('etis_evolved_saved_accounts_v1');
-                        emitPush('Данные быстрого входа очищены', undefined, 'info');
-                      }}
-                      title="Очистить сохранённый логин"
                     >
                       <Trash size={16} />
                     </button>

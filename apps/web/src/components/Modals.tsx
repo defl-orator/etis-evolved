@@ -810,17 +810,6 @@ export function SettingsModal({
 
               <div className="modal-row">
                 <div>
-                  <div className="modal-row-title">Быстрый вход</div>
-                  <div className="modal-row-sub">Автоматический вход без ввода пароля при запуске</div>
-                </div>
-                <IosToggle
-                  checked={settings.quickLogin}
-                  onChange={(v) => onUpdateSettings({ quickLogin: v })}
-                />
-              </div>
-
-              <div className="modal-row">
-                <div>
                   <div className="modal-row-title">Отправлять отчёты о сбоях</div>
                   <div className="modal-row-sub">Только технические данные об ошибках, без личной информации</div>
                 </div>
@@ -1202,16 +1191,6 @@ export function SettingsModal({
                 </div>
                 <p className="study-guide-p">
                   Перейдите в раздел «Профиль» ➔ «Мои данные» ➔ включите синхронизацию. Все ваши заметки, пары и цветовые темы будут мгновенно переноситься на другие устройства.
-                </p>
-              </div>
-
-              <div className="study-guide-card">
-                <div className="study-guide-head">
-                  <SignIn size={21} color="var(--color-accent-primary)" />
-                  <span>Быстрый вход без пароля</span>
-                </div>
-                <p className="study-guide-p">
-                  Откройте «Настройки» ➔ «Общие» ➔ включите «Быстрый вход» и сохраните логин. При следующем запуске появится кнопка входа в один клик.
                 </p>
               </div>
 

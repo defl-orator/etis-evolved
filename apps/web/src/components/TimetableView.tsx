@@ -931,9 +931,29 @@ export function TimetableView({
             .filter((n) => !n.done && n.isoDate)
             .map((n) => n.isoDate as string),
         );
-        const weekPairDatesSet = new Set(
+        const weekPairDatesSet = new Set<string>(
           enrichedDays.filter((d) => d.pairs.length > 0 && d.isoDate).map((d) => d.isoDate as string),
         );
+        // Подтягиваем все закэшированные недели из localStorage, чтобы точки отображались на всём календаре
+        try {
+          for (let i = 0; i < localStorage.length; i += 1) {
+            const key = localStorage.key(i);
+            if (!key || !key.startsWith('etis_offline_cache_v1:week:')) continue;
+            if (key.endsWith(':week:current') || key.endsWith(':week:latest')) continue;
+            const raw = localStorage.getItem(key);
+            if (!raw) continue;
+            const parsed = JSON.parse(raw) as { data?: { timetable?: ITimeTable } };
+            const cachedDays = parsed?.data?.timetable?.days;
+            if (!Array.isArray(cachedDays)) continue;
+            for (const cd of cachedDays) {
+              if (cd?.isoDate && Array.isArray(cd.pairs) && cd.pairs.length > 0) {
+                weekPairDatesSet.add(cd.isoDate);
+              }
+            }
+          }
+        } catch {
+          // ignore localStorage parse issues
+        }
 
         // Опорный понедельник текущей открытой недели для прыжка на любую дату месяца
         const firstIsoDay = enrichedDays.find((d) => d.isoDate);
@@ -1000,8 +1020,8 @@ export function TimetableView({
 
         return (
           <>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <div className="segmented-capsule" ref={dayTabsRef} style={{ padding: 4, flex: 1, minWidth: 0 }}>
+            <div className="semester-outer-capsule">
+              <div className="semester-inner-track" ref={dayTabsRef}>
                 {enrichedDays.map((d, idx) => {
                   const shortName = d.weekday.slice(0, 2);
                   const active = idx === selectedDayIndex;
@@ -1010,7 +1030,7 @@ export function TimetableView({
                     <div key={d.weekday} style={{ display: 'contents' }}>
                       {showSep && <span className="tab-sep" />}
                       <button
-                        className={`segment-btn ${active ? 'active' : ''}`}
+                        className={`semester-seg-btn ${active ? 'active' : ''}`}
                         style={{ padding: '7px 6px', fontSize: '0.84rem' }}
                         onClick={() => setSelectedDayIndex(idx)}
                       >
@@ -1023,15 +1043,16 @@ export function TimetableView({
                   );
                 })}
               </div>
-              <button
-                type="button"
-                className={`round-icon-btn ${monthCalOpen ? 'active' : ''}`}
-                style={{ flexShrink: 0, width: 38, height: 38 }}
-                onClick={() => setMonthCalOpen((v) => !v)}
-                title="Календарь месяца"
-              >
-                <CalendarDots size={18} weight={monthCalOpen ? 'fill' : 'regular'} />
-              </button>
+              <div className="semester-actions-inner-pill single">
+                <button
+                  type="button"
+                  className={monthCalOpen ? 'active' : ''}
+                  onClick={() => setMonthCalOpen((v) => !v)}
+                  title="Календарь месяца"
+                >
+                  <CalendarDots size={17} weight={monthCalOpen ? 'fill' : 'regular'} />
+                </button>
+              </div>
             </div>
 
             {monthCalOpen && (

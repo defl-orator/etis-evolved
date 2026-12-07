@@ -1251,7 +1251,6 @@ export async function pullCloudSync(
           notifyReminders: true,
           generateQrCode: true,
           screenshotWatermark: false,
-          quickLogin: true,
           compactMode: false,
           crashReportsEnabled: true,
           language: 'ru',

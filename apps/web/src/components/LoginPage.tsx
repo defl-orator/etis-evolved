@@ -21,65 +21,6 @@ import {
 import { recoverPassword } from '../api/client';
 import { LANGUAGE_OPTIONS, useI18n } from '../features/i18n';
 
-const SAVED_ACCOUNTS_KEY = 'etis_evolved_saved_accounts_v1';
-
-interface SavedAccountItem {
-  email: string;
-  lastUsed: number;
-}
-
-function readSavedAccounts(): SavedAccountItem[] {
-  try {
-    const raw = localStorage.getItem(SAVED_ACCOUNTS_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) {
-        return parsed.filter(
-          (a): a is SavedAccountItem => Boolean(a && typeof a.email === 'string' && a.email.trim()),
-        );
-      }
-    }
-    const last = localStorage.getItem('etis_evolved_last_login');
-    if (last && last.trim()) {
-      return [{ email: last.trim(), lastUsed: Date.now() }];
-    }
-  } catch {
-    // ignore
-  }
-  return [];
-}
-
-function saveAccountEmail(email: string): SavedAccountItem[] {
-  const clean = email.trim();
-  if (!clean) return readSavedAccounts();
-  const next: SavedAccountItem[] = [
-    { email: clean, lastUsed: Date.now() },
-    ...readSavedAccounts().filter((a) => a.email.toLowerCase() !== clean.toLowerCase()),
-  ].slice(0, 5);
-  try {
-    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
-    localStorage.setItem('etis_evolved_last_login', clean);
-  } catch {
-    // ignore
-  }
-  return next;
-}
-
-function removeSavedAccount(email: string): SavedAccountItem[] {
-  const next = readSavedAccounts().filter((a) => a.email.toLowerCase() !== email.toLowerCase());
-  try {
-    localStorage.setItem(SAVED_ACCOUNTS_KEY, JSON.stringify(next));
-    if (next.length === 0) {
-      localStorage.removeItem('etis_evolved_last_login');
-    } else {
-      localStorage.setItem('etis_evolved_last_login', next[0].email);
-    }
-  } catch {
-    // ignore
-  }
-  return next;
-}
-
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
@@ -89,7 +30,6 @@ interface LoginPageProps {
   onLogin: (username: string, password: string) => Promise<void>;
   onEnterDemo: () => void;
   onOpenGuestSearch: () => void;
-  quickLoginEnabled?: boolean;
   sessionNotice?: string | null;
 }
 
@@ -120,22 +60,14 @@ export function LoginPage({
   onLogin,
   onEnterDemo,
   onOpenGuestSearch,
-  quickLoginEnabled = true,
   sessionNotice,
 }: LoginPageProps) {
   const { lang, setLang, t } = useI18n();
   const [mode, setMode] = useState<'login' | 'recover'>('login');
-  const [savedAccounts, setSavedAccounts] = useState<SavedAccountItem[]>(() =>
-    quickLoginEnabled ? readSavedAccounts() : [],
-  );
-  const [username, setUsername] = useState(() =>
-    quickLoginEnabled ? (readSavedAccounts()[0]?.email ?? '') : '',
-  );
+  const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const passwordInputRef = useRef<HTMLInputElement | null>(null);
-  const [recoverEmail, setRecoverEmail] = useState(() =>
-    quickLoginEnabled ? (readSavedAccounts()[0]?.email ?? '') : '',
-  );
+  const [recoverEmail, setRecoverEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const cornerRef = useRef<HTMLDivElement | null>(null);
@@ -209,9 +141,6 @@ export function LoginPage({
     setError(null);
     setSuccessMsg(null);
     try {
-      if (quickLoginEnabled) {
-        setSavedAccounts(saveAccountEmail(username.trim()));
-      }
       await onLogin(username.trim(), password);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Не удалось войти в ЕТИС');
@@ -408,45 +337,6 @@ export function LoginPage({
         {mode === 'login' ? (
           <form onSubmit={handleSubmit} className="login-right-col">
             <div className="login-inputs-stack">
-              {quickLoginEnabled && savedAccounts.length > 0 && (
-                <div className="login-quick-accounts">
-                  {savedAccounts.map((acc) => {
-                    const selected = acc.email.toLowerCase() === username.trim().toLowerCase();
-                    return (
-                      <div
-                        key={acc.email}
-                        className={`login-quick-chip ${selected ? 'active' : ''}`}
-                      >
-                        <button
-                          type="button"
-                          className="login-quick-chip-btn"
-                          onClick={() => {
-                            setUsername(acc.email);
-                            window.setTimeout(() => passwordInputRef.current?.focus(), 20);
-                          }}
-                          title="Быстрый выбор аккаунта"
-                        >
-                          <UserCircle size={15} weight="duotone" />
-                          <span>{acc.email}</span>
-                        </button>
-                        <button
-                          type="button"
-                          className="login-quick-chip-del"
-                          onClick={() => {
-                            const updated = removeSavedAccount(acc.email);
-                            setSavedAccounts(updated);
-                            if (selected) setUsername(updated[0]?.email ?? '');
-                          }}
-                          title="Удалить сохранённый логин"
-                        >
-                          <X size={12} />
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
-
               <div className="login-underline-field">
                 <input
                   type="text"

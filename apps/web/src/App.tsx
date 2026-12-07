@@ -1818,7 +1818,6 @@ export function App() {
           onLogin={handleLogin}
           onEnterDemo={handleEnterDemo}
           onOpenGuestSearch={() => setGuestSearchOpen(true)}
-          quickLoginEnabled={localData.settings.quickLogin}
           sessionNotice={sessionNotice}
         />
         {guestSearchOpen && (

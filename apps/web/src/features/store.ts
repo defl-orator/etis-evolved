@@ -36,7 +36,6 @@ export interface RebornSettings {
   notifyReminders: boolean;
   generateQrCode: boolean;
   screenshotWatermark: boolean;
-  quickLogin: boolean;
   compactMode: boolean;
   crashReportsEnabled: boolean;
   language: AppLanguage;
@@ -214,7 +213,6 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   notifyReminders: true,
   generateQrCode: true,
   screenshotWatermark: false,
-  quickLogin: true,
   compactMode: false,
   crashReportsEnabled: true,
   language: 'ru',
