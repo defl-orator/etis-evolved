@@ -19,7 +19,7 @@ import {
   type EtisMcpSnapshot,
   type ISessionMarks,
 } from '@etis-pwa/core';
-import { fetchEtisPage, pingEtisSession, postEtisForm } from './etis-client.ts';
+import { fetchEtisPage, loginToEtis, pingEtisSession, postEtisForm } from './etis-client.ts';
 import { kvDelete, kvGet, kvPut, sha256Hex, type WorkerBindings } from './kv.ts';
 
 const SESSION_COOKIE = 'etis_session';
@@ -34,6 +34,87 @@ interface McpTokenRecord {
   maskedToken: string;
   createdAt: number;
   lastUsedAt?: number;
+  /** Зашифрованные самим Bearer-токеном (AES-GCM-256) логин и пароль для автопродления сессии */
+  encryptedCreds?: string;
+}
+
+function bytesToBase64(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return btoa(bin);
+}
+
+function base64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+async function deriveMcpCredKey(rawToken: string, salt: Uint8Array): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(rawToken),
+    { name: 'HKDF' },
+    false,
+    ['deriveKey'],
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: salt as BufferSource,
+      info: enc.encode('etis-evolved-mcp-relogin-v1'),
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+export async function encryptMcpCredentials(
+  rawToken: string,
+  login: string,
+  password: string,
+): Promise<string> {
+  const salt = new Uint8Array(16);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(salt);
+  crypto.getRandomValues(iv);
+  const key = await deriveMcpCredKey(rawToken, salt);
+  const plaintext = new TextEncoder().encode(JSON.stringify({ login, password }));
+  const cipherBuf = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, plaintext);
+  return `v1.${bytesToBase64(salt)}.${bytesToBase64(iv)}.${bytesToBase64(new Uint8Array(cipherBuf))}`;
+}
+
+export async function decryptMcpCredentials(
+  rawToken: string,
+  blob: string,
+): Promise<{ login: string; password: string } | null> {
+  try {
+    const parts = blob.split('.');
+    if (parts.length !== 4 || parts[0] !== 'v1') return null;
+    const salt = base64ToBytes(parts[1]);
+    const iv = base64ToBytes(parts[2]);
+    const cipher = base64ToBytes(parts[3]);
+    const key = await deriveMcpCredKey(rawToken, salt);
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource },
+      key,
+      cipher as BufferSource,
+    );
+    const parsed = JSON.parse(new TextDecoder().decode(plainBuf)) as {
+      login?: unknown;
+      password?: unknown;
+    };
+    if (typeof parsed.login !== 'string' || typeof parsed.password !== 'string') return null;
+    if (!parsed.login.trim() || !parsed.password) return null;
+    return { login: parsed.login.trim(), password: parsed.password };
+  } catch {
+    return null;
+  }
 }
 
 interface JsonRpcRequest {
@@ -761,6 +842,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
           studentName: record.studentName,
           createdAt: record.createdAt,
           lastUsedAt: record.lastUsedAt ?? null,
+          autoRelogin: Boolean(record.encryptedCreds),
         },
       });
     } catch {
@@ -774,8 +856,37 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
       return c.json({ ok: false, error: 'Сначала войдите в аккаунт ЕТИС' }, 401);
     }
 
+    const reqBody = await c.req
+      .json<{ autoRelogin?: boolean; login?: string; password?: string }>()
+      .catch(() => ({} as { autoRelogin?: boolean; login?: string; password?: string }));
+    const wantAutoRelogin = Boolean(reqBody?.autoRelogin);
+    const reloginLogin = typeof reqBody?.login === 'string' ? reqBody.login.trim() : '';
+    const reloginPassword = typeof reqBody?.password === 'string' ? reqBody.password : '';
+
+    if (wantAutoRelogin && (!reloginLogin || !reloginPassword)) {
+      return c.json(
+        { ok: false, error: 'Для автопродления укажите Email и пароль ЕТИС' },
+        400,
+      );
+    }
+
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.timetable', session);
+      let activeCookie = session;
+      if (wantAutoRelogin) {
+        const loginRes = await loginToEtis(reloginLogin, reloginPassword);
+        if (!loginRes.ok || !loginRes.cookieHeader) {
+          return c.json(
+            {
+              ok: false,
+              error: loginRes.error || 'Неверный логин или пароль ЕТИС для автопродления',
+            },
+            401,
+          );
+        }
+        activeCookie = loginRes.cookieHeader;
+      }
+
+      const { html, unauthorized } = await fetchEtisPage('stu.timetable', activeCookie);
       if (unauthorized) {
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла — войдите заново' }, 401);
       }
@@ -792,12 +903,16 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
       const tokenHash = await sha256Hex(token);
       const maskedToken = maskMcpToken(token);
       const now = Date.now();
+      const encryptedCreds = wantAutoRelogin
+        ? await encryptMcpCredentials(token, reloginLogin, reloginPassword)
+        : undefined;
 
       const record: McpTokenRecord = {
-        cookieHeader: session,
+        cookieHeader: activeCookie,
         studentName: student.name || 'Студент ПГНИУ',
         maskedToken,
         createdAt: now,
+        ...(encryptedCreds ? { encryptedCreds } : {}),
       };
       await kvPut(c.env, `${MCP_TOKEN_PREFIX}${tokenHash}`, JSON.stringify(record));
 
@@ -816,6 +931,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
           maskedToken,
           studentName: record.studentName,
           createdAt: now,
+          autoRelogin: Boolean(encryptedCreds),
         },
       });
     } catch (err) {
@@ -947,6 +1063,34 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
       return c.json({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error: invalid JSON' } }, 400);
     }
 
+    const runToolWithAutoRelogin = async (
+      toolName: string,
+      toolArgs: Record<string, unknown>,
+    ) => {
+      try {
+        return await runMcpTool(toolName, toolArgs, tokenHash, record, c.env);
+      } catch (err) {
+        if (!(err instanceof EtisSessionExpiredError) || !record.encryptedCreds) {
+          throw err;
+        }
+        const creds = await decryptMcpCredentials(rawToken, record.encryptedCreds);
+        if (!creds) {
+          throw new Error(
+            'Не удалось расшифровать данные автопродления. Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+          );
+        }
+        const relogin = await loginToEtis(creds.login, creds.password);
+        if (!relogin.ok || !relogin.cookieHeader) {
+          throw new Error(
+            'Автопродление сессии ЕТИС не удалось (возможно, изменился пароль). Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+          );
+        }
+        record.cookieHeader = relogin.cookieHeader;
+        await kvPut(c.env, tokenKey, JSON.stringify(record));
+        return await runMcpTool(toolName, toolArgs, tokenHash, record, c.env);
+      }
+    };
+
     const handleSingle = async (req: JsonRpcRequest): Promise<Record<string, unknown> | null> => {
       const id = req.id !== undefined ? req.id : null;
       const isNotification = req.id === undefined;
@@ -999,7 +1143,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
         }
 
         try {
-          const out = await runMcpTool(toolName, toolArgs, tokenHash, record, c.env);
+          const out = await runToolWithAutoRelogin(toolName, toolArgs);
           record.lastUsedAt = Date.now();
           await kvPut(c.env, tokenKey, JSON.stringify(record));
           return {
@@ -1052,7 +1196,9 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
           return { jsonrpc: '2.0', id, error: { code: -32602, message: `Unknown resource URI: ${uri}` } };
         }
         try {
-          const out = await runMcpTool(mapped, {}, tokenHash, record, c.env);
+          const out = await runToolWithAutoRelogin(mapped, {});
+          record.lastUsedAt = Date.now();
+          await kvPut(c.env, tokenKey, JSON.stringify(record));
           return {
             jsonrpc: '2.0',
             id,

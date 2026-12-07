@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { app } from '../src/app.ts';
 import { kvPut, sha256Hex } from '../src/kv.ts';
-import { formatCurrentMarksForMcp } from '../src/mcp.ts';
+import { formatCurrentMarksForMcp, encryptMcpCredentials, decryptMcpCredentials } from '../src/mcp.ts';
 
 describe('Remote MCP endpoint (/mcp)', () => {
   it('returns discovery info on GET /mcp and 401 without Bearer token on POST /mcp', async () => {
@@ -116,5 +116,19 @@ describe('Remote MCP endpoint (/mcp)', () => {
     const res = await app.request('http://localhost/app/non-existent-route-xyz');
     assert.equal(res.status, 404);
     assert.equal(res.headers.get('x-robots-tag'), 'noindex, nofollow');
+  });
+
+  it('encrypts and decrypts MCP auto-relogin credentials exclusively with the Bearer token', async () => {
+    const token = 'etis_mcp_test_secret_token_1234567890';
+    const blob = await encryptMcpCredentials(token, 'student@psu.ru', 's3cr3t!');
+    assert.ok(blob.startsWith('v1.'));
+    assert.ok(!blob.includes('student@psu.ru'));
+    assert.ok(!blob.includes('s3cr3t!'));
+
+    const decrypted = await decryptMcpCredentials(token, blob);
+    assert.deepEqual(decrypted, { login: 'student@psu.ru', password: 's3cr3t!' });
+
+    const wrong = await decryptMcpCredentials('etis_mcp_wrong_token_0000000000', blob);
+    assert.equal(wrong, null);
   });
 });

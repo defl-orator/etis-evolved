@@ -228,6 +228,15 @@ export function ProfileModal({
   const [mcpStatus, setMcpStatus] = useState<McpTokenStatus | null>(null);
   const [mcpCreatedToken, setMcpCreatedToken] = useState<string | null>(null);
   const [mcpBusy, setMcpBusy] = useState(false);
+  const [mcpAutoRelogin, setMcpAutoRelogin] = useState(false);
+  const [mcpLoginInput, setMcpLoginInput] = useState(() => {
+    try {
+      return localStorage.getItem('etis_evolved_last_login') || '';
+    } catch {
+      return '';
+    }
+  });
+  const [mcpPasswordInput, setMcpPasswordInput] = useState('');
   const [mcpError, setMcpError] = useState<string | null>(null);
   const [copiedMcpPart, setCopiedMcpPart] = useState<'url' | 'token' | 'config' | null>(null);
 
@@ -321,19 +330,39 @@ export function ProfileModal({
   };
 
   const handleCreateMcpToken = async () => {
+    if (mcpAutoRelogin && (!mcpLoginInput.trim() || !mcpPasswordInput)) {
+      setMcpError('Для автопродления укажите Email и пароль ЕТИС');
+      return;
+    }
     setMcpBusy(true);
     setMcpError(null);
     try {
-      const res = await createMcpToken();
+      const res = await createMcpToken(
+        mcpAutoRelogin
+          ? {
+              autoRelogin: true,
+              login: mcpLoginInput.trim(),
+              password: mcpPasswordInput,
+            }
+          : { autoRelogin: false },
+      );
       setMcpCreatedToken(res.token);
+      setMcpPasswordInput('');
       setMcpStatus({
         exists: true,
         maskedToken: res.maskedToken,
         studentName: res.studentName,
         createdAt: res.createdAt,
         lastUsedAt: null,
+        autoRelogin: res.autoRelogin,
       });
-      emitPush('MCP-токен создан', 'Скопируйте токен и добавьте в конфиг ИИ-агента', 'success');
+      emitPush(
+        'MCP-токен создан',
+        res.autoRelogin
+          ? 'Автопродление 24/7 активно — скопируйте токен в конфиг ИИ-агента'
+          : 'Скопируйте токен и добавьте в конфиг ИИ-агента',
+        'success',
+      );
     } catch (err) {
       setMcpError(err instanceof Error ? err.message : 'Не удалось создать MCP-токен');
     } finally {
@@ -2553,8 +2582,20 @@ export function ProfileModal({
                       <Robot size={21} />
                     </span>
                     <div>
-                      <div className="modal-row-title">
-                        {mcpStatus?.exists ? 'Удалённый MCP активен' : 'Подключение ИИ-агентов (MCP)'}
+                      <div className="modal-row-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span>{mcpStatus?.exists ? 'Удалённый MCP активен' : 'Подключение ИИ-агентов (MCP)'}</span>
+                        {mcpStatus?.exists && mcpStatus.autoRelogin && (
+                          <span
+                            className="sync-device-badge"
+                            style={{
+                              background: 'var(--color-green-soft)',
+                              color: 'var(--color-green)',
+                              fontSize: '0.72rem',
+                            }}
+                          >
+                            Автопродление 24/7
+                          </span>
+                        )}
                       </div>
                       <div className="modal-row-sub">
                         {mcpStatus?.exists
@@ -2584,6 +2625,38 @@ export function ProfileModal({
                     {copiedMcpPart === 'url' ? <Check size={14} /> : <Copy size={14} />}
                     <span>{copiedMcpPart === 'url' ? 'Скопировано' : 'Копировать'}</span>
                   </button>
+                </div>
+
+                <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+                    <div>
+                      <div className="modal-row-title">Автопродление сессии (24/7)</div>
+                      <div className="modal-row-sub">
+                        Автоматически перевходит в ЕТИС при истечении сессии. Логин и пароль шифруются самим MCP-токеном (AES-256) — сервер не может их расшифровать без запроса от вашего агента.
+                      </div>
+                    </div>
+                    <IosSwitch checked={mcpAutoRelogin} onChange={setMcpAutoRelogin} />
+                  </div>
+                  {mcpAutoRelogin && (
+                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
+                      <input
+                        className="input"
+                        type="text"
+                        autoComplete="username"
+                        placeholder="Email"
+                        value={mcpLoginInput}
+                        onChange={(e) => setMcpLoginInput(e.target.value)}
+                      />
+                      <input
+                        className="input"
+                        type="password"
+                        autoComplete="current-password"
+                        placeholder="Пароль"
+                        value={mcpPasswordInput}
+                        onChange={(e) => setMcpPasswordInput(e.target.value)}
+                      />
+                    </div>
+                  )}
                 </div>
 
                 <div className="modal-row">

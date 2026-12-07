@@ -577,6 +577,7 @@ export interface McpTokenStatus {
   studentName?: string;
   createdAt?: number;
   lastUsedAt?: number | null;
+  autoRelogin?: boolean;
 }
 
 export interface McpTokenCreated {
@@ -584,6 +585,7 @@ export interface McpTokenCreated {
   maskedToken: string;
   studentName: string;
   createdAt: number;
+  autoRelogin?: boolean;
 }
 
 export function fetchMcpTokenStatus(): Promise<McpTokenStatus> {
@@ -592,8 +594,15 @@ export function fetchMcpTokenStatus(): Promise<McpTokenStatus> {
   });
 }
 
-export function createMcpToken(): Promise<McpTokenCreated> {
-  return apiFetch<McpTokenCreated>('/api/mcp/token', { method: 'POST' });
+export function createMcpToken(opts?: {
+  autoRelogin?: boolean;
+  login?: string;
+  password?: string;
+}): Promise<McpTokenCreated> {
+  return apiFetch<McpTokenCreated>('/api/mcp/token', {
+    method: 'POST',
+    ...(opts ? { body: JSON.stringify(opts) } : {}),
+  });
 }
 
 export function syncMcpToken(): Promise<{ synced: boolean; updatedAt: number }> {
