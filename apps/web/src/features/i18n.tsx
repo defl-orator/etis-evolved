@@ -883,8 +883,15 @@ export function formatPersonNameForLang(name: string, lang: AppLanguage): string
 const PHRASE_DICT: Record<string, Record<Exclude<AppLanguage, 'ru'>, string>> = {
   'етис': { en: 'ETIS', es: 'ETIS', zh: 'ETIS', ar: 'ETIS' },
   'етис evolved': { en: 'ETIS EVOLVED', es: 'ETIS EVOLVED', zh: 'ETIS EVOLVED', ar: 'ETIS EVOLVED' },
+  'вых': { en: 'OFF', es: 'LIBRE', zh: '休', ar: 'عطلة' },
   'выходной': { en: 'Day off', es: 'Día libre', zh: '休息日', ar: 'يوم عطلة' },
   'выходные': { en: 'Days off', es: 'Días libres', zh: '休息日', ar: 'أيام عطلة' },
+  'загрузка...': { en: 'Loading...', es: 'Cargando...', zh: '加载中...', ar: 'جارٍ التحميل...' },
+  'проверка данных...': { en: 'Checking data...', es: 'Verificando datos...', zh: '正在检查数据...', ar: 'جارٍ التحقق من البيانات...' },
+  'подготовка расписания...': { en: 'Preparing schedule...', es: 'Preparando horario...', zh: '正在准备课表...', ar: 'جارٍ تحضير الجدول...' },
+  'загружаем кабинет...': { en: 'Loading portal...', es: 'Cargando portal...', zh: '正在加载系统...', ar: 'جارٍ تحميل البوابة...' },
+  'обновление данных...': { en: 'Updating data...', es: 'Actualizando datos...', zh: '正在更新数据...', ar: 'جارٍ تحديث البيانات...' },
+  'почти готово...': { en: 'Almost ready...', es: 'Casi listo...', zh: '即将完成...', ar: 'على وشك الانتهاء...' },
   'выход': { en: 'Sign out', es: 'Salir', zh: '退出', ar: 'خروج' },
   'выйти': { en: 'Sign out', es: 'Salir', zh: '退出登录', ar: 'تسجيل الخروج' },
   'войти': { en: 'Sign in', es: 'Entrar', zh: '登录', ar: 'دخول' },
@@ -1204,6 +1211,16 @@ function translateQuickLocal(raw: string, lang: TargetLang): string | null {
     return lang === 'zh' ? `第${wkPrefixMatch[1]}周` : `${UI_DICT[lang]['tt.week']} ${wkPrefixMatch[1]}`;
   }
 
+  // «0 пар», «1 пара», «2 пары», «5 пар»
+  const pairsCountMatch = trimmed.match(/^(\d+)\s+пар[аы]?$/i);
+  if (pairsCountMatch) {
+    const n = Number(pairsCountMatch[1]);
+    if (lang === 'en') return n === 1 ? '1 class' : `${n} classes`;
+    if (lang === 'es') return n === 1 ? '1 clase' : `${n} clases`;
+    if (lang === 'zh') return `${n} 节课`;
+    if (lang === 'ar') return n === 1 ? 'حصة واحدة' : `${n} حصص`;
+  }
+
   // «N семестр» / «Семестр N»
   const semMatch = trimmed.match(/^(\d+)\s+семестр$/i) ?? trimmed.match(/^семестр\s+(\d+)$/i);
   if (semMatch) {
@@ -1219,8 +1236,10 @@ function translateQuickLocal(raw: string, lang: TargetLang): string | null {
 }
 
 const origTextNodes = new WeakMap<Text, string>();
+const lastAppliedText = new WeakMap<Text, string>();
 const trackedTextNodes = new Set<Text>();
 const origAttrMap = new WeakMap<Element, Record<string, string>>();
+const lastAppliedAttrMap = new WeakMap<Element, Record<string, string>>();
 const trackedAttrElements = new Set<Element>();
 
 function isInsideManagedOrIgnored(node: Node | null): boolean {
@@ -1323,21 +1342,34 @@ export function I18nProvider({
     const processTextNode = (node: Text) => {
       if (isInsideManagedOrIgnored(node)) return;
       const current = node.nodeValue ?? '';
-      if (!current.trim()) return;
-
-      let orig = origTextNodes.get(node);
-      if (hasCyrillic(current)) {
-        orig = current;
-        origTextNodes.set(node, orig);
-        trackedTextNodes.add(node);
-      } else if (!orig) {
+      if (!current.trim()) {
+        origTextNodes.delete(node);
+        lastAppliedText.delete(node);
         return;
       }
+
+      const prevApplied = lastAppliedText.get(node);
+      if (current !== prevApplied) {
+        // React обновил текстовый узел сам
+        if (hasCyrillic(current)) {
+          origTextNodes.set(node, current);
+          trackedTextNodes.add(node);
+        } else {
+          // Новый текст без кириллицы (например, «12 Неделя» → «12»): сбрасываем старый кэш узла!
+          origTextNodes.delete(node);
+          lastAppliedText.delete(node);
+          return;
+        }
+      }
+
+      const orig = origTextNodes.get(node);
+      if (!orig) return;
 
       const translated = resolveAutoTranslation(orig, targetLang);
       if (translated && node.nodeValue !== translated) {
         applying = true;
         node.nodeValue = translated;
+        lastAppliedText.set(node, translated);
         applying = false;
       }
     };
@@ -1348,13 +1380,20 @@ export function I18nProvider({
         const current = el.getAttribute(attr);
         if (!current) continue;
         let saved = origAttrMap.get(el);
-        if (hasCyrillic(current)) {
-          if (!saved) {
-            saved = {};
-            origAttrMap.set(el, saved);
-            trackedAttrElements.add(el);
+        let applied = lastAppliedAttrMap.get(el);
+        if (current !== applied?.[attr]) {
+          if (hasCyrillic(current)) {
+            if (!saved) {
+              saved = {};
+              origAttrMap.set(el, saved);
+              trackedAttrElements.add(el);
+            }
+            saved[attr] = current;
+          } else {
+            if (saved) delete saved[attr];
+            if (applied) delete applied[attr];
+            continue;
           }
-          saved[attr] = current;
         }
         const orig = saved?.[attr];
         if (!orig) continue;
@@ -1362,6 +1401,11 @@ export function I18nProvider({
         if (translated && current !== translated) {
           applying = true;
           el.setAttribute(attr, translated);
+          if (!applied) {
+            applied = {};
+            lastAppliedAttrMap.set(el, applied);
+          }
+          applied[attr] = translated;
           applying = false;
         }
       }

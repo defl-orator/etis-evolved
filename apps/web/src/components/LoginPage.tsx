@@ -385,7 +385,6 @@ export function LoginPage({
                   cursor: 'pointer',
                 }}
               >
-                <span>{opt.flag}</span>
                 <span>{opt.code.toUpperCase()}</span>
               </button>
             ))}

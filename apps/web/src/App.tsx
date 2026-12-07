@@ -1772,15 +1772,22 @@ export function App() {
 
   if (authStatus === 'checking') {
     return (
-      <div className="auth-loading-screen">
-        <img
-          src="/bear-logo.png"
-          alt="ЕТИС EVOLVED"
-          className="bear-logo-img"
-          style={{ width: 52, height: 52 }}
-        />
-        <div className="muted">{loadingPhrase}</div>
-      </div>
+      <I18nProvider
+        lang={localData.settings.language ?? 'ru'}
+        showOriginalInParens={localData.settings.showOriginalInParens !== false}
+        onChangeLang={(language) => updateSettings({ language })}
+        onChangeShowOriginal={(showOriginalInParens) => updateSettings({ showOriginalInParens })}
+      >
+        <div className="auth-loading-screen">
+          <img
+            src="/bear-logo.png"
+            alt="ETIS EVOLVED"
+            className="bear-logo-img"
+            style={{ width: 52, height: 52 }}
+          />
+          <div className="muted">{loadingPhrase}</div>
+        </div>
+      </I18nProvider>
     );
   }
 

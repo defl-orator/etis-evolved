@@ -22,7 +22,6 @@ import {
   Export,
   Flag,
   Gear,
-  Globe,
   IdentificationCard,
   Info,
   Keyboard,
@@ -644,7 +643,6 @@ export function SettingsModal({
                       onClick={() => onUpdateSettings({ language: opt.code as AppLanguage })}
                     >
                       <div className="modal-row-leading">
-                        <span style={{ fontSize: 20, lineHeight: 1 }}>{opt.flag}</span>
                         <div>
                           <div className="modal-row-title">{opt.nativeLabel}</div>
                           {opt.code !== 'ru' && (
@@ -773,19 +771,16 @@ export function SettingsModal({
                 className="modal-row modal-row-clickable"
                 onClick={() => setSubView('language')}
               >
-                <div className="modal-row-leading">
-                  <Globe size={21} color="#AF52DE" />
-                  <div>
-                    <div className="modal-row-title">{t('settings.language.title')}</div>
-                    <div className="modal-row-sub">{t('settings.language.desc')}</div>
-                  </div>
+                <div>
+                  <div className="modal-row-title">{t('settings.language.title')}</div>
+                  <div className="modal-row-sub">{t('settings.language.desc')}</div>
                 </div>
                 <div
                   style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
                   data-i18n-managed="1"
                 >
                   <span style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
-                    {currentLangOption.flag} {currentLangOption.nativeLabel}
+                    {currentLangOption.nativeLabel}
                   </span>
                   <CaretRight size={16} color="var(--color-text-secondary)" />
                 </div>

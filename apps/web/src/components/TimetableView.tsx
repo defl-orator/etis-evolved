@@ -243,6 +243,7 @@ export function TimetableView({
     return idx >= 0 ? idx : 0;
   });
   const {
+    lang,
     t,
     translateWeekday,
     translateDateLabel,
@@ -810,8 +811,13 @@ export function TimetableView({
                     isHoliday && w !== selectedWeek ? 'is-holiday-week' : ''
                   }`}
                   onClick={() => onSelectWeek(w)}
+                  data-i18n-managed="1"
                 >
-                  {w === selectedWeek ? `${w} Неделя` : w}
+                  {w === selectedWeek
+                    ? lang === 'zh'
+                      ? `第${w}周`
+                      : `${w} ${t('tt.week')}`
+                    : w}
                 </button>
               </div>
             );
