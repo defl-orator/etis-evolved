@@ -1324,7 +1324,13 @@ export function TimetableView({
                               {translatePairShortType(pair.type, pair.shortType)}
                             </div>
                           </div>
-                          {displayPairNumber > 0 && <div className="pair-pos">{displayPairNumber} {t('tt.type.other').toLowerCase()}</div>}
+                          {displayPairNumber > 0 && (
+                            <div className="pair-pos" data-i18n-managed="1">
+                              {lang === 'ru'
+                                ? `${displayPairNumber} пара`
+                                : `${displayPairNumber} ${t('tt.type.other').toLowerCase()}`}
+                            </div>
+                          )}
                           <div className="pair-time">{pair.timeStart}</div>
                           {displayPairNumber === 0 && pair.timeEnd && (
                             <div className="pair-time">{pair.timeEnd}</div>
