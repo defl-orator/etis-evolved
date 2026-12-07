@@ -1040,7 +1040,7 @@ export function TimetableView({
 
         return (
           <>
-            <div className="week-bar-unified">
+            <div className="week-bar-unified day-bar-unified">
               <div className="week-capsule-inner day-capsule-inner" ref={dayTabsRef}>
                 {enrichedDays.map((d, idx) => {
                   const shortName = SHORT_DAY_LABEL[d.weekday] ?? d.weekday.slice(0, 2);

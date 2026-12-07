@@ -8491,6 +8491,10 @@ body:has(.mobile-drawer-backdrop.open) {
 }
 
 /* Месячный мини-календарь в дневном режиме расписания */
+.week-bar-unified.day-bar-unified {
+  z-index: 10;
+}
+
 .day-capsule-inner {
   justify-content: space-between;
 }

@@ -166,18 +166,122 @@ const PAIR_TYPE_TEXT_COLORS: Record<string, string> = {
   other: '#8E8E93',
 };
 
+function toMinsSafe(hm?: string): number {
+  if (!hm) return -1;
+  const m = hm.match(/(\d{1,2}):(\d{2})/);
+  if (!m) return -1;
+  return Number.parseInt(m[1], 10) * 60 + Number.parseInt(m[2], 10);
+}
+
+function getExportWindowCount(prev: ITimeTableDay['pairs'][number], curr: ITimeTableDay['pairs'][number]): number {
+  const prevEnd = toMinsSafe(prev.timeEnd) > 0 ? toMinsSafe(prev.timeEnd) : toMinsSafe(prev.timeStart) + 95;
+  const currStart = toMinsSafe(curr.timeStart);
+  if (prevEnd <= 0 || currStart <= 0) return 0;
+  const gap = currStart - prevEnd;
+  if (gap < 80) return 0;
+  return Math.max(1, Math.round(gap / 105));
+}
+
+function getOnlinePlatformInfo(url: string): { name: string; color: string } {
+  const u = url.toLowerCase();
+  if (u.includes('zoom')) return { name: 'Zoom', color: '#2D8CFF' };
+  if (u.includes('telemost')) return { name: 'Телемост', color: '#FF9500' };
+  if (u.includes('teams')) return { name: 'Teams', color: '#5856D6' };
+  if (u.includes('meet.google')) return { name: 'Meet', color: '#34C759' };
+  return { name: 'Онлайн', color: '#AF52DE' };
+}
+
+function drawPinIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(x + 7, y + 5.5, 4.5, Math.PI, 0, false);
+  ctx.bezierCurveTo(x + 11.5, y + 9, x + 7, y + 13.5, x + 7, y + 13.5);
+  ctx.bezierCurveTo(x + 7, y + 13.5, x + 2.5, y + 9, x + 2.5, y + 5.5);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + 7, y + 5.5, 1.6, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawGlobeIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(x + 7, y + 7, 5.5, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(x + 7, y + 7, 2.5, 5.5, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x + 1.8, y + 7);
+  ctx.lineTo(x + 12.2, y + 7);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawUserIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(x + 7, y + 4.3, 2.7, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + 7, y + 13.2, 4.8, Math.PI * 1.15, Math.PI * 1.85);
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawHourglassIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.moveTo(x + 2, y + 1.5);
+  ctx.lineTo(x + 10, y + 1.5);
+  ctx.lineTo(x + 6, y + 6.5);
+  ctx.lineTo(x + 10, y + 11.5);
+  ctx.lineTo(x + 2, y + 11.5);
+  ctx.lineTo(x + 6, y + 6.5);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawCoffeeIcon(ctx: CanvasRenderingContext2D, x: number, y: number, color: string) {
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.roundRect?.(x + 2, y + 4, 8, 7.5, [0, 0, 3, 3]);
+  if (!ctx.roundRect) {
+    ctx.rect(x + 2, y + 4, 8, 7.5);
+  }
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(x + 10.5, y + 7.2, 2.1, -Math.PI / 2, Math.PI / 2);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(x + 1.5, y + 12.5);
+  ctx.lineTo(x + 11, y + 12.5);
+  ctx.stroke();
+  ctx.restore();
+}
+
 /**
- * Генерирует аккуратную PNG-карточку расписания (дня или недели) в стиле ЕТИС REBORN.
- * Автоматически рассчитывает высоту каждой строки без наложений и безопасно масштабирует
- * canvas под ограничения мобильного Safari.
+ * Генерирует PNG-карточку расписания (дня или недели) 1-в-1 с реальным интерфейсом ЕТИС EVOLVED.
  */
 export async function renderScheduleToPngBlob(options: ScheduleExportOptions): Promise<Blob> {
-  const { timetable, days, scopeLabel, watermark, includeOnlineQrNote, isDark, isOled, accentPrimary } = options;
+  const { timetable, days, scopeLabel, watermark, isDark, isOled, accentPrimary } = options;
 
   const width = 760;
-  const pad = 32;
+  const pad = 28;
   const cardW = width - pad * 2;
-  const leftColW = 86;
+  const leftColW = 84;
   const rightX = pad + 18 + leftColW + 14;
   const rightMaxW = pad + cardW - 22 - rightX;
 
@@ -188,11 +292,19 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
   const mctx = measureCanvas.getContext('2d');
   if (!mctx) throw new Error('Canvas 2D недоступен');
 
+  interface MetaChip {
+    kind: 'aud' | 'online' | 'teacher';
+    text: string;
+    color?: string;
+    bold?: boolean;
+  }
+
   interface MeasuredPairLayout {
     subjLines: string[];
-    metaLines: string[];
+    metaChips: MetaChip[];
     rowH: number;
     seqNum: number;
+    windowCountBefore: number;
   }
 
   interface MeasuredDayLayout {
@@ -202,43 +314,54 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
   }
 
   const dayLayouts: MeasuredDayLayout[] = [];
-  const dayHeaderH = 50;
+  const dayHeaderH = 52;
+  const windowRowH = 44;
 
   for (const day of activeDays) {
     if (day.pairs.length === 0) {
-      dayLayouts.push({ day, pairs: [], cardH: dayHeaderH + 62 });
+      dayLayouts.push({ day, pairs: [], cardH: dayHeaderH + 74 });
       continue;
     }
 
     let seq = 0;
     const measuredPairs: MeasuredPairLayout[] = [];
-    let bodyH = 12;
+    let bodyH = 10;
 
-    for (const pair of day.pairs) {
+    for (let i = 0; i < day.pairs.length; i += 1) {
+      const pair = day.pairs[i];
+      const prevPair = i > 0 ? day.pairs[i - 1] : null;
+      const windowCountBefore = prevPair ? getExportWindowCount(prevPair, pair) : 0;
       const isConsOrExt = pair.type === 'consultation' || pair.type === 'external';
       const seqNum = isConsOrExt ? 0 : ++seq;
 
-      mctx.font = `600 17px ${FONT_FAMILY}`;
+      mctx.font = `400 16.5px ${FONT_FAMILY}`;
       const subjLines = wrapTextLines(mctx, pair.subject || 'Без названия', rightMaxW, 3);
 
-      const metaParts = [
-        pair.audience ? `${pair.audience}${pair.building ? `/${pair.building}` : ''}` : '',
-        pair.teacher || '',
-        includeOnlineQrNote && pair.onlineLink ? 'Онлайн' : '',
-      ].filter(Boolean);
-      mctx.font = `400 14.5px ${FONT_FAMILY}`;
-      const metaLines = metaParts.length > 0 ? wrapTextLines(mctx, metaParts.join('  •  '), rightMaxW, 2) : [];
+      const metaChips: MetaChip[] = [];
+      if (pair.audience) {
+        metaChips.push({
+          kind: 'aud',
+          text: `${pair.audience}${pair.building ? `/${pair.building}` : ''}`,
+        });
+      }
+      if (pair.onlineLink) {
+        const pf = getOnlinePlatformInfo(pair.onlineLink);
+        metaChips.push({ kind: 'online', text: pf.name, color: pf.color, bold: true });
+      }
+      if (pair.teacher) {
+        metaChips.push({ kind: 'teacher', text: pair.teacher });
+      }
 
-      const textH = subjLines.length * 22 + (metaLines.length > 0 ? 7 + metaLines.length * 19 : 0);
+      const textH = subjLines.length * 22 + (metaChips.length > 0 ? 10 + 18 : 0);
       const rowH = Math.max(76, textH + 28);
-      measuredPairs.push({ subjLines, metaLines, rowH, seqNum });
-      bodyH += rowH;
+      measuredPairs.push({ subjLines, metaChips, rowH, seqNum, windowCountBefore });
+      bodyH += rowH + (windowCountBefore > 0 ? windowRowH : 0);
     }
 
-    dayLayouts.push({ day, pairs: measuredPairs, cardH: dayHeaderH + bodyH + 4 });
+    dayLayouts.push({ day, pairs: measuredPairs, cardH: dayHeaderH + bodyH + 6 });
   }
 
-  const titleH = 44;
+  const titleH = 40;
   const footerH = watermark ? 34 : 0;
   const totalHeight =
     pad +
@@ -257,94 +380,107 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
   if (!ctx) throw new Error('Canvas 2D недоступен');
   ctx.scale(scale, scale);
 
-  const bg = isDark ? (isOled ? '#000000' : '#141416') : '#F2F2F6';
-  const cardBg = isDark ? (isOled ? '#121316' : '#1E1F23') : '#FFFFFF';
-  const cardHeaderBg = isDark ? (isOled ? '#191B1F' : '#24262B') : '#F8F9FB';
-  const textPrimary = isDark ? '#F3F5F8' : '#1C1C1E';
-  const textSecondary = isDark ? '#8E949B' : '#71717A';
-  const divider = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.07)';
+  const bg = isDark ? (isOled ? '#000000' : '#0E0E11') : '#F2F2F7';
+  const cardBg = isDark ? (isOled ? '#121215' : '#161619') : '#FFFFFF';
+  const textPrimary = isDark ? '#F3F5F8' : '#1D1D1F';
+  const textSecondary = isDark ? '#8E8E93' : '#71717A';
+  const divider = isDark ? 'rgba(255,255,255,0.08)' : 'rgba(0,0,0,0.06)';
+  const accentSoft = hexToRgba(accentPrimary, isDark ? 0.2 : 0.12);
 
   ctx.fillStyle = bg;
   ctx.fillRect(0, 0, width, totalHeight);
 
-  // Заголовок в стиле ЕТИС REBORN (без громоздкого баннера)
+  // Заголовок (компактный, без баннера)
   const headingText =
     scopeLabel && activeDays.length === 1
       ? `${activeDays[0].weekday} · ${activeDays[0].dateLabel}`
-      : `Расписание: ${timetable.dateRange || `${timetable.week} неделя`}`;
+      : `Расписание · ${timetable.dateRange || `${timetable.week} неделя`}`;
   ctx.fillStyle = textPrimary;
-  ctx.font = `800 22px ${FONT_FAMILY}`;
+  ctx.font = `700 20px ${FONT_FAMILY}`;
   const headW = ctx.measureText(headingText).width;
-  ctx.fillText(headingText, (width - headW) / 2, pad + 26);
+  ctx.fillText(headingText, (width - headW) / 2, pad + 24);
 
   let y = pad + titleH + 14;
 
   for (const layout of dayLayouts) {
     const { day, pairs, cardH } = layout;
 
-    // Тень + карточка дня
+    // Карточка дня (единый фон + мягкая тень, без отдельной серой шапки — 1-в-1 с реальным UI!)
     ctx.save();
-    ctx.shadowColor = isDark ? 'rgba(0,0,0,0.35)' : 'rgba(15, 23, 42, 0.06)';
-    ctx.shadowBlur = 16;
+    ctx.shadowColor = isDark ? 'rgba(0,0,0,0.4)' : 'rgba(15, 23, 42, 0.05)';
+    ctx.shadowBlur = 18;
     ctx.shadowOffsetY = 4;
     drawRoundedRect(ctx, pad, y, cardW, cardH, 22);
     ctx.fillStyle = cardBg;
     ctx.fill();
     ctx.restore();
 
-    // Шапка карточки дня (скруглены только верхние углы!)
-    drawTopRoundedRect(ctx, pad, y, cardW, dayHeaderH, 22);
-    ctx.fillStyle = cardHeaderBg;
-    ctx.fill();
-
-    // Тонкая обводка карточки
-    drawRoundedRect(ctx, pad, y, cardW, cardH, 22);
-    ctx.strokeStyle = divider;
-    ctx.lineWidth = 1;
-    ctx.stroke();
-
     // Заголовок дня и дата
     ctx.fillStyle = textPrimary;
     ctx.font = `700 17px ${FONT_FAMILY}`;
-    ctx.fillText(day.weekday, pad + 22, y + 31);
+    ctx.fillText(day.weekday, pad + 22, y + 32);
 
     ctx.fillStyle = textSecondary;
-    ctx.font = `500 15px ${FONT_FAMILY}`;
+    ctx.font = `400 14.5px ${FONT_FAMILY}`;
     const dateW = ctx.measureText(day.dateLabel).width;
-    ctx.fillText(day.dateLabel, pad + cardW - 22 - dateW, y + 31);
+    ctx.fillText(day.dateLabel, pad + cardW - 22 - dateW, y + 32);
 
     // Разделитель под шапкой
     ctx.fillStyle = divider;
     ctx.fillRect(pad, y + dayHeaderH, cardW, 1);
 
-    let rowY = y + dayHeaderH + 6;
+    let rowY = y + dayHeaderH + 4;
     if (pairs.length === 0) {
-      // Выходной
+      // Выходной (1-в-1 с реальным UI: ВЫХ / 0 пар / 00:00 + зелёная капсула с чашкой)
       const tagX = pad + 18 + leftColW / 2;
       ctx.fillStyle = '#34C759';
-      ctx.font = `800 11.5px ${FONT_FAMILY}`;
+      ctx.font = `800 11px ${FONT_FAMILY}`;
       const wOff = ctx.measureText('ВЫХ').width;
-      ctx.fillText('ВЫХ', tagX - wOff / 2, rowY + 22);
+      ctx.fillText('ВЫХ', tagX - wOff / 2, rowY + 20);
+
+      ctx.fillStyle = textPrimary;
+      ctx.font = `400 13px ${FONT_FAMILY}`;
+      const wZero = ctx.measureText('0 пар').width;
+      ctx.fillText('0 пар', tagX - wZero / 2, rowY + 37);
 
       ctx.fillStyle = textSecondary;
-      ctx.font = `500 13px ${FONT_FAMILY}`;
-      const wZero = ctx.measureText('0 пар').width;
-      ctx.fillText('0 пар', tagX - wZero / 2, rowY + 41);
+      ctx.font = `400 12.5px ${FONT_FAMILY}`;
+      const wTime = ctx.measureText('00:00').width;
+      ctx.fillText('00:00', tagX - wTime / 2, rowY + 53);
 
-      drawRoundedRect(ctx, rightX, rowY + 12, 118, 32, 16);
-      ctx.fillStyle = 'rgba(52, 199, 89, 0.14)';
+      const pillW = 132;
+      drawRoundedRect(ctx, rightX, rowY + 17, pillW, 34, 17);
+      ctx.fillStyle = isDark ? 'rgba(52, 199, 89, 0.16)' : 'rgba(52, 199, 89, 0.13)';
       ctx.fill();
+      drawCoffeeIcon(ctx, rightX + 14, rowY + 27, '#34C759');
       ctx.fillStyle = '#34C759';
-      ctx.font = `700 14.5px ${FONT_FAMILY}`;
-      const offLbl = 'Выходной';
-      ctx.fillText(offLbl, rightX + (118 - ctx.measureText(offLbl).width) / 2, rowY + 33);
+      ctx.font = `600 14.5px ${FONT_FAMILY}`;
+      ctx.fillText('Выходной', rightX + 34, rowY + 39);
     } else {
       pairs.forEach((pl, idx) => {
         const pair = day.pairs[idx];
+
+        // Капсула «Окно: N пары» перед парой (как в реальном интерфейсе)
+        if (pl.windowCountBefore > 0) {
+          const wText = `Окно: ${pl.windowCountBefore} ${pl.windowCountBefore === 1 ? 'пара' : 'пары'}`;
+          ctx.font = `600 13px ${FONT_FAMILY}`;
+          const pillW = ctx.measureText(wText).width + 40;
+          const pillY = rowY + 8;
+          drawRoundedRect(ctx, rightX, pillY, pillW, 28, 14);
+          ctx.fillStyle = accentSoft;
+          ctx.fill();
+          drawHourglassIcon(ctx, rightX + 12, pillY + 7.5, accentPrimary);
+          ctx.fillStyle = accentPrimary;
+          ctx.fillText(wText, rightX + 29, pillY + 18.5);
+          rowY += windowRowH;
+          ctx.fillStyle = divider;
+          ctx.fillRect(rightX, rowY, pad + cardW - 22 - rightX, 1);
+        }
+
         const rowMidY = rowY + pl.rowH / 2;
         const leftCenterX = pad + 18 + leftColW / 2;
 
-        // Левая колонка: тип пары, номер, время (как в интерфейсе)
+        // Левая колонка: тип пары, номер/время (как в реальном интерфейсе)
         const typeColor = PAIR_TYPE_TEXT_COLORS[pair.type] ?? accentPrimary;
         const shortType = (pair.shortType || 'ПАРА').toUpperCase();
         ctx.fillStyle = typeColor;
@@ -355,39 +491,53 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
         if (pl.seqNum > 0) {
           const posTxt = `${pl.seqNum} пара`;
           ctx.fillStyle = textPrimary;
-          ctx.font = `500 13px ${FONT_FAMILY}`;
+          ctx.font = `400 13px ${FONT_FAMILY}`;
           ctx.fillText(posTxt, leftCenterX - ctx.measureText(posTxt).width / 2, rowMidY + 5);
+
+          const timeTxt = pair.timeStart || '';
+          ctx.fillStyle = textSecondary;
+          ctx.font = `400 12.5px ${FONT_FAMILY}`;
+          ctx.fillText(timeTxt, leftCenterX - ctx.measureText(timeTxt).width / 2, rowMidY + 21);
+        } else {
+          // Консультация / личное событие: показываем start и end друг под другом
+          const startTxt = pair.timeStart || '';
+          ctx.fillStyle = textSecondary;
+          ctx.font = `400 12.5px ${FONT_FAMILY}`;
+          ctx.fillText(startTxt, leftCenterX - ctx.measureText(startTxt).width / 2, rowMidY + 5);
+          if (pair.timeEnd) {
+            ctx.fillText(pair.timeEnd, leftCenterX - ctx.measureText(pair.timeEnd).width / 2, rowMidY + 21);
+          }
         }
 
-        const timeTxt = pair.timeStart || '';
-        ctx.fillStyle = textSecondary;
-        ctx.font = `500 12.5px ${FONT_FAMILY}`;
-        ctx.fillText(
-          timeTxt,
-          leftCenterX - ctx.measureText(timeTxt).width / 2,
-          pl.seqNum > 0 ? rowMidY + 21 : rowMidY + 9,
-        );
-
-        // Правая колонка: предмет + метаданные
+        // Правая колонка: предмет (обычный вес 400 как в реальном UI) + метаданные с иконками
         const contentH =
-          pl.subjLines.length * 22 + (pl.metaLines.length > 0 ? 7 + pl.metaLines.length * 19 : 0);
+          pl.subjLines.length * 22 + (pl.metaChips.length > 0 ? 10 + 18 : 0);
         let textY = rowY + (pl.rowH - contentH) / 2 + 16;
 
         ctx.fillStyle = textPrimary;
-        ctx.font = `600 17px ${FONT_FAMILY}`;
+        ctx.font = `400 16.5px ${FONT_FAMILY}`;
         pl.subjLines.forEach((ln) => {
           ctx.fillText(ln, rightX, textY);
           textY += 22;
         });
 
-        if (pl.metaLines.length > 0) {
-          textY += 4;
-          ctx.fillStyle = textSecondary;
-          ctx.font = `400 14.5px ${FONT_FAMILY}`;
-          pl.metaLines.forEach((ln) => {
-            ctx.fillText(ln, rightX, textY);
-            textY += 19;
-          });
+        if (pl.metaChips.length > 0) {
+          const metaY = textY + 4;
+          let cx = rightX;
+          const maxRight = pad + cardW - 22;
+          for (const chip of pl.metaChips) {
+            const chipColor = chip.color ?? textSecondary;
+            ctx.font = `${chip.bold ? 600 : 400} 14px ${FONT_FAMILY}`;
+            const labelW = ctx.measureText(chip.text).width;
+            const totalChipW = 19 + labelW;
+            if (cx > rightX && cx + totalChipW > maxRight) break;
+            if (chip.kind === 'aud') drawPinIcon(ctx, cx, metaY - 12, chipColor);
+            else if (chip.kind === 'online') drawGlobeIcon(ctx, cx, metaY - 12, chipColor);
+            else drawUserIcon(ctx, cx, metaY - 12, chipColor);
+            ctx.fillStyle = chipColor;
+            ctx.fillText(chip.text, cx + 19, metaY);
+            cx += totalChipW + 18;
+          }
         }
 
         rowY += pl.rowH;
