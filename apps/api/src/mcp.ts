@@ -812,9 +812,13 @@ export async function syncMcpTokenCookieIfPresent(
   if (!raw) return;
   try {
     const record = JSON.parse(raw) as McpTokenRecord;
+    const nextName = studentName || record.studentName;
+    if (record.cookieHeader === newCookieHeader && record.studentName === nextName) {
+      return;
+    }
     record.cookieHeader = newCookieHeader;
-    if (studentName) record.studentName = studentName;
-    await kvPut(c.env, key, JSON.stringify(record));
+    record.studentName = nextName;
+    await kvPut(c.env, key, JSON.stringify(record)).catch(() => {});
   } catch {
     // ignore corrupted entry
   }
@@ -935,10 +939,11 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
         },
       });
     } catch (err) {
-      return c.json(
-        { ok: false, error: err instanceof Error ? err.message : 'Не удалось создать MCP-токен' },
-        502,
-      );
+      const rawMsg = err instanceof Error ? err.message : 'Не удалось создать MCP-токен';
+      const friendly = /limit exceeded/i.test(rawMsg)
+        ? 'Дневной лимит записей Cloudflare KV исчерпан — он автоматически сбросится в 05:00 по Перми (00:00 UTC). Попробуйте снова после сброса.'
+        : rawMsg;
+      return c.json({ ok: false, error: friendly }, /limit exceeded/i.test(rawMsg) ? 429 : 502);
     }
   });
 
@@ -1144,8 +1149,11 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
 
         try {
           const out = await runToolWithAutoRelogin(toolName, toolArgs);
-          record.lastUsedAt = Date.now();
-          await kvPut(c.env, tokenKey, JSON.stringify(record));
+          const now = Date.now();
+          if (now - (record.lastUsedAt ?? 0) > 15 * 60 * 1000) {
+            record.lastUsedAt = now;
+            await kvPut(c.env, tokenKey, JSON.stringify(record)).catch(() => {});
+          }
           return {
             jsonrpc: '2.0',
             id,
@@ -1197,8 +1205,11 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
         }
         try {
           const out = await runToolWithAutoRelogin(mapped, {});
-          record.lastUsedAt = Date.now();
-          await kvPut(c.env, tokenKey, JSON.stringify(record));
+          const now = Date.now();
+          if (now - (record.lastUsedAt ?? 0) > 15 * 60 * 1000) {
+            record.lastUsedAt = now;
+            await kvPut(c.env, tokenKey, JSON.stringify(record)).catch(() => {});
+          }
           return {
             jsonrpc: '2.0',
             id,

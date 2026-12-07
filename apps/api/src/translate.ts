@@ -1,10 +1,10 @@
 import type { Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { kvGet, kvPut, sha256Hex, type WorkerBindings } from './kv.ts';
+import { sha256Hex, type WorkerBindings } from './kv.ts';
 
 const SESSION_COOKIE = 'etis_session';
 const TRANSLATE_MODEL = '@cf/meta/m2m100-1.2b';
-const KV_TRANSLATION_TTL_SEC = 60 * 60 * 24 * 180; // 180 дней
+const EDGE_CACHE_TTL_SEC = 60 * 60 * 24 * 180; // 180 дней
 
 const SUPPORTED_LANGS: Record<string, string> = {
   en: 'english',
@@ -13,9 +13,18 @@ const SUPPORTED_LANGS: Record<string, string> = {
   ar: 'arabic',
 };
 
-// Быстрый in-memory кэш внутри изолята Worker (0 обращений к KV для горячих фраз)
+// Быстрый in-memory кэш внутри изолята Worker + Cloudflare Edge Cache API (0 записей в KV!)
 const memTranslationCache = new Map<string, string>();
-const MAX_MEM_CACHE = 2500;
+const MAX_MEM_CACHE = 4000;
+
+function getEdgeCache(): Cache | null {
+  try {
+    const c = (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+    return c ?? null;
+  } catch {
+    return null;
+  }
+}
 
 function setMemCache(key: string, val: string): void {
   if (memTranslationCache.size >= MAX_MEM_CACHE) {
@@ -52,14 +61,24 @@ async function translateSingleText(
   const fromMem = memTranslationCache.get(cacheKey);
   if (fromMem) return fromMem;
 
-  try {
-    const fromKv = await kvGet(env, cacheKey);
-    if (fromKv) {
-      setMemCache(cacheKey, fromKv);
-      return fromKv;
+  const edgeCache = getEdgeCache();
+  const edgeReq = edgeCache
+    ? new Request(`https://tr-cache.etisevolved.internal/${encodeURIComponent(cacheKey)}`)
+    : null;
+
+  if (edgeCache && edgeReq) {
+    try {
+      const cachedRes = await edgeCache.match(edgeReq);
+      if (cachedRes) {
+        const cachedText = (await cachedRes.text()).trim();
+        if (cachedText) {
+          setMemCache(cacheKey, cachedText);
+          return cachedText;
+        }
+      }
+    } catch {
+      // ignore Edge Cache read failure
     }
-  } catch {
-    // ignore KV read failure
   }
 
   if (!env?.AI) {
@@ -77,7 +96,19 @@ async function translateSingleText(
     if (translated) {
       const cleaned = translated.replace(/\bЕТИС\b/gi, 'ETIS');
       setMemCache(cacheKey, cleaned);
-      await kvPut(env, cacheKey, cleaned, { expirationTtl: KV_TRANSLATION_TTL_SEC }).catch(() => {});
+      if (edgeCache && edgeReq) {
+        await edgeCache
+          .put(
+            edgeReq,
+            new Response(cleaned, {
+              headers: {
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Cache-Control': `public, max-age=${EDGE_CACHE_TTL_SEC}`,
+              },
+            }),
+          )
+          .catch(() => {});
+      }
       return cleaned;
     }
   } catch {
