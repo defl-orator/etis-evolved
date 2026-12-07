@@ -98,10 +98,26 @@ function toMins(hm: string): number {
 
 function formatDuration(mins: number): string {
   const safe = Math.max(0, Math.round(mins));
-  if (safe < 60) return `${safe} мин`;
+  if (safe < 60) return `${safe} м`;
   const h = Math.floor(safe / 60);
   const m = safe % 60;
-  return m > 0 ? `${h} ч ${m} мин` : `${h} ч`;
+  return m > 0 ? `${h} ч ${m} м` : `${h} ч`;
+}
+
+function formatMinutesFull(mins: number): string {
+  const safe = Math.max(0, Math.round(mins));
+  const pluralMin = (n: number) => {
+    const mod100 = n % 100;
+    const mod10 = n % 10;
+    if (mod100 >= 11 && mod100 <= 14) return 'минут';
+    if (mod10 === 1) return 'минуту';
+    if (mod10 >= 2 && mod10 <= 4) return 'минуты';
+    return 'минут';
+  };
+  if (safe < 60) return `${safe} ${pluralMin(safe)}`;
+  const h = Math.floor(safe / 60);
+  const m = safe % 60;
+  return m > 0 ? `${h} ч ${m} ${pluralMin(m)}` : `${h} ч`;
 }
 
 function getTodayIso(now: Date): string {
@@ -1286,18 +1302,19 @@ export function TimetableView({
                             <div className="window-pill-wrap">
                               <span className="window-pill">
                                 <Hourglass size={13} weight="regular" />
-                                Окно: {windowCount} {windowCount === 1 ? 'пара' : 'пары'}
+                                <span>
+                                  Окно: {windowCount} {windowCount === 1 ? 'пара' : 'пары'}
+                                  {isWindowActiveNow && settings.showPairTimer
+                                    ? ` · через ${formatMinutesFull(startMins - nowMins)}`
+                                    : ''}
+                                </span>
+                                {isWindowActiveNow && (
+                                  <span
+                                    className={`pair-live-dot ${startMins - nowMins <= 15 ? 'ending' : 'active'}`}
+                                    title="Сейчас идёт окно"
+                                  />
+                                )}
                               </span>
-                              {isWindowActiveNow && (
-                                <>
-                                  <span className="live-red-dot" title="Сейчас идёт окно" />
-                                  {settings.showPairTimer && (
-                                    <span className="live-timer-pill">
-                                      до пары {formatDuration(startMins - nowMins)}
-                                    </span>
-                                  )}
-                                </>
-                              )}
                             </div>
                           </div>
                           <div className="pair-indented-divider" />
@@ -1311,18 +1328,19 @@ export function TimetableView({
                             <div className="window-pill-wrap">
                               <span className="window-pill lunch-pill">
                                 <ForkKnife size={13} weight="regular" />
-                                Большая перемена · 13:05–13:30
+                                <span>
+                                  Большая перемена · 13:05–13:30
+                                  {isLunchNow && settings.showPairTimer
+                                    ? ` · ещё ${formatMinutesFull(13 * 60 + 30 - nowMins)}`
+                                    : ''}
+                                </span>
+                                {isLunchNow && (
+                                  <span
+                                    className={`pair-live-dot ${13 * 60 + 30 - nowMins <= 10 ? 'ending' : 'active'}`}
+                                    title="Сейчас большая перемена"
+                                  />
+                                )}
                               </span>
-                              {isLunchNow && (
-                                <>
-                                  <span className="live-red-dot" title="Сейчас большая перемена" />
-                                  {settings.showPairTimer && (
-                                    <span className="live-timer-pill">
-                                      осталось {formatDuration(13 * 60 + 30 - nowMins)}
-                                    </span>
-                                  )}
-                                </>
-                              )}
                             </div>
                           </div>
                           <div className="pair-indented-divider" />
@@ -1353,18 +1371,6 @@ export function TimetableView({
                             <div className={`pair-type-tag ${pair.type}`}>
                               {translatePairShortType(pair.type, pair.shortType)}
                             </div>
-                            {liveState && (
-                              <span
-                                className={`pair-live-dot ${liveState}`}
-                                title={
-                                  liveState === 'soon'
-                                    ? `Скоро начнётся (${formatDuration(liveRemainingMins)})`
-                                    : liveState === 'ending'
-                                      ? `Скоро закончится (${formatDuration(liveRemainingMins)})`
-                                      : `Идёт сейчас (${formatDuration(liveRemainingMins)})`
-                                }
-                              />
-                            )}
                           </div>
                           {displayPairNumber > 0 && (
                             <div className="pair-pos" data-i18n-managed="1">
@@ -1375,12 +1381,43 @@ export function TimetableView({
                           )}
                           {liveState && settings.showPairTimer ? (
                             <div
-                              className={`pair-time pair-time-live ${liveState}`}
+                              className="pair-time pair-time-live"
                               data-i18n-managed="1"
                             >
                               <span>{livePrefix}</span>
-                              <span>{formatDuration(liveRemainingMins)}</span>
+                              <span className="pair-time-live-row">
+                                <span>{formatDuration(liveRemainingMins)}</span>
+                                <span
+                                  className={`pair-live-dot ${liveState}`}
+                                  title={
+                                    liveState === 'soon'
+                                      ? `Скоро начнётся (${formatDuration(liveRemainingMins)})`
+                                      : liveState === 'ending'
+                                        ? `Скоро закончится (${formatDuration(liveRemainingMins)})`
+                                        : `Идёт сейчас (${formatDuration(liveRemainingMins)})`
+                                  }
+                                />
+                              </span>
                             </div>
+                          ) : liveState ? (
+                            <>
+                              <div className="pair-time pair-time-live-row">
+                                <span>{pair.timeStart}</span>
+                                <span
+                                  className={`pair-live-dot ${liveState}`}
+                                  title={
+                                    liveState === 'soon'
+                                      ? `Скоро начнётся (${formatDuration(liveRemainingMins)})`
+                                      : liveState === 'ending'
+                                        ? `Скоро закончится (${formatDuration(liveRemainingMins)})`
+                                        : `Идёт сейчас (${formatDuration(liveRemainingMins)})`
+                                  }
+                                />
+                              </div>
+                              {displayPairNumber === 0 && pair.timeEnd && (
+                                <div className="pair-time">{pair.timeEnd}</div>
+                              )}
+                            </>
                           ) : (
                             <>
                               <div className="pair-time">{pair.timeStart}</div>

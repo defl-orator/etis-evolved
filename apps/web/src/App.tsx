@@ -2133,6 +2133,25 @@ export function App() {
           onDeleteNote={deleteNote}
           onSaveOverride={(ov) => savePairOverride(activePair.pair.id, ov)}
           onResetOverride={() => resetPairOverride(activePair.pair.id)}
+          onDeleteCustomPair={
+            localData.customPairs.some((c) => c.pair.id === activePair.pair.id)
+              ? () => {
+                  const idToDelete = activePair.pair.id;
+                  setLocalData((prev) => {
+                    const nextOverrides = { ...prev.pairOverrides };
+                    delete nextOverrides[idToDelete];
+                    return {
+                      ...prev,
+                      customPairs: prev.customPairs.filter((c) => c.pair.id !== idToDelete),
+                      pairOverrides: nextOverrides,
+                      importantPairIds: prev.importantPairIds.filter((pid) => pid !== idToDelete),
+                    };
+                  });
+                  setActivePair(null);
+                  emitPush('Своя пара удалена');
+                }
+              : undefined
+          }
           onClose={() => setActivePair(null)}
         />
       )}

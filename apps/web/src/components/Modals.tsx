@@ -1354,6 +1354,7 @@ interface PairModalProps {
   onDeleteNote: (id: string) => void;
   onSaveOverride: (override: PairOverride) => void;
   onResetOverride: () => void;
+  onDeleteCustomPair?: () => void;
   onClose: () => void;
 }
 
@@ -1368,6 +1369,7 @@ export function PairModal({
   onDeleteNote,
   onSaveOverride,
   onResetOverride,
+  onDeleteCustomPair,
   onClose,
 }: PairModalProps) {
   const isPairPassed = (() => {
@@ -1746,22 +1748,38 @@ export function PairModal({
               </div>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 4 }}>
-              {existingOverride && (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    onResetOverride();
-                    onClose();
-                  }}
-                >
-                  <ArrowCounterClockwise size={15} /> Сбросить
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10, marginTop: 4 }}>
+              <div>
+                {onDeleteCustomPair && (
+                  <button
+                    type="button"
+                    className="btn btn-danger-solid"
+                    onClick={() => {
+                      onDeleteCustomPair();
+                      onClose();
+                    }}
+                  >
+                    <Trash size={15} /> Удалить пару
+                  </button>
+                )}
+              </div>
+              <div style={{ display: 'flex', gap: 10 }}>
+                {existingOverride && (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => {
+                      onResetOverride();
+                      onClose();
+                    }}
+                  >
+                    <ArrowCounterClockwise size={15} /> Сбросить
+                  </button>
+                )}
+                <button type="submit" className="btn btn-gradient" style={{ padding: '9px 20px' }}>
+                  Сохранить
                 </button>
-              )}
-              <button type="submit" className="btn btn-gradient" style={{ padding: '9px 20px' }}>
-                Сохранить
-              </button>
+              </div>
             </div>
           </form>
         )}
