@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   ArrowLeft,
   At,
@@ -943,10 +944,11 @@ export function Sidebar({
           fn();
         };
 
-        return (
+        const dockEl = (
       <nav
         ref={dockRef}
         className="mobile-dock"
+        dir="ltr"
         aria-label="Мобильная навигация"
         onTouchStart={handleDockTouchStart}
         onTouchMove={handleDockTouchMove}
@@ -1044,6 +1046,7 @@ export function Sidebar({
         </button>
       </nav>
         );
+        return typeof document !== 'undefined' ? createPortal(dockEl, document.body) : dockEl;
       })()}
 
       {/* Полноэкранная мобильная страница «Меню» с групповыми карточками */}

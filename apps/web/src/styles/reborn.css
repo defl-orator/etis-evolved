@@ -3026,7 +3026,9 @@ textarea {
     left: 21px;
     right: 21px;
     bottom: 21px;
-    transform: none;
+    max-width: calc(100vw - 42px);
+    transform: translate3d(0, 0, 0);
+    isolation: isolate;
     display: flex;
     align-items: center;
     justify-content: space-between;
@@ -9142,12 +9144,28 @@ html.is-mobile-device body {
 @media (hover: none), (pointer: coarse), (max-width: 860px) {
   .announce-card {
     touch-action: pan-y;
-    will-change: transform;
   }
 
   .announce-action-icon-btn {
     display: none !important;
   }
+}
+
+.announce-translate-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--color-divider);
+  background: var(--color-highlight);
+  color: var(--color-text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 /* Нижняя строка карточки сообщения: «Ответить» + горизонтальные вложения (как в ЕТИС REBORN) */

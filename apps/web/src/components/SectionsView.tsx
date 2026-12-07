@@ -1590,8 +1590,8 @@ export function SectionsView({
                   {lang !== 'ru' && (
                     <button
                       type="button"
-                      className="announce-action-icon-btn"
-                      style={{ width: 'auto', padding: '2px 8px', fontSize: 11, fontWeight: 600 }}
+                      className="announce-translate-toggle-btn"
+                      data-i18n-managed="1"
                       onClick={() =>
                         setShowOriginalMap((prev) => ({ ...prev, [m.id]: !prev[m.id] }))
                       }
