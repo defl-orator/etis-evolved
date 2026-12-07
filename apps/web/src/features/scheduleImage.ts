@@ -272,6 +272,49 @@ function drawCoffeeIcon(ctx: CanvasRenderingContext2D, x: number, y: number, col
   ctx.restore();
 }
 
+function formatMergedExportDates(firstLabel: string, lastLabel: string): string {
+  const f = firstLabel.trim();
+  const l = lastLabel.trim();
+  if (!f || !l || f === l) return f || l;
+  const fm = f.match(/^(\d{1,2})\s+([а-яёА-ЯЁ]+)$/i);
+  const lm = l.match(/^(\d{1,2})\s+([а-яёА-ЯЁ]+)$/i);
+  if (fm && lm && fm[2].toLowerCase() === lm[2].toLowerCase()) {
+    return `${fm[1]}–${lm[1]} ${fm[2]}`;
+  }
+  return `${f} – ${l}`;
+}
+
+interface ExportDayGroup {
+  day: ITimeTableDay;
+  daysCount: number;
+}
+
+function mergeConsecutiveExportDaysOff(rawDays: ITimeTableDay[]): ExportDayGroup[] {
+  const result: ExportDayGroup[] = [];
+  for (const day of rawDays) {
+    const isOff = day.pairs.length === 0;
+    const prev = result[result.length - 1];
+    if (isOff && prev && prev.day.pairs.length === 0) {
+      const firstWeekday = prev.day.weekday.split('–')[0];
+      const firstDate = prev.day.dateLabel.includes('–')
+        ? prev.day.dateLabel.split('–')[0].trim()
+        : prev.day.dateLabel;
+      const firstFullDate = /^\d{1,2}$/.test(firstDate)
+        ? `${firstDate} ${(prev.day.dateLabel.match(/[а-яёА-ЯЁ]+/)?.[0] ?? '')}`.trim()
+        : firstDate;
+      prev.day = {
+        ...prev.day,
+        weekday: `${firstWeekday}–${day.weekday}`,
+        dateLabel: formatMergedExportDates(firstFullDate, day.dateLabel),
+      };
+      prev.daysCount += 1;
+    } else {
+      result.push({ day, daysCount: 1 });
+    }
+  }
+  return result;
+}
+
 /**
  * Генерирует PNG-карточку расписания (дня или недели) 1-в-1 с реальным интерфейсом ЕТИС EVOLVED.
  */
@@ -281,11 +324,15 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
   const width = 760;
   const pad = 28;
   const cardW = width - pad * 2;
-  const leftColW = 84;
+  const leftColW = 62;
   const rightX = pad + 18 + leftColW + 14;
   const rightMaxW = pad + cardW - 22 - rightX;
 
-  const activeDays = days.length > 0 ? days : timetable.days;
+  const rawActiveDays = days.length > 0 ? days : timetable.days;
+  const activeDayGroups =
+    rawActiveDays.length > 1
+      ? mergeConsecutiveExportDaysOff(rawActiveDays)
+      : rawActiveDays.map((day) => ({ day, daysCount: 1 }));
 
   // Измерительный контекст для точного подсчёта высот
   const measureCanvas = document.createElement('canvas');
@@ -309,6 +356,7 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
 
   interface MeasuredDayLayout {
     day: ITimeTableDay;
+    daysCount: number;
     pairs: MeasuredPairLayout[];
     cardH: number;
   }
@@ -317,9 +365,10 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
   const dayHeaderH = 52;
   const windowRowH = 44;
 
-  for (const day of activeDays) {
+  for (const group of activeDayGroups) {
+    const { day, daysCount } = group;
     if (day.pairs.length === 0) {
-      dayLayouts.push({ day, pairs: [], cardH: dayHeaderH + 74 });
+      dayLayouts.push({ day, daysCount, pairs: [], cardH: dayHeaderH + 70 });
       continue;
     }
 
@@ -358,7 +407,7 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
       bodyH += rowH + (windowCountBefore > 0 ? windowRowH : 0);
     }
 
-    dayLayouts.push({ day, pairs: measuredPairs, cardH: dayHeaderH + bodyH + 6 });
+    dayLayouts.push({ day, daysCount, pairs: measuredPairs, cardH: dayHeaderH + bodyH + 6 });
   }
 
   const titleH = 40;
@@ -392,8 +441,8 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
 
   // Заголовок (компактный, без баннера)
   const headingText =
-    scopeLabel && activeDays.length === 1
-      ? `${activeDays[0].weekday} · ${activeDays[0].dateLabel}`
+    scopeLabel && rawActiveDays.length === 1
+      ? `${rawActiveDays[0].weekday} · ${rawActiveDays[0].dateLabel}`
       : `Расписание · ${timetable.dateRange || `${timetable.week} неделя`}`;
   ctx.fillStyle = textPrimary;
   ctx.font = `700 20px ${FONT_FAMILY}`;
@@ -403,7 +452,7 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
   let y = pad + titleH + 14;
 
   for (const layout of dayLayouts) {
-    const { day, pairs, cardH } = layout;
+    const { day, daysCount, pairs, cardH } = layout;
 
     // Карточка дня (единый фон + мягкая тень, без отдельной серой шапки — 1-в-1 с реальным UI!)
     ctx.save();
@@ -431,31 +480,37 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
 
     let rowY = y + dayHeaderH + 4;
     if (pairs.length === 0) {
-      // Выходной (1-в-1 с реальным UI: ВЫХ / 0 пар / 00:00 + зелёная капсула с чашкой)
+      // Выходной / Выходные (1-в-1 с реальным UI: ВЫХ / 0 пар / 00:00 + зелёная капсула с чашкой)
       const tagX = pad + 18 + leftColW / 2;
+      const offMidY = rowY + 32;
+      ctx.save();
+      ctx.textBaseline = 'middle';
+
       ctx.fillStyle = '#34C759';
-      ctx.font = `800 11px ${FONT_FAMILY}`;
+      ctx.font = `800 10.5px ${FONT_FAMILY}`;
       const wOff = ctx.measureText('ВЫХ').width;
-      ctx.fillText('ВЫХ', tagX - wOff / 2, rowY + 20);
+      ctx.fillText('ВЫХ', tagX - wOff / 2, offMidY - 14.5);
 
       ctx.fillStyle = textPrimary;
-      ctx.font = `400 13px ${FONT_FAMILY}`;
+      ctx.font = `400 12.5px ${FONT_FAMILY}`;
       const wZero = ctx.measureText('0 пар').width;
-      ctx.fillText('0 пар', tagX - wZero / 2, rowY + 37);
+      ctx.fillText('0 пар', tagX - wZero / 2, offMidY + 0.5);
 
       ctx.fillStyle = textSecondary;
-      ctx.font = `400 12.5px ${FONT_FAMILY}`;
+      ctx.font = `400 12px ${FONT_FAMILY}`;
       const wTime = ctx.measureText('00:00').width;
-      ctx.fillText('00:00', tagX - wTime / 2, rowY + 53);
+      ctx.fillText('00:00', tagX - wTime / 2, offMidY + 15);
+      ctx.restore();
 
-      const pillW = 132;
-      drawRoundedRect(ctx, rightX, rowY + 17, pillW, 34, 17);
+      const offLabel = daysCount > 1 ? 'Выходные' : 'Выходной';
+      ctx.font = `600 14.5px ${FONT_FAMILY}`;
+      const pillW = ctx.measureText(offLabel).width + 48;
+      drawRoundedRect(ctx, rightX, offMidY - 17, pillW, 34, 17);
       ctx.fillStyle = isDark ? 'rgba(52, 199, 89, 0.16)' : 'rgba(52, 199, 89, 0.13)';
       ctx.fill();
-      drawCoffeeIcon(ctx, rightX + 14, rowY + 27, '#34C759');
+      drawCoffeeIcon(ctx, rightX + 14, offMidY - 7, '#34C759');
       ctx.fillStyle = '#34C759';
-      ctx.font = `600 14.5px ${FONT_FAMILY}`;
-      ctx.fillText('Выходной', rightX + 34, rowY + 39);
+      ctx.fillText(offLabel, rightX + 34, offMidY + 5);
     } else {
       pairs.forEach((pl, idx) => {
         const pair = day.pairs[idx];
@@ -480,34 +535,47 @@ export async function renderScheduleToPngBlob(options: ScheduleExportOptions): P
         const rowMidY = rowY + pl.rowH / 2;
         const leftCenterX = pad + 18 + leftColW / 2;
 
-        // Левая колонка: тип пары, номер/время (как в реальном интерфейсе)
+        // Левая колонка: точные отступы 1-в-1 с .pair-left (line-height: 1.26)
         const typeColor = PAIR_TYPE_TEXT_COLORS[pair.type] ?? accentPrimary;
         const shortType = (pair.shortType || 'ПАРА').toUpperCase();
-        ctx.fillStyle = typeColor;
-        ctx.font = `800 11px ${FONT_FAMILY}`;
-        const tw = ctx.measureText(shortType).width;
-        ctx.fillText(shortType, leftCenterX - tw / 2, rowMidY - 12);
+        ctx.save();
+        ctx.textBaseline = 'middle';
 
         if (pl.seqNum > 0) {
+          ctx.fillStyle = typeColor;
+          ctx.font = `800 10.5px ${FONT_FAMILY}`;
+          ctx.fillText(shortType, leftCenterX - ctx.measureText(shortType).width / 2, rowMidY - 14.5);
+
           const posTxt = `${pl.seqNum} пара`;
           ctx.fillStyle = textPrimary;
-          ctx.font = `400 13px ${FONT_FAMILY}`;
-          ctx.fillText(posTxt, leftCenterX - ctx.measureText(posTxt).width / 2, rowMidY + 5);
+          ctx.font = `400 12.5px ${FONT_FAMILY}`;
+          ctx.fillText(posTxt, leftCenterX - ctx.measureText(posTxt).width / 2, rowMidY + 0.5);
 
           const timeTxt = pair.timeStart || '';
           ctx.fillStyle = textSecondary;
-          ctx.font = `400 12.5px ${FONT_FAMILY}`;
-          ctx.fillText(timeTxt, leftCenterX - ctx.measureText(timeTxt).width / 2, rowMidY + 21);
-        } else {
-          // Консультация / личное событие: показываем start и end друг под другом
+          ctx.font = `400 12px ${FONT_FAMILY}`;
+          ctx.fillText(timeTxt, leftCenterX - ctx.measureText(timeTxt).width / 2, rowMidY + 15);
+        } else if (pair.timeEnd) {
+          ctx.fillStyle = typeColor;
+          ctx.font = `800 10.5px ${FONT_FAMILY}`;
+          ctx.fillText(shortType, leftCenterX - ctx.measureText(shortType).width / 2, rowMidY - 14.5);
+
           const startTxt = pair.timeStart || '';
           ctx.fillStyle = textSecondary;
-          ctx.font = `400 12.5px ${FONT_FAMILY}`;
-          ctx.fillText(startTxt, leftCenterX - ctx.measureText(startTxt).width / 2, rowMidY + 5);
-          if (pair.timeEnd) {
-            ctx.fillText(pair.timeEnd, leftCenterX - ctx.measureText(pair.timeEnd).width / 2, rowMidY + 21);
-          }
+          ctx.font = `400 12px ${FONT_FAMILY}`;
+          ctx.fillText(startTxt, leftCenterX - ctx.measureText(startTxt).width / 2, rowMidY + 0.5);
+          ctx.fillText(pair.timeEnd, leftCenterX - ctx.measureText(pair.timeEnd).width / 2, rowMidY + 15);
+        } else {
+          ctx.fillStyle = typeColor;
+          ctx.font = `800 10.5px ${FONT_FAMILY}`;
+          ctx.fillText(shortType, leftCenterX - ctx.measureText(shortType).width / 2, rowMidY - 7.5);
+
+          const startTxt = pair.timeStart || '';
+          ctx.fillStyle = textSecondary;
+          ctx.font = `400 12px ${FONT_FAMILY}`;
+          ctx.fillText(startTxt, leftCenterX - ctx.measureText(startTxt).width / 2, rowMidY + 8);
         }
+        ctx.restore();
 
         // Правая колонка: предмет (обычный вес 400 как в реальном UI) + метаданные с иконками
         const contentH =
