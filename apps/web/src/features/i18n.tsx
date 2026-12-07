@@ -57,6 +57,9 @@ type DictKey =
   | 'nav.group.study'
   | 'nav.group.documents'
   | 'nav.group.other'
+  | 'nav.folder.attendance'
+  | 'nav.folder.resources'
+  | 'nav.folder.account'
   | 'nav.profile'
   | 'nav.diary'
   | 'nav.settings'
@@ -186,6 +189,9 @@ const UI_DICT: Record<AppLanguage, Record<DictKey, string>> = {
     'nav.group.study': 'Учёба',
     'nav.group.documents': 'Документы',
     'nav.group.other': 'Дополнительно',
+    'nav.folder.attendance': 'Посещаемость',
+    'nav.folder.resources': 'Ресурсы',
+    'nav.folder.account': 'Аккаунт',
     'nav.profile': 'Профиль',
     'nav.diary': 'Дневник',
     'nav.settings': 'Настройки',
@@ -309,6 +315,9 @@ const UI_DICT: Record<AppLanguage, Record<DictKey, string>> = {
     'nav.group.study': 'Studies',
     'nav.group.documents': 'Documents',
     'nav.group.other': 'More',
+    'nav.folder.attendance': 'Attendance',
+    'nav.folder.resources': 'Resources',
+    'nav.folder.account': 'Account',
     'nav.profile': 'Profile',
     'nav.diary': 'Diary',
     'nav.settings': 'Settings',
@@ -432,6 +441,9 @@ const UI_DICT: Record<AppLanguage, Record<DictKey, string>> = {
     'nav.group.study': 'Estudios',
     'nav.group.documents': 'Documentos',
     'nav.group.other': 'Más',
+    'nav.folder.attendance': 'Asistencia',
+    'nav.folder.resources': 'Recursos',
+    'nav.folder.account': 'Cuenta',
     'nav.profile': 'Perfil',
     'nav.diary': 'Diario',
     'nav.settings': 'Ajustes',
@@ -555,6 +567,9 @@ const UI_DICT: Record<AppLanguage, Record<DictKey, string>> = {
     'nav.group.study': '学习',
     'nav.group.documents': '文件',
     'nav.group.other': '更多',
+    'nav.folder.attendance': '出勤',
+    'nav.folder.resources': '资源',
+    'nav.folder.account': '账户',
     'nav.profile': '个人资料',
     'nav.diary': '作业本',
     'nav.settings': '设置',
@@ -678,6 +693,9 @@ const UI_DICT: Record<AppLanguage, Record<DictKey, string>> = {
     'nav.group.study': 'الدراسة',
     'nav.group.documents': 'المستندات',
     'nav.group.other': 'المزيد',
+    'nav.folder.attendance': 'الحضور',
+    'nav.folder.resources': 'الموارد',
+    'nav.folder.account': 'الحساب',
     'nav.profile': 'الملف الشخصي',
     'nav.diary': 'المفكرة',
     'nav.settings': 'الإعدادات',

@@ -357,7 +357,7 @@ export function Sidebar({
     },
     {
       id: 'attendance',
-      label: t('nav.attendance'),
+      label: t('nav.folder.attendance'),
       icon: <ListChecks size={22} weight="regular" />,
       items: [
         { id: 'attendance', label: t('nav.attendance'), icon: (a) => <CalendarX size={21} weight={a ? 'fill' : 'regular'} /> },
@@ -367,7 +367,7 @@ export function Sidebar({
     },
     {
       id: 'resources',
-      label: t('nav.resources'),
+      label: t('nav.folder.resources'),
       icon: <Books size={22} weight="regular" />,
       items: [
         { id: 'library', label: t('nav.library'), icon: (a) => <Book size={21} weight={a ? 'fill' : 'regular'} /> },
@@ -400,7 +400,7 @@ export function Sidebar({
     },
     {
       id: 'account',
-      label: t('nav.profile'),
+      label: t('nav.folder.account'),
       icon: <IdentificationBadge size={20} weight="regular" />,
       showStudentCard: true,
       items: [
