@@ -74,4 +74,27 @@ describe('Security hardening', () => {
     assert.ok(csp.includes("script-src 'self'"));
     assert.ok(!csp.includes("script-src 'self' 'unsafe-inline'"));
   });
+
+  it('adds X-Robots-Tag noindex on workers.dev and private /app/* routes while keeping /app/ indexable with fallback', async () => {
+    const devRes = await app.request('https://etis-evolved.defl-orator.workers.dev/api/health');
+    assert.equal(devRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+
+    const mockShellHtml =
+      '<!doctype html><html><head><meta name="robots" content="index, follow" /><title>T</title></head><body><div id="root"></div></body></html>';
+    const mockAssets = {
+      fetch: async () => new Response(mockShellHtml, { status: 200, headers: { 'Content-Type': 'text/html' } }),
+    };
+
+    const appRootRes = await app.request('https://etisevolved.ru/app/', undefined, { ASSETS: mockAssets });
+    assert.equal(appRootRes.status, 200);
+    assert.equal(appRootRes.headers.get('x-robots-tag'), null);
+    const appRootHtml = await appRootRes.text();
+    assert.ok(appRootHtml.includes('<h1>ЕТИС EVOLVED — личный кабинет ЕТИС ПГНИУ</h1>'));
+
+    const privateRes = await app.request('https://etisevolved.ru/app/marks', undefined, { ASSETS: mockAssets });
+    assert.equal(privateRes.status, 200);
+    assert.equal(privateRes.headers.get('x-robots-tag'), 'noindex, follow');
+    const privateHtml = await privateRes.text();
+    assert.ok(privateHtml.includes('<meta name="robots" content="noindex, follow" />'));
+  });
 });

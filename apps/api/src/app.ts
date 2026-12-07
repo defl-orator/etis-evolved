@@ -126,6 +126,14 @@ app.use('*', async (c, next) => {
   if (!c.res.headers.has('Content-Security-Policy')) {
     c.header('Content-Security-Policy', APP_CSP);
   }
+  try {
+    const host = new URL(c.req.url).hostname.toLowerCase();
+    if (host.endsWith('.workers.dev')) {
+      c.header('X-Robots-Tag', 'noindex, nofollow');
+    }
+  } catch {
+    // ignore invalid URL
+  }
 });
 
 app.use(
@@ -811,6 +819,12 @@ function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerB
     if (!res.ok) return res;
     let html = await res.text();
 
+    const isPrivateAppRoute = cleanPath !== '/app' && matched?.id !== 'guest-search';
+    const responseHeaders: Record<string, string> = {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'public, max-age=0, must-revalidate',
+    };
+
     if (matched?.id === 'guest-search') {
       const guestTitle = 'Поиск расписания ПГНИУ (группы, преподаватели, аудитории) — ЕТИС EVOLVED';
       const guestDesc =
@@ -862,14 +876,24 @@ function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerB
           ? formatAppDocumentTitle(matched.title)
           : formatAppDocumentTitle();
       html = html.replace(/<title>[\s\S]*?<\/title>/i, `<title>${title}</title>`);
+
+      if (isPrivateAppRoute) {
+        html = html.replace(
+          /<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/i,
+          '<meta name="robots" content="noindex, follow" />',
+        );
+        responseHeaders['X-Robots-Tag'] = 'noindex, follow';
+      } else {
+        html = html.replace(
+          '<div id="root"></div>',
+          '<div id="root"><main style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 16px"><h1>ЕТИС EVOLVED — личный кабинет ЕТИС ПГНИУ</h1><p>Современный веб-клиент и PWA для ЕТИС ПГНИУ: расписание, оценки, аналитика GPA, дневник, оффлайн-кэш и синхронизация без расширений.</p><p><a href="/">О проекте</a> · <a href="/app/guest">Гостевой поиск расписания ПГНИУ</a></p></main></div>',
+        );
+      }
     }
 
     return new Response(html, {
       status: 200,
-      headers: {
-        'Content-Type': 'text/html; charset=utf-8',
-        'Cache-Control': 'public, max-age=0, must-revalidate',
-      },
+      headers: responseHeaders,
     });
   });
 }
