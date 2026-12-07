@@ -1165,7 +1165,15 @@ export function SectionsView({
                     if (filteredRows.length === 0) return null;
                     return (
                       <section key={ti} className="subject-block">
-                        {tbl.title && <h3 className="section-page-h2" style={{ fontSize: '1.05rem' }}>{tbl.title}</h3>}
+                        {tbl.title &&
+                          !(
+                            extra?.planNumber &&
+                            tbl.title.trim().toLowerCase() === 'блоки дисциплин по выбору'
+                          ) && (
+                            <h3 className="section-page-h2" style={{ fontSize: '1.05rem' }}>
+                              {tbl.title}
+                            </h3>
+                          )}
                         <div className="reborn-card grades-table-card" style={{ overflowX: 'auto' }}>
                           <table className="evolved-table">
                             {tbl.headers.length > 0 && (

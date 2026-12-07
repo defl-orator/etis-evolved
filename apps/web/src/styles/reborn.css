@@ -7964,12 +7964,19 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 6px 12px;
+  padding: 7px 14px;
   border-radius: 999px;
-  background: var(--color-highlight);
-  color: var(--color-text-secondary);
-  font-size: 0.8rem;
-  font-weight: 700;
+  background: var(--color-card);
+  border: 1px solid var(--color-border-subtle);
+  box-shadow: var(--shadow-capsule);
+  color: var(--color-text-primary);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.tp-plan-num-pill svg {
+  color: var(--color-accent-primary);
+  flex-shrink: 0;
 }
 
 .tp-calendar-grid {
