@@ -1228,6 +1228,8 @@ export async function pullCloudSync(
           quickLogin: true,
           compactMode: false,
           crashReportsEnabled: true,
+          language: 'ru',
+          showOriginalInParens: true,
           showWindows: true,
           showCustomPairWindows: true,
           hideDaysOff: false,

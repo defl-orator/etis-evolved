@@ -7,6 +7,8 @@ import {
 } from './theme';
 import type { ImportedCalendarEvent } from './ics';
 
+export type AppLanguage = 'ru' | 'en' | 'es' | 'zh' | 'ar';
+
 export interface MarksColumnsConfig {
   workType: boolean;
   controlType: boolean;
@@ -37,6 +39,8 @@ export interface RebornSettings {
   quickLogin: boolean;
   compactMode: boolean;
   crashReportsEnabled: boolean;
+  language: AppLanguage;
+  showOriginalInParens: boolean;
 
   // Расписание
   showWindows: boolean;
@@ -213,6 +217,8 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   quickLogin: true,
   compactMode: false,
   crashReportsEnabled: true,
+  language: 'ru',
+  showOriginalInParens: true,
 
   // Расписание
   showWindows: true,

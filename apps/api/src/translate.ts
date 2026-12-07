@@ -1,0 +1,146 @@
+import type { Hono } from 'hono';
+import { getCookie } from 'hono/cookie';
+import { kvGet, kvPut, sha256Hex, type WorkerBindings } from './kv.ts';
+
+const SESSION_COOKIE = 'etis_session';
+const TRANSLATE_MODEL = '@cf/meta/m2m100-1.2b';
+const KV_TRANSLATION_TTL_SEC = 60 * 60 * 24 * 180; // 180 дней
+
+const SUPPORTED_LANGS: Record<string, string> = {
+  en: 'english',
+  es: 'spanish',
+  zh: 'chinese',
+  ar: 'arabic',
+};
+
+// Быстрый in-memory кэш внутри изолята Worker (0 обращений к KV для горячих фраз)
+const memTranslationCache = new Map<string, string>();
+const MAX_MEM_CACHE = 2500;
+
+function setMemCache(key: string, val: string): void {
+  if (memTranslationCache.size >= MAX_MEM_CACHE) {
+    const firstKey = memTranslationCache.keys().next().value;
+    if (firstKey) memTranslationCache.delete(firstKey);
+  }
+  memTranslationCache.set(key, val);
+}
+
+function hasCyrillic(text: string): boolean {
+  return /[а-яёА-ЯЁ]/.test(text);
+}
+
+async function translateSingleText(
+  text: string,
+  targetLang: string,
+  m2mLang: string,
+  env: WorkerBindings | undefined,
+): Promise<string> {
+  const trimmed = text.trim();
+  if (!trimmed || !hasCyrillic(trimmed)) return text;
+
+  const hash = (await sha256Hex(`${targetLang}|${trimmed}`)).slice(0, 32);
+  const cacheKey = `tr:v1:${targetLang}:${hash}`;
+
+  const fromMem = memTranslationCache.get(cacheKey);
+  if (fromMem) return fromMem;
+
+  try {
+    const fromKv = await kvGet(env, cacheKey);
+    if (fromKv) {
+      setMemCache(cacheKey, fromKv);
+      return fromKv;
+    }
+  } catch {
+    // ignore KV read failure
+  }
+
+  if (!env?.AI) {
+    return text;
+  }
+
+  try {
+    const raw = (await env.AI.run(TRANSLATE_MODEL, {
+      text: trimmed,
+      source_lang: 'russian',
+      target_lang: m2mLang,
+    })) as { translated_text?: string } | null;
+
+    const translated = raw?.translated_text?.trim();
+    if (translated) {
+      setMemCache(cacheKey, translated);
+      await kvPut(env, cacheKey, translated, { expirationTtl: KV_TRANSLATION_TTL_SEC }).catch(() => {});
+      return translated;
+    }
+  } catch {
+    // fallback to original text on transient AI error
+  }
+
+  return text;
+}
+
+export function registerTranslateRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
+  app.post('/api/translate', async (c) => {
+    const session = getCookie(c, SESSION_COOKIE);
+    const secFetchSite = c.req.header('sec-fetch-site');
+    const originHeader = c.req.header('origin') ?? '';
+    const refererHeader = c.req.header('referer') ?? '';
+    const isSameOrigin =
+      secFetchSite === 'same-origin' ||
+      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(originHeader) ||
+      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(refererHeader) ||
+      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(originHeader || refererHeader);
+
+    if (!session && !isSameOrigin) {
+      return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+    }
+
+    const body = await c.req
+      .json<{ targetLang?: string; texts?: unknown }>()
+      .catch(() => ({} as { targetLang?: string; texts?: unknown }));
+
+    const targetLang = typeof body.targetLang === 'string' ? body.targetLang.trim().toLowerCase() : '';
+    const m2mLang = SUPPORTED_LANGS[targetLang];
+    if (!m2mLang) {
+      return c.json({ ok: false, error: 'Неподдерживаемый язык перевода' }, 400);
+    }
+
+    if (!Array.isArray(body.texts) || body.texts.length === 0) {
+      return c.json({ ok: true, data: { translations: {} } });
+    }
+
+    const uniqueTexts: string[] = [];
+    const seen = new Set<string>();
+    let totalChars = 0;
+
+    for (const item of body.texts) {
+      if (typeof item !== 'string') continue;
+      const clean = item.trim().slice(0, 2000);
+      if (!clean || seen.has(clean)) continue;
+      if (uniqueTexts.length >= 40 || totalChars + clean.length > 20_000) break;
+      seen.add(clean);
+      uniqueTexts.push(clean);
+      totalChars += clean.length;
+    }
+
+    const translations: Record<string, string> = {};
+    const CONCURRENCY = 6;
+    for (let i = 0; i < uniqueTexts.length; i += CONCURRENCY) {
+      const slice = uniqueTexts.slice(i, i + CONCURRENCY);
+      const results = await Promise.all(
+        slice.map(async (txt) => [txt, await translateSingleText(txt, targetLang, m2mLang, c.env)] as const),
+      );
+      for (const [src, dst] of results) {
+        translations[src] = dst;
+      }
+    }
+
+    return c.json({
+      ok: true,
+      data: {
+        targetLang,
+        aiAvailable: Boolean(c.env?.AI),
+        translations,
+      },
+    });
+  });
+}

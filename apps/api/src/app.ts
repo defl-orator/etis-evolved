@@ -31,6 +31,7 @@ import {
 } from './etis-client.ts';
 import { registerExtensionRoutes, type WorkerBindings } from './extensions.ts';
 import { registerMcpRoutes, syncMcpTokenCookieIfPresent } from './mcp.ts';
+import { registerTranslateRoutes } from './translate.ts';
 
 const SESSION_COOKIE = 'etis_session';
 
@@ -162,6 +163,8 @@ app.use('/api/*', async (c, next) => {
     rule = { key: `sync-write:${ip}`, limit: 60, windowMs: 60_000 };
   } else if (method === 'POST' && path.startsWith('/api/telemetry/')) {
     rule = { key: `telemetry:${ip}`, limit: 30, windowMs: 60_000 };
+  } else if (method === 'POST' && path === '/api/translate') {
+    rule = { key: `translate:${ip}`, limit: 60, windowMs: 60_000 };
   }
 
   if (rule && !checkRateLimit(rule.key, rule.limit, rule.windowMs)) {
@@ -173,6 +176,7 @@ app.use('/api/*', async (c, next) => {
 
 registerExtensionRoutes(app);
 registerMcpRoutes(app);
+registerTranslateRoutes(app);
 
 function readSession(c: Parameters<typeof getCookie>[0]): string | null {
   const raw = getCookie(c, SESSION_COOKIE);

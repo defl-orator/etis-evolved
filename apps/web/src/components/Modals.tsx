@@ -55,7 +55,13 @@ import {
   resolveTheme,
   type AccentConfig,
 } from '../features/theme';
+import {
+  clearTranslationCache,
+  LANGUAGE_OPTIONS,
+  useI18n,
+} from '../features/i18n';
 import type {
+  AppLanguage,
   CustomPairItem,
   MarksColumnsConfig,
   NotificationHistoryItem,
@@ -239,13 +245,16 @@ export function SettingsModal({
     onSubTabChange?.(next);
   };
 
+  const { t, lang } = useI18n();
+  const [trCacheCleared, setTrCacheCleared] = useState(false);
+
   const navItems: { id: SettingsSection; label: string; icon: (active: boolean) => React.ReactNode }[] = [
-    { id: 'general', label: 'Общие', icon: (a) => <Gear size={21} weight={a ? 'fill' : 'regular'} /> },
-    { id: 'timetable', label: 'Расписание', icon: (a) => <CalendarBlank size={21} weight={a ? 'fill' : 'regular'} /> },
-    { id: 'marks', label: 'Оценки', icon: (a) => <ChartLineUp size={21} weight={a ? 'fill' : 'regular'} /> },
-    { id: 'appearance', label: 'Внешний вид', icon: (a) => <Palette size={21} weight={a ? 'fill' : 'regular'} /> },
-    { id: 'study', label: 'Обучение', icon: (a) => <Books size={21} weight={a ? 'fill' : 'regular'} /> },
-    { id: 'version', label: 'Версия', icon: (a) => <Info size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'general', label: t('settings.tab.general'), icon: (a) => <Gear size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'timetable', label: t('settings.tab.timetable'), icon: (a) => <CalendarBlank size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'marks', label: t('settings.tab.marks'), icon: (a) => <ChartLineUp size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'appearance', label: t('settings.tab.appearance'), icon: (a) => <Palette size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'study', label: lang === 'ru' ? 'Обучение' : t('nav.group.study'), icon: (a) => <Books size={21} weight={a ? 'fill' : 'regular'} /> },
+    { id: 'version', label: lang === 'ru' ? 'Версия' : 'Version', icon: (a) => <Info size={21} weight={a ? 'fill' : 'regular'} /> },
   ];
 
   const subViewTitles: Record<Exclude<SubView, null>, string> = {
@@ -687,6 +696,77 @@ export function SettingsModal({
                   onChange={(v) => onUpdateSettings({ generateQrCode: v })}
                 />
               </div>
+
+              <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
+                <div>
+                  <div className="modal-row-title">{t('settings.language.title')}</div>
+                  <div className="modal-row-sub">{t('settings.language.desc')}</div>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                  {LANGUAGE_OPTIONS.map((opt) => {
+                    const active = (settings.language ?? 'ru') === opt.code;
+                    return (
+                      <button
+                        key={opt.code}
+                        type="button"
+                        onClick={() => onUpdateSettings({ language: opt.code as AppLanguage })}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '7px 12px',
+                          borderRadius: 999,
+                          border: active
+                            ? '1.5px solid var(--color-accent)'
+                            : '1px solid var(--color-border)',
+                          background: active ? 'var(--color-accent-soft, rgba(168,85,247,0.14))' : 'var(--color-surface)',
+                          color: active ? 'var(--color-accent)' : 'var(--color-text)',
+                          fontWeight: active ? 700 : 500,
+                          fontSize: 13,
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <span>{opt.flag}</span>
+                        <span>{opt.nativeLabel}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {(settings.language ?? 'ru') !== 'ru' && (
+                <>
+                  <div className="modal-row">
+                    <div>
+                      <div className="modal-row-title">{t('settings.language.showOriginal')}</div>
+                      <div className="modal-row-sub">{t('settings.language.showOriginalDesc')}</div>
+                    </div>
+                    <IosToggle
+                      checked={settings.showOriginalInParens !== false}
+                      onChange={(v) => onUpdateSettings({ showOriginalInParens: v })}
+                    />
+                  </div>
+                  <div className="modal-row">
+                    <div>
+                      <div className="modal-row-title">
+                        {trCacheCleared ? t('settings.language.cacheCleared') : t('settings.language.clearCache')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="reborn-btn-secondary"
+                      style={{ padding: '6px 12px', fontSize: 12 }}
+                      onClick={() => {
+                        clearTranslationCache();
+                        setTrCacheCleared(true);
+                        window.setTimeout(() => setTrCacheCleared(false), 2500);
+                      }}
+                    >
+                      {t('settings.language.clearCache')}
+                    </button>
+                  </div>
+                </>
+              )}
 
               <div className="modal-row">
                 <div>

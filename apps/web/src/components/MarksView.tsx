@@ -33,6 +33,7 @@ import {
   renderTopSubjectsToPngBlob,
 } from '../features/scheduleImage';
 import { useCenterActiveTab } from '../features/centerActiveTab';
+import { useI18n, useTranslateBatch } from '../features/i18n';
 import { MarksSkeletonList } from './Skeletons';
 import { RebornEmptyState } from './RebornEmptyState';
 
@@ -352,6 +353,21 @@ export function MarksView({
       onDiplomaGpaLoaded('none');
     }
   }, [diplomaQuery.data, demoMode, onDiplomaGpaLoaded]);
+
+  const { t, formatPersonName, getTranslated, translateGrade } = useI18n();
+
+  const translatableMarksTexts = useMemo(() => {
+    const out: string[] = [];
+    for (const s of marks.subjects) {
+      out.push(s.name);
+      for (const cp of s.checkpoints) out.push(cp.theme);
+    }
+    for (const sem of history) {
+      for (const g of sem.grades) out.push(g.subject);
+    }
+    return out;
+  }, [marks.subjects, history]);
+  useTranslateBatch(translatableMarksTexts);
 
   const q = query.trim().toLowerCase();
 
@@ -844,8 +860,8 @@ export function MarksView({
                 </div>
                 {sem.grades.map((g) => (
                   <div key={g.id} className="grades-row">
-                    <span className="topic-link">{g.subject}</span>
-                    <span className={`grade-badge ${getGradeBadgeClass(g.grade)}`}>{g.grade}</span>
+                    <span className="topic-link">{getTranslated(g.subject, { withOriginal: true })}</span>
+                    <span className={`grade-badge ${getGradeBadgeClass(g.grade)}`}>{translateGrade(g.grade)}</span>
                   </div>
                 ))}
               </div>
@@ -907,7 +923,9 @@ export function MarksView({
             return (
               <section key={subject.id} className="subject-block">
                 <div className="subject-outer-header">
-                  <span className="subject-outer-title">{subject.name}</span>
+                  <span className="subject-outer-title">
+                    {getTranslated(subject.name, { withOriginal: true })}
+                  </span>
 
                   <div
                     className="score-total-pill reborn-tooltip-host"
@@ -928,8 +946,8 @@ export function MarksView({
                 {!hasExtraColumns ? (
                   <div className="reborn-card grades-table-card">
                     <div className="grades-table-head">
-                      <span>ТЕМА</span>
-                      <span>ОЦЕНКА</span>
+                      <span>{t('marks.theme').toUpperCase()}</span>
+                      <span>{t('marks.points').toUpperCase()}</span>
                     </div>
                     {subject.checkpoints.map((cp, idx) => {
                       const badge = getCheckpointBadgeMeta(cp);
@@ -945,10 +963,12 @@ export function MarksView({
                                 onOpenTheme?.(cp.themeLink || `demo:theme:${idx}`, cp.theme)
                               }
                             >
-                              {cp.theme}
+                              {getTranslated(cp.theme, { withOriginal: true })}
                             </button>
                           ) : (
-                            <span className="topic-link">{cp.theme}</span>
+                            <span className="topic-link">
+                              {getTranslated(cp.theme, { withOriginal: true })}
+                            </span>
                           )}
                           <div className="reborn-tooltip-host">
                             <button
@@ -1020,10 +1040,12 @@ export function MarksView({
                                       onOpenTheme?.(cp.themeLink || `demo:theme:${idx}`, cp.theme)
                                     }
                                   >
-                                    {cp.theme}
+                                    {getTranslated(cp.theme, { withOriginal: true })}
                                   </button>
                                 ) : (
-                                  <span className="topic-link">{cp.theme}</span>
+                                  <span className="topic-link">
+                                    {getTranslated(cp.theme, { withOriginal: true })}
+                                  </span>
                                 )}
                               </td>
                               {extraCols.workType && (
@@ -1083,7 +1105,7 @@ export function MarksView({
                               )}
                               {extraCols.teacher && (
                                 <td className="col-right marks-nowrap">
-                                  {cp.teacher && cp.teacher !== '—' ? cp.teacher : ''}
+                                  {cp.teacher && cp.teacher !== '—' ? formatPersonName(cp.teacher) : ''}
                                 </td>
                               )}
                             </tr>
@@ -1216,8 +1238,8 @@ export function MarksView({
                 </div>
                 {history.flatMap((s) => s.grades).slice(0, 8).map((g) => (
                   <div key={g.id} className="grades-row">
-                    <span className="topic-link">{g.subject}</span>
-                    <span className={`grade-badge ${getGradeBadgeClass(g.grade)}`}>{g.grade}</span>
+                    <span className="topic-link">{getTranslated(g.subject, { withOriginal: true })}</span>
+                    <span className={`grade-badge ${getGradeBadgeClass(g.grade)}`}>{translateGrade(g.grade)}</span>
                   </div>
                 ))}
               </div>

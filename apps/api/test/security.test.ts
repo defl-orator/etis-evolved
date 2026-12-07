@@ -97,4 +97,42 @@ describe('Security hardening', () => {
     const privateHtml = await privateRes.text();
     assert.ok(privateHtml.includes('<meta name="robots" content="noindex, follow" />'));
   });
+
+  it('translates texts via /api/translate with Workers AI binding and caches results', async () => {
+    const unauth = await app.request('https://etisevolved.ru/api/translate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ targetLang: 'en', texts: ['Математический анализ'] }),
+    });
+    assert.equal(unauth.status, 401);
+
+    let aiCalls = 0;
+    const mockAi = {
+      run: async (_model: string, input: Record<string, unknown>) => {
+        aiCalls += 1;
+        return { translated_text: `Translated(${String(input.target_lang)}): ${String(input.text)}` };
+      },
+    };
+
+    const reqInit = {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+      body: JSON.stringify({ targetLang: 'en', texts: ['Математический анализ', 'Алгебра'] }),
+    };
+
+    const res1 = await app.request('https://etisevolved.ru/api/translate', reqInit, { AI: mockAi });
+    assert.equal(res1.status, 200);
+    const j1 = (await res1.json()) as { ok: boolean; data: { translations: Record<string, string> } };
+    assert.equal(j1.ok, true);
+    assert.equal(j1.data.translations['Математический анализ'], 'Translated(english): Математический анализ');
+    assert.equal(aiCalls, 2);
+
+    // Повторный запрос должен попасть в кэш без нового вызова AI
+    const res2 = await app.request('https://etisevolved.ru/api/translate', reqInit, { AI: mockAi });
+    assert.equal(res2.status, 200);
+    assert.equal(aiCalls, 2);
+  });
 });

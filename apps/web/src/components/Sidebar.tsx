@@ -44,6 +44,7 @@ import {
   Users,
 } from '@phosphor-icons/react';
 import type { StudentInfo } from '@etis-pwa/core';
+import { useI18n } from '../features/i18n';
 
 export type PageId =
   | 'teach-plan'
@@ -339,71 +340,72 @@ export function Sidebar({
     }
   }, [mobileDrawerOpen]);
 
+  const { t, formatPersonName } = useI18n();
   // Точные иконки Phosphor из icon-map.js и mobile-menu.js (fill при активной вкладке!)
   const folders: FolderDef[] = [
     {
       id: 'messages',
-      label: 'Сообщения',
+      label: t('nav.messages'),
       icon: <ChatsCircle size={22} weight="regular" />,
       items: [
-        { id: 'announces', label: 'Объявления', icon: (a) => <Megaphone size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'messages', label: 'Сообщения от преподавателей', icon: (a) => <EnvelopeSimple size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'teachers', label: 'Преподаватели', icon: (a) => <Users size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'feedback', label: 'Обратная связь', icon: (a) => <ChatsCircle size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'announces', label: t('nav.announces'), icon: (a) => <Megaphone size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'messages', label: t('nav.messages'), icon: (a) => <EnvelopeSimple size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'teachers', label: t('nav.teachers'), icon: (a) => <Users size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'feedback', label: t('nav.feedback'), icon: (a) => <ChatsCircle size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
       id: 'attendance',
-      label: 'Посещаемость',
+      label: t('nav.attendance'),
       icon: <ListChecks size={22} weight="regular" />,
       items: [
-        { id: 'attendance', label: 'Пропущенные занятия', icon: (a) => <CalendarX size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'visits-journal', label: 'Журнал посещений', icon: (a) => <ListBullets size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'pe-slots', label: 'Запись на физкультуру', icon: (a) => <SneakerMove size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'attendance', label: t('nav.attendance'), icon: (a) => <CalendarX size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'visits-journal', label: t('nav.visitsJournal'), icon: (a) => <ListBullets size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'pe-slots', label: t('nav.peSlots'), icon: (a) => <SneakerMove size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
       id: 'resources',
-      label: 'Ресурсы',
+      label: t('nav.resources'),
       icon: <Books size={22} weight="regular" />,
       items: [
-        { id: 'library', label: 'Библиотека', icon: (a) => <Book size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'resources', label: 'Электронные ресурсы', icon: (a) => <Globe size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'advice', label: 'Рекомендации и советы', icon: (a) => <Lightbulb size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'edu-standard', label: 'Образовательный стандарт', icon: (a) => <Bank size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'about', label: 'О ресурсе', icon: (a) => <Info size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'library', label: t('nav.library'), icon: (a) => <Book size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'resources', label: t('nav.resources'), icon: (a) => <Globe size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'advice', label: t('nav.advice'), icon: (a) => <Lightbulb size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'edu-standard', label: t('nav.eduStandard'), icon: (a) => <Bank size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'about', label: t('nav.about'), icon: (a) => <Info size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
       id: 'documents',
-      label: 'Документы',
+      label: t('nav.group.documents'),
       icon: <FolderSimple size={22} weight="regular" />,
       items: [
-        { id: 'orders', label: 'Приказы', icon: (a) => <ClipboardText size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'certificates', label: 'Заказ справок', icon: (a) => <FileText size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'contracts', label: 'Договоры', icon: (a) => <Receipt size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'blank-forms', label: 'Бланки форм и документов', icon: (a) => <File size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'portfolio', label: 'Портфолио', icon: (a) => <FolderUser size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'orders', label: t('nav.orders'), icon: (a) => <ClipboardText size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'certificates', label: t('nav.certificates'), icon: (a) => <FileText size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'contracts', label: t('nav.contracts'), icon: (a) => <Receipt size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'blank-forms', label: t('nav.blankForms'), icon: (a) => <File size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'portfolio', label: t('nav.portfolio'), icon: (a) => <FolderUser size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
       id: 'surveys',
-      label: 'Опросы',
+      label: t('nav.surveys'),
       icon: <ChartBarHorizontal size={22} weight="regular" />,
       items: [
-        { id: 'term-test', label: 'Анкетирование по семестру', icon: (a) => <ChatCenteredText size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'surveys', label: 'Специальные опросы', icon: (a) => <ChartBarHorizontal size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'term-test', label: t('nav.termTest'), icon: (a) => <ChatCenteredText size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'surveys', label: t('nav.surveys'), icon: (a) => <ChartBarHorizontal size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
     {
       id: 'account',
-      label: 'Аккаунт',
+      label: t('nav.profile'),
       icon: <IdentificationBadge size={20} weight="regular" />,
       showStudentCard: true,
       items: [
-        { id: 'change-password', label: 'Смена пароля', icon: (a) => <Key size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'change-email', label: 'Указать email', icon: (a) => <At size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'personal-records', label: 'Смена личной записи', icon: (a) => <IdentificationCard size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'change-password', label: 'Password', icon: (a) => <Key size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'change-email', label: 'Email', icon: (a) => <At size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'personal-records', label: t('nav.personalRecords'), icon: (a) => <IdentificationCard size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
   ];
@@ -448,7 +450,7 @@ export function Sidebar({
         <span className="sidebar-nav-icon">
           <GraduationCap size={22} weight={activePage === 'teach-plan' ? 'fill' : 'regular'} />
         </span>
-        <span>Мой учебный план</span>
+        <span>{t('nav.teachPlan')}</span>
       </button>
 
       <div className="sidebar-divider" />
@@ -460,7 +462,7 @@ export function Sidebar({
         <span className="sidebar-nav-icon">
           <CalendarDots size={22} weight={activePage === 'timetable' ? 'fill' : 'regular'} />
         </span>
-        <span>Мое расписание</span>
+        <span>{t('nav.timetable')}</span>
       </button>
       <button
         className={`sidebar-nav-item ${activePage === 'marks' ? 'active' : ''}`}
@@ -469,7 +471,7 @@ export function Sidebar({
         <span className="sidebar-nav-icon">
           <ChartBar size={22} weight={activePage === 'marks' ? 'fill' : 'regular'} />
         </span>
-        <span>Мои оценки</span>
+        <span>{t('nav.marks')}</span>
       </button>
 
       <div className="sidebar-divider" />

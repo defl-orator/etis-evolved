@@ -53,6 +53,7 @@ import {
 } from '../features/demoData';
 import { readOfflineCache, writeOfflineCache } from '../features/offlineCache';
 import { useCenterActiveTab } from '../features/centerActiveTab';
+import { useI18n, useTranslateBatch } from '../features/i18n';
 import { emitPush } from '../features/push';
 import { parseConsultationsDocx } from '../features/docx';
 import { parseEventLinks, type ParsedEventMatch } from '../features/eventLinks';
@@ -345,7 +346,31 @@ export function SectionsView({
   demoMode,
 }: SectionsViewProps) {
   const queryClient = useQueryClient();
+  const { lang, t, formatPersonName, getTranslated, translateGrade } = useI18n();
+  const [showOriginalMap, setShowOriginalMap] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
+
+  const translatableFeedTexts = useMemo(() => {
+    const out: string[] = [];
+    if (page === 'announces') {
+      for (const a of announces.slice(0, 25)) {
+        if (a.author) out.push(a.author);
+        if (a.subject) out.push(a.subject);
+        if (a.theme) out.push(a.theme);
+        const paras = a.paragraphs?.length ? a.paragraphs : [a.text];
+        for (const p of paras.slice(0, 6)) out.push(p);
+      }
+    } else if (page === 'messages') {
+      for (const m of (messagesPage?.items ?? []).slice(0, 25)) {
+        if (m.subject) out.push(m.subject);
+        if (m.theme) out.push(m.theme);
+        const paras = m.paragraphs?.length ? m.paragraphs : [m.text];
+        for (const p of paras.slice(0, 6)) out.push(p);
+      }
+    }
+    return out;
+  }, [page, announces, messagesPage]);
+  useTranslateBatch(translatableFeedTexts);
   const validTpIds = useMemo(() => new Set(TEACH_PLAN_MODES.map((m) => m.id)), []);
   const resolvedTpMode =
     page === 'teach-plan' && activeSubTab && validTpIds.has(activeSubTab) ? activeSubTab : null;
@@ -757,6 +782,13 @@ export function SectionsView({
     [feedMessages, q],
   );
 
+  const translatableTeachPlanTexts = useMemo(() => {
+    if (!isTeachPlan) return [];
+    const sems = teachPlanQuery.data?.semesters ?? [];
+    return sems.flatMap((sem) => sem.sections.flatMap((sec) => sec.rows.map((r) => r.subject)));
+  }, [isTeachPlan, teachPlanQuery.data]);
+  useTranslateBatch(translatableTeachPlanTexts);
+
   /* ==================== 1. МОЙ УЧЕБНЫЙ ПЛАН ==================== */
   if (isTeachPlan) {
     const semesters = teachPlanQuery.data?.semesters ?? [];
@@ -865,17 +897,23 @@ export function SectionsView({
                                   onOpenSubject?.(row.href ?? `demo:umk:${row.id}`, row.subject)
                                 }
                               >
-                                {renderHighlightedText(row.subject, query)}
+                                {renderHighlightedText(
+                                  getTranslated(row.subject, { withOriginal: true }),
+                                  query,
+                                )}
                               </button>
                             ) : (
                               <span className="topic-link">
-                                {renderHighlightedText(row.subject, query)}
+                                {renderHighlightedText(
+                                  getTranslated(row.subject, { withOriginal: true }),
+                                  query,
+                                )}
                               </span>
                             )}
                           </td>
                           <td className="col-center">
                             <span className={`reporting-pill ${getReportingClass(row.reporting)}`}>
-                              {row.reporting.toUpperCase()}
+                              {translateGrade(row.reporting).toUpperCase()}
                             </span>
                           </td>
                           <td className="col-center">{row.classWorkHours}</td>
@@ -1531,6 +1569,18 @@ export function SectionsView({
           const hasAttachments = Boolean(m.attachments && m.attachments.length > 0);
           const isReplyOpen = Boolean(openReplyIds[m.id]);
 
+          const isShowingOriginal = Boolean(showOriginalMap[m.id]);
+          const shouldTranslateCard = lang !== 'ru' && !isShowingOriginal;
+          const displayAuthor =
+            shouldTranslateCard
+              ? page === 'messages'
+                ? formatPersonName(m.author)
+                : getTranslated(m.author)
+              : m.author;
+          const displaySubject = shouldTranslateCard
+            ? getTranslated(subjectFull, { withOriginal: page === 'messages' })
+            : subjectFull;
+
           return (
             <article
               key={m.id}
@@ -1544,9 +1594,22 @@ export function SectionsView({
                   ) : (
                     <User size={19} weight="regular" />
                   )}
-                  <span>{renderHighlightedText(m.author, query)}</span>
+                  <span>{renderHighlightedText(displayAuthor, query)}</span>
                 </div>
                 <div className="announce-date-wrap">
+                  {lang !== 'ru' && (
+                    <button
+                      type="button"
+                      className="announce-action-icon-btn"
+                      style={{ width: 'auto', padding: '2px 8px', fontSize: 11, fontWeight: 600 }}
+                      onClick={() =>
+                        setShowOriginalMap((prev) => ({ ...prev, [m.id]: !prev[m.id] }))
+                      }
+                      title={isShowingOriginal ? t('common.showTranslation') : t('common.showOriginal')}
+                    >
+                      {isShowingOriginal ? t('common.showTranslation') : t('common.showOriginal')}
+                    </button>
+                  )}
                   {m.date && <span className="announce-date">{m.date}</span>}
                   {m.unread && <span className="msg-unread-dot" />}
                   <button
@@ -1575,20 +1638,23 @@ export function SectionsView({
 
               {hasSubject && (
                 <div className="announce-subject">
-                  {renderSmartDateParagraph(subjectFull, subjectFull, m.author)}
+                  {renderSmartDateParagraph(displaySubject, displaySubject, m.author)}
                 </div>
               )}
 
               <div className="announce-body">
-                {bodyParagraphs.map((p, pi) => (
-                  <p key={pi} className="announce-paragraph">
-                    {renderSmartDateParagraph(
-                      p,
-                      (hasSubject ? m.subject : '') || p.slice(0, 72).trim() || 'Событие из объявления',
-                      m.author,
-                    )}
-                  </p>
-                ))}
+                {bodyParagraphs.map((p, pi) => {
+                  const displayParagraph = shouldTranslateCard ? getTranslated(p) : p;
+                  return (
+                    <p key={pi} className="announce-paragraph">
+                      {renderSmartDateParagraph(
+                        displayParagraph,
+                        (hasSubject ? m.subject : '') || p.slice(0, 72).trim() || 'Событие из объявления',
+                        m.author,
+                      )}
+                    </p>
+                  );
+                })}
               </div>
 
               {(hasReplyBtn || hasAttachments) && (

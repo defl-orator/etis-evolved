@@ -19,6 +19,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import { recoverPassword } from '../api/client';
+import { LANGUAGE_OPTIONS, useI18n } from '../features/i18n';
 
 const SAVED_ACCOUNTS_KEY = 'etis_evolved_saved_accounts_v1';
 
@@ -122,6 +123,7 @@ export function LoginPage({
   quickLoginEnabled = true,
   sessionNotice,
 }: LoginPageProps) {
+  const { lang, setLang, t } = useI18n();
   const [mode, setMode] = useState<'login' | 'recover'>('login');
   const [savedAccounts, setSavedAccounts] = useState<SavedAccountItem[]>(() =>
     quickLoginEnabled ? readSavedAccounts() : [],
@@ -267,8 +269,8 @@ export function LoginPage({
                 <CalendarBlank size={18} weight="bold" />
               </span>
               <span className="login-menu-text">
-                <strong>Расписание без входа</strong>
-                <span>Группы, преподаватели и аудитории</span>
+                <strong>{t('login.guest')}</strong>
+                <span>{lang === 'ru' ? 'Группы, преподаватели и аудитории' : 'Groups, teachers & rooms'}</span>
               </span>
             </button>
 
@@ -284,8 +286,8 @@ export function LoginPage({
                 <Sparkle size={18} weight="fill" />
               </span>
               <span className="login-menu-text">
-                <strong>Демо-режим</strong>
-                <span>Посмотреть интерфейс без аккаунта</span>
+                <strong>{t('login.demo')}</strong>
+                <span>{lang === 'ru' ? 'Посмотреть интерфейс без аккаунта' : t('common.demoBanner')}</span>
               </span>
             </button>
 
@@ -340,11 +342,15 @@ export function LoginPage({
           />
           <h1 className="login-heading">
             {mode === 'login' ? (
-              <>
-                Войдите в аккаунт
-                <br />
-                ЕТИС
-              </>
+              lang === 'ru' ? (
+                <>
+                  Войдите в аккаунт
+                  <br />
+                  ЕТИС
+                </>
+              ) : (
+                t('login.subtitle')
+              )
             ) : (
               <>
                 Восстановление
@@ -353,6 +359,37 @@ export function LoginPage({
               </>
             )}
           </h1>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
+            {LANGUAGE_OPTIONS.map((opt) => (
+              <button
+                key={opt.code}
+                type="button"
+                onClick={() => setLang(opt.code)}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                  padding: '4px 9px',
+                  borderRadius: 999,
+                  fontSize: 12,
+                  fontWeight: lang === opt.code ? 700 : 500,
+                  border:
+                    lang === opt.code
+                      ? '1.5px solid var(--color-accent)'
+                      : '1px solid var(--color-border)',
+                  background:
+                    lang === opt.code
+                      ? 'var(--color-accent-soft, rgba(168,85,247,0.14))'
+                      : 'transparent',
+                  color: lang === opt.code ? 'var(--color-accent)' : 'var(--color-text-secondary)',
+                  cursor: 'pointer',
+                }}
+              >
+                <span>{opt.flag}</span>
+                <span>{opt.code.toUpperCase()}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
         {mode === 'login' ? (
@@ -401,7 +438,7 @@ export function LoginPage({
                 <input
                   type="text"
                   autoComplete="username"
-                  placeholder="Email"
+                  placeholder={t('login.emailPlaceholder')}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   onBlur={() => {
@@ -420,7 +457,7 @@ export function LoginPage({
                   ref={passwordInputRef}
                   type={showPassword ? 'text' : 'password'}
                   autoComplete="current-password"
-                  placeholder="Пароль"
+                  placeholder={t('login.passwordPlaceholder')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onBlur={() => {
@@ -480,7 +517,7 @@ export function LoginPage({
                 <input
                   type="email"
                   autoComplete="email"
-                  placeholder="Email"
+                  placeholder={t('login.emailPlaceholder')}
                   value={recoverEmail}
                   onChange={(e) => setRecoverEmail(e.target.value)}
                   disabled={loading}

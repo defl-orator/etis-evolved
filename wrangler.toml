@@ -18,3 +18,6 @@ run_worker_first = ["/api/*", "/mcp", "/mcp/*", "/app", "/app/*"]
 [[kv_namespaces]]
 binding = "ETIS_SYNC_KV"
 id = "cad7bcd931544b0b91baef9793734846"
+
+[ai]
+binding = "AI"

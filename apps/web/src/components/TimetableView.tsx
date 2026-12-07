@@ -38,6 +38,7 @@ import type {
 import { getConsultationPairsForDay } from '../features/consultationsSchedule';
 import { icsEventOccursOnDate, type ImportedCalendarEvent } from '../features/ics';
 import { useCenterActiveTab } from '../features/centerActiveTab';
+import { useI18n, useTranslateBatch } from '../features/i18n';
 import { RebornEmptyState } from './RebornEmptyState';
 
 export type TimetableModalType =
@@ -241,6 +242,24 @@ export function TimetableView({
     const idx = timetable.days.findIndex((d) => d.isToday);
     return idx >= 0 ? idx : 0;
   });
+  const {
+    t,
+    translateWeekday,
+    translateDateLabel,
+    translatePairShortType,
+    formatPersonName,
+    getTranslated,
+  } = useI18n();
+
+  const translatablePairSubjects = useMemo(
+    () =>
+      timetable.days.flatMap((d) => d.pairs.map((p) => p.subject)).concat(
+        customPairs.map((c) => c.pair.subject),
+      ),
+    [timetable, customPairs],
+  );
+  useTranslateBatch(translatablePairSubjects);
+
   const [now, setNow] = useState(() => new Date());
   const prevFetchingRef = useRef(false);
   const weekCapsuleRef = useRef<HTMLDivElement | null>(null);
@@ -1102,7 +1121,12 @@ export function TimetableView({
           >
             <header className="day-header">
               <div className="day-title-group">
-                <span>{day.title}</span>
+                <span>
+                  {day.title
+                    .split('–')
+                    .map((w) => translateWeekday(w.trim()))
+                    .join('–')}
+                </span>
                 {isTodayReal && (
                   <>
                     <span className="today-dot" title="Сегодня" />
@@ -1130,11 +1154,11 @@ export function TimetableView({
                   <Plus size={16} weight="bold" />
                 </button>
                 {settings.datesOnLeft && (
-                  <span className="day-date" style={{ fontWeight: 400 }}>{day.dateLabel}</span>
+                  <span className="day-date" style={{ fontWeight: 400 }}>{translateDateLabel(day.dateLabel)}</span>
                 )}
               </div>
               <div className="day-header-right">
-                {!settings.datesOnLeft && <span className="day-date">{day.dateLabel}</span>}
+                {!settings.datesOnLeft && <span className="day-date">{translateDateLabel(day.dateLabel)}</span>}
                 {!day.isDaysOff && (
                   <button
                     type="button"
@@ -1290,9 +1314,11 @@ export function TimetableView({
                                 {isImportant ? <BellRinging size={14} weight="fill" /> : <Bell size={14} />}
                               </button>
                             )}
-                            <div className={`pair-type-tag ${pair.type}`}>{pair.shortType}</div>
+                            <div className={`pair-type-tag ${pair.type}`}>
+                              {translatePairShortType(pair.type, pair.shortType)}
+                            </div>
                           </div>
-                          {displayPairNumber > 0 && <div className="pair-pos">{displayPairNumber} пара</div>}
+                          {displayPairNumber > 0 && <div className="pair-pos">{displayPairNumber} {t('tt.type.other').toLowerCase()}</div>}
                           <div className="pair-time">{pair.timeStart}</div>
                           {displayPairNumber === 0 && pair.timeEnd && (
                             <div className="pair-time">{pair.timeEnd}</div>
@@ -1308,10 +1334,12 @@ export function TimetableView({
                                 onClick={() => onOpenSubjectInfo(pair)}
                                 title="Открыть описание дисциплины"
                               >
-                                {pair.subject}
+                                {getTranslated(pair.subject, { withOriginal: true })}
                               </button>
                             ) : (
-                              <span className="pair-subject">{pair.subject}</span>
+                              <span className="pair-subject">
+                                {getTranslated(pair.subject, { withOriginal: true })}
+                              </span>
                             )}
                             {isNowActive && (
                               <span className="live-pair-badge">
@@ -1395,12 +1423,12 @@ export function TimetableView({
                                   title="Открыть расписание преподавателя"
                                 >
                                   <User size={18} weight="regular" />
-                                  {pair.teacher}
+                                  {formatPersonName(pair.teacher)}
                                 </button>
                               ) : (
                                 <span className="pair-meta-item">
                                   <User size={18} weight="regular" />
-                                  {pair.teacher}
+                                  {formatPersonName(pair.teacher)}
                                 </span>
                               ))}
                             <button

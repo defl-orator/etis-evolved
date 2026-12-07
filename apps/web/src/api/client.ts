@@ -657,3 +657,19 @@ export function fetchAdminStats(adminKey: string): Promise<AdminUsageStats> {
     { notifyOnUnauthorized: false },
   );
 }
+
+export async function translateTextsBatch(
+  targetLang: 'en' | 'es' | 'zh' | 'ar',
+  texts: string[],
+): Promise<Record<string, string>> {
+  if (texts.length === 0) return {};
+  const data = await apiFetch<{ translations: Record<string, string> }>(
+    '/api/translate',
+    {
+      method: 'POST',
+      body: JSON.stringify({ targetLang, texts }),
+    },
+    { notifyOnUnauthorized: false },
+  );
+  return data.translations ?? {};
+}

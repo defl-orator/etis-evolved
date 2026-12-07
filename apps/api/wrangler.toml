@@ -8,3 +8,6 @@ enabled = true
 
 [observability.traces]
 enabled = true
+
+[ai]
+binding = "AI"

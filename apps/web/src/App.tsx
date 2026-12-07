@@ -48,6 +48,7 @@ import {
   type AppPublicConfig,
 } from './api/client';
 import { applyVisualSettings } from './features/theme';
+import { I18nProvider } from './features/i18n';
 import {
   DEFAULT_SYNC_PREFS,
   generateRecoveryKey,
@@ -1785,7 +1786,12 @@ export function App() {
 
   if (authStatus === 'unauthenticated') {
     return (
-      <>
+      <I18nProvider
+        lang={localData.settings.language ?? 'ru'}
+        showOriginalInParens={localData.settings.showOriginalInParens !== false}
+        onChangeLang={(language) => updateSettings({ language })}
+        onChangeShowOriginal={(showOriginalInParens) => updateSettings({ showOriginalInParens })}
+      >
         <LoginPage
           onLogin={handleLogin}
           onEnterDemo={handleEnterDemo}
@@ -1802,7 +1808,7 @@ export function App() {
             />
           </Suspense>
         )}
-      </>
+      </I18nProvider>
     );
   }
 
@@ -1822,6 +1828,12 @@ export function App() {
     activePage === 'announces' ? announcesQuery.isLoading : messagesQuery.isLoading;
 
   return (
+    <I18nProvider
+      lang={localData.settings.language ?? 'ru'}
+      showOriginalInParens={localData.settings.showOriginalInParens !== false}
+      onChangeLang={(language) => updateSettings({ language })}
+      onChangeShowOriginal={(showOriginalInParens) => updateSettings({ showOriginalInParens })}
+    >
     <div className="reborn-layout">
       <Sidebar
         activePage={activePage}
@@ -2467,5 +2479,6 @@ export function App() {
       <DocumentReaderModal />
       </Suspense>
     </div>
+    </I18nProvider>
   );
 }

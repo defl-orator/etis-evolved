@@ -4,9 +4,14 @@ export interface KvNamespaceLike {
   delete(key: string): Promise<void>;
 }
 
+export interface AiBindingLike {
+  run(model: string, input: Record<string, unknown>): Promise<unknown>;
+}
+
 export type WorkerBindings = {
   ETIS_SYNC_KV?: KvNamespaceLike;
   ASSETS?: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
+  AI?: AiBindingLike;
   ADMIN_KEY_HASH?: string;
 };
 
