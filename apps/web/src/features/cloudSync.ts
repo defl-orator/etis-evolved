@@ -1,5 +1,9 @@
 import { decryptE2EE, encryptE2EE } from './crypto';
 import {
+  parseConsultationRoom,
+  parseConsultationSchedule,
+} from './consultationsSchedule';
+import {
   DEFAULT_SYNC_PREFS,
   type CloudSyncCounts,
   type ConsultationItem,
@@ -954,20 +958,42 @@ function evolvedToRebornFields(
     const files = Array.from(byTab.entries()).map(([title, list], idx) => ({
       id: `cons-tab-${idx}`,
       title,
+      name: title,
       isActive: !hidden.has(title),
       sourceUrl: list[0]?.sourceUrl ?? null,
-      teachers: list.map((t) => ({
-        id: t.id,
-        name: t.teacher,
-        degree: t.department,
-        department: t.department,
-        schedule: t.schedule,
-        room: t.room,
-        email: t.email,
-        notes: t.note,
-        note: t.note,
-        isActive: t.isActive === true,
-      })),
+      teachers: list.map((t) => {
+        const slots = parseConsultationSchedule(t.schedule);
+        const linkMatch = t.note?.match(/https?:\/\/\S+/i);
+        const link = linkMatch ? linkMatch[0].replace(/[.,;)]+$/, '') : '';
+        const rawRoom = t.room?.trim() || '';
+        const isOnlineOnlyRoom = Boolean(link && /^(онлайн|дистанционно|online)$/i.test(rawRoom));
+        const parsedRoom = isOnlineOnlyRoom
+          ? { audience: '', building: '' }
+          : parseConsultationRoom(rawRoom);
+        const aud = parsedRoom.audience
+          ? `${parsedRoom.audience}${parsedRoom.building ? `/${parsedRoom.building}` : ''}`
+          : '';
+        return {
+          id: t.id,
+          name: t.teacher,
+          degree: t.department,
+          department: t.department,
+          schedule: t.schedule,
+          room: t.room,
+          email: t.email,
+          notes: t.note,
+          note: t.note,
+          isActive: t.isActive === true,
+          events: slots.map((s) => ({
+            dayName: s.weekday,
+            startTime: s.timeStart,
+            endTime: s.timeEnd,
+            weekType: s.weekType,
+            aud,
+            link,
+          })),
+        };
+      }),
     }));
     out.consultation_files = JSON.stringify(files);
   }

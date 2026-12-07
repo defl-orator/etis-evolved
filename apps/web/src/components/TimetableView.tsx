@@ -1228,8 +1228,38 @@ export function TimetableView({
                     !isNowActive &&
                     startMins > 0 &&
                     nowMins < startMins &&
-                    startMins - nowMins <= 30 &&
+                    startMins - nowMins <= 20 &&
                     (prevEndMins < 0 || nowMins >= prevEndMins);
+
+                  const liveState: 'active' | 'ending' | 'soon' | null = isNowActive
+                    ? endMins - nowMins <= 15
+                      ? 'ending'
+                      : 'active'
+                    : isUpcomingSoon
+                      ? 'soon'
+                      : null;
+                  const livePrefix =
+                    liveState === 'soon'
+                      ? lang === 'en'
+                        ? 'in'
+                        : lang === 'es'
+                          ? 'en'
+                          : lang === 'zh'
+                            ? '还有'
+                            : lang === 'ar'
+                              ? 'بعد'
+                              : 'через'
+                      : lang === 'en'
+                        ? 'left'
+                        : lang === 'es'
+                          ? 'quedan'
+                          : lang === 'zh'
+                            ? '剩余'
+                            : lang === 'ar'
+                              ? 'بقي'
+                              : 'ещё';
+                  const liveRemainingMins =
+                    liveState === 'soon' ? startMins - nowMins : endMins - nowMins;
 
                   const hasNote = notes.some(
                     (n) =>
@@ -1323,6 +1353,18 @@ export function TimetableView({
                             <div className={`pair-type-tag ${pair.type}`}>
                               {translatePairShortType(pair.type, pair.shortType)}
                             </div>
+                            {liveState && (
+                              <span
+                                className={`pair-live-dot ${liveState}`}
+                                title={
+                                  liveState === 'soon'
+                                    ? `Скоро начнётся (${formatDuration(liveRemainingMins)})`
+                                    : liveState === 'ending'
+                                      ? `Скоро закончится (${formatDuration(liveRemainingMins)})`
+                                      : `Идёт сейчас (${formatDuration(liveRemainingMins)})`
+                                }
+                              />
+                            )}
                           </div>
                           {displayPairNumber > 0 && (
                             <div className="pair-pos" data-i18n-managed="1">
@@ -1331,9 +1373,21 @@ export function TimetableView({
                                 : `${displayPairNumber} ${t('tt.type.other').toLowerCase()}`}
                             </div>
                           )}
-                          <div className="pair-time">{pair.timeStart}</div>
-                          {displayPairNumber === 0 && pair.timeEnd && (
-                            <div className="pair-time">{pair.timeEnd}</div>
+                          {liveState && settings.showPairTimer ? (
+                            <div
+                              className={`pair-time pair-time-live ${liveState}`}
+                              data-i18n-managed="1"
+                            >
+                              <span>{livePrefix}</span>
+                              <span>{formatDuration(liveRemainingMins)}</span>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="pair-time">{pair.timeStart}</div>
+                              {displayPairNumber === 0 && pair.timeEnd && (
+                                <div className="pair-time">{pair.timeEnd}</div>
+                              )}
+                            </>
                           )}
                         </div>
 
@@ -1352,19 +1406,6 @@ export function TimetableView({
                             ) : (
                               <span className="pair-subject" data-i18n-managed="1">
                                 {getTranslated(pair.subject, { withOriginal: true })}
-                              </span>
-                            )}
-                            {isNowActive && (
-                              <span className="live-pair-badge">
-                                <span className="live-red-dot" />
-                                {settings.showPairTimer
-                                  ? `Идёт · ${formatDuration(endMins - nowMins)}`
-                                  : 'Сейчас'}
-                              </span>
-                            )}
-                            {isUpcomingSoon && settings.showPairTimer && (
-                              <span className="live-timer-pill">
-                                через {formatDuration(startMins - nowMins)}
                               </span>
                             )}
                           </div>

@@ -120,6 +120,19 @@ export function parseConsultationSchedule(schedule: string): ParsedConsultationS
   return slots;
 }
 
+export function parseConsultationRoom(raw: string): { audience: string; building: string } {
+  const trimmed = raw.trim();
+  if (!trimmed) return { audience: '', building: '' };
+  const slashMatch = trimmed.match(/(\d+[а-яa-z]*)\s*[/\\]\s*(\d+[а-яa-z]*)/i);
+  if (slashMatch) {
+    return { audience: slashMatch[1], building: slashMatch[2] };
+  }
+  const cleaned = trimmed
+    .replace(/^(?:ауд(?:\.|итория)?|каб(?:\.|инет)?)\s*№?\s*/i, '')
+    .trim();
+  return { audience: cleaned, building: '' };
+}
+
 export function getConsultationPairsForDay(
   consultations: ConsultationItem[],
   hiddenTabs: string[],
@@ -141,8 +154,10 @@ export function getConsultationPairsForDay(
     const linkMatch = item.note?.match(/https?:\/\/\S+/i);
     const onlineLink = linkMatch ? linkMatch[0].replace(/[.,;)]+$/, '') : undefined;
     const rawRoom = item.room?.trim() || '';
-    const audience =
-      onlineLink && /^(онлайн|дистанционно|online)$/i.test(rawRoom) ? '' : rawRoom;
+    const isOnlineOnlyRoom = Boolean(onlineLink && /^(онлайн|дистанционно|online)$/i.test(rawRoom));
+    const parsedRoom = isOnlineOnlyRoom
+      ? { audience: '', building: '' }
+      : parseConsultationRoom(rawRoom);
 
     slots.forEach((slot, idx) => {
       if (slot.weekday.toLowerCase() !== targetDayLower) return;
@@ -158,11 +173,11 @@ export function getConsultationPairsForDay(
         type: 'consultation',
         typeLabel: 'Консультация',
         shortType: 'КОНС',
-        audience,
-        building: '',
+        audience: parsedRoom.audience,
+        building: parsedRoom.building,
         teacher: shortenTeacherName(item.teacher),
         onlineLink,
-        isDistance: Boolean(onlineLink && !audience),
+        isDistance: Boolean(onlineLink && !parsedRoom.audience),
         source: 'docx',
       });
     });
