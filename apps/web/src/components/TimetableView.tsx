@@ -1331,13 +1331,14 @@ export function TimetableView({
                               <button
                                 type="button"
                                 className="pair-subject pair-subject-btn"
+                                data-i18n-managed="1"
                                 onClick={() => onOpenSubjectInfo(pair)}
                                 title="Открыть описание дисциплины"
                               >
                                 {getTranslated(pair.subject, { withOriginal: true })}
                               </button>
                             ) : (
-                              <span className="pair-subject">
+                              <span className="pair-subject" data-i18n-managed="1">
                                 {getTranslated(pair.subject, { withOriginal: true })}
                               </span>
                             )}

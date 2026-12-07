@@ -29,6 +29,12 @@ function hasCyrillic(text: string): boolean {
   return /[а-яёА-ЯЁ]/.test(text);
 }
 
+function normalizeForTranslation(text: string): string {
+  return text
+    .replace(/\bЕТИС\b/gi, 'ETIS')
+    .replace(/\bПГНИУ\b/gi, 'PSU');
+}
+
 async function translateSingleText(
   text: string,
   targetLang: string,
@@ -36,10 +42,12 @@ async function translateSingleText(
   env: WorkerBindings | undefined,
 ): Promise<string> {
   const trimmed = text.trim();
-  if (!trimmed || !hasCyrillic(trimmed)) return text;
+  if (!trimmed) return text;
+  const prepped = normalizeForTranslation(trimmed);
+  if (!hasCyrillic(prepped)) return prepped;
 
-  const hash = (await sha256Hex(`${targetLang}|${trimmed}`)).slice(0, 32);
-  const cacheKey = `tr:v1:${targetLang}:${hash}`;
+  const hash = (await sha256Hex(`${targetLang}|${prepped}`)).slice(0, 32);
+  const cacheKey = `tr:v2:${targetLang}:${hash}`;
 
   const fromMem = memTranslationCache.get(cacheKey);
   if (fromMem) return fromMem;
@@ -55,27 +63,28 @@ async function translateSingleText(
   }
 
   if (!env?.AI) {
-    return text;
+    return prepped;
   }
 
   try {
     const raw = (await env.AI.run(TRANSLATE_MODEL, {
-      text: trimmed,
+      text: prepped,
       source_lang: 'russian',
       target_lang: m2mLang,
     })) as { translated_text?: string } | null;
 
     const translated = raw?.translated_text?.trim();
     if (translated) {
-      setMemCache(cacheKey, translated);
-      await kvPut(env, cacheKey, translated, { expirationTtl: KV_TRANSLATION_TTL_SEC }).catch(() => {});
-      return translated;
+      const cleaned = translated.replace(/\bЕТИС\b/gi, 'ETIS');
+      setMemCache(cacheKey, cleaned);
+      await kvPut(env, cacheKey, cleaned, { expirationTtl: KV_TRANSLATION_TTL_SEC }).catch(() => {});
+      return cleaned;
     }
   } catch {
     // fallback to original text on transient AI error
   }
 
-  return text;
+  return prepped;
 }
 
 export function registerTranslateRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
@@ -116,14 +125,14 @@ export function registerTranslateRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       if (typeof item !== 'string') continue;
       const clean = item.trim().slice(0, 2000);
       if (!clean || seen.has(clean)) continue;
-      if (uniqueTexts.length >= 40 || totalChars + clean.length > 20_000) break;
+      if (uniqueTexts.length >= 60 || totalChars + clean.length > 30_000) break;
       seen.add(clean);
       uniqueTexts.push(clean);
       totalChars += clean.length;
     }
 
     const translations: Record<string, string> = {};
-    const CONCURRENCY = 6;
+    const CONCURRENCY = 8;
     for (let i = 0; i < uniqueTexts.length; i += CONCURRENCY) {
       const slice = uniqueTexts.slice(i, i + CONCURRENCY);
       const results = await Promise.all(

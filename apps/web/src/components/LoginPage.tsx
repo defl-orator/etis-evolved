@@ -359,7 +359,7 @@ export function LoginPage({
               </>
             )}
           </h1>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
+          <div data-i18n-managed="1" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
             {LANGUAGE_OPTIONS.map((opt) => (
               <button
                 key={opt.code}

@@ -22,6 +22,7 @@ import {
   Export,
   Flag,
   Gear,
+  Globe,
   IdentificationCard,
   Info,
   Keyboard,
@@ -106,7 +107,7 @@ type SettingsSection =
   | 'study'
   | 'version';
 
-type SubView = null | 'theme' | 'columns' | 'notifications' | 'accounts';
+type SubView = null | 'theme' | 'columns' | 'notifications' | 'accounts' | 'language';
 
 function getThemeSummaryLabel(settings: RebornSettings): string {
   const resolved = resolveTheme(settings.theme, {
@@ -262,7 +263,11 @@ export function SettingsModal({
     columns: 'Настройка колонок',
     notifications: 'Настроить уведомления',
     accounts: 'Настроить аккаунты',
+    language: t('settings.language.title'),
   };
+
+  const currentLangOption =
+    LANGUAGE_OPTIONS.find((opt) => opt.code === (settings.language ?? 'ru')) ?? LANGUAGE_OPTIONS[0];
 
   const sectionTitle = subView
     ? subViewTitles[subView]
@@ -625,6 +630,72 @@ export function SettingsModal({
             </div>
           )}
 
+          {/* ===== ПОДВКЛАДКА: ЯЗЫК И ПЕРЕВОД ===== */}
+          {subView === 'language' && (
+            <>
+              <div className="modal-group-card" data-i18n-managed="1">
+                {LANGUAGE_OPTIONS.map((opt) => {
+                  const active = (settings.language ?? 'ru') === opt.code;
+                  return (
+                    <button
+                      key={opt.code}
+                      type="button"
+                      className="modal-row modal-row-clickable"
+                      onClick={() => onUpdateSettings({ language: opt.code as AppLanguage })}
+                    >
+                      <div className="modal-row-leading">
+                        <span style={{ fontSize: 20, lineHeight: 1 }}>{opt.flag}</span>
+                        <div>
+                          <div className="modal-row-title">{opt.nativeLabel}</div>
+                          {opt.code !== 'ru' && (
+                            <div className="modal-row-sub">{opt.label}</div>
+                          )}
+                        </div>
+                      </div>
+                      {active && <Check size={19} weight="bold" color="var(--color-accent)" />}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(settings.language ?? 'ru') !== 'ru' && (
+                <div className="modal-group-card" style={{ marginTop: 14 }}>
+                  <div className="modal-row">
+                    <div>
+                      <div className="modal-row-title">{t('settings.language.showOriginal')}</div>
+                      <div className="modal-row-sub" data-i18n-managed="1">
+                        {t('settings.language.showOriginalDesc')}
+                      </div>
+                    </div>
+                    <IosToggle
+                      checked={settings.showOriginalInParens !== false}
+                      onChange={(v) => onUpdateSettings({ showOriginalInParens: v })}
+                    />
+                  </div>
+                  <div className="modal-row">
+                    <div>
+                      <div className="modal-row-title">
+                        {trCacheCleared ? t('settings.language.cacheCleared') : t('settings.language.clearCache')}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="reborn-btn-secondary"
+                      style={{ padding: '6px 12px', fontSize: 12 }}
+                      onClick={() => {
+                        clearTranslationCache();
+                        setTrCacheCleared(true);
+                        window.setTimeout(() => setTrCacheCleared(false), 2500);
+                      }}
+                    >
+                      {t('settings.language.clearCache')}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+
           {/* ===== ПОДВКЛАДКА: НАСТРОИТЬ АККАУНТЫ ===== */}
           {subView === 'accounts' && (
             <div className="modal-group-card">
@@ -697,76 +768,28 @@ export function SettingsModal({
                 />
               </div>
 
-              <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 10 }}>
-                <div>
-                  <div className="modal-row-title">{t('settings.language.title')}</div>
-                  <div className="modal-row-sub">{t('settings.language.desc')}</div>
-                </div>
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {LANGUAGE_OPTIONS.map((opt) => {
-                    const active = (settings.language ?? 'ru') === opt.code;
-                    return (
-                      <button
-                        key={opt.code}
-                        type="button"
-                        onClick={() => onUpdateSettings({ language: opt.code as AppLanguage })}
-                        style={{
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 6,
-                          padding: '7px 12px',
-                          borderRadius: 999,
-                          border: active
-                            ? '1.5px solid var(--color-accent)'
-                            : '1px solid var(--color-border)',
-                          background: active ? 'var(--color-accent-soft, rgba(168,85,247,0.14))' : 'var(--color-surface)',
-                          color: active ? 'var(--color-accent)' : 'var(--color-text)',
-                          fontWeight: active ? 700 : 500,
-                          fontSize: 13,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span>{opt.flag}</span>
-                        <span>{opt.nativeLabel}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {(settings.language ?? 'ru') !== 'ru' && (
-                <>
-                  <div className="modal-row">
-                    <div>
-                      <div className="modal-row-title">{t('settings.language.showOriginal')}</div>
-                      <div className="modal-row-sub">{t('settings.language.showOriginalDesc')}</div>
-                    </div>
-                    <IosToggle
-                      checked={settings.showOriginalInParens !== false}
-                      onChange={(v) => onUpdateSettings({ showOriginalInParens: v })}
-                    />
+              <button
+                type="button"
+                className="modal-row modal-row-clickable"
+                onClick={() => setSubView('language')}
+              >
+                <div className="modal-row-leading">
+                  <Globe size={21} color="#AF52DE" />
+                  <div>
+                    <div className="modal-row-title">{t('settings.language.title')}</div>
+                    <div className="modal-row-sub">{t('settings.language.desc')}</div>
                   </div>
-                  <div className="modal-row">
-                    <div>
-                      <div className="modal-row-title">
-                        {trCacheCleared ? t('settings.language.cacheCleared') : t('settings.language.clearCache')}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      className="reborn-btn-secondary"
-                      style={{ padding: '6px 12px', fontSize: 12 }}
-                      onClick={() => {
-                        clearTranslationCache();
-                        setTrCacheCleared(true);
-                        window.setTimeout(() => setTrCacheCleared(false), 2500);
-                      }}
-                    >
-                      {t('settings.language.clearCache')}
-                    </button>
-                  </div>
-                </>
-              )}
+                </div>
+                <div
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}
+                  data-i18n-managed="1"
+                >
+                  <span style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                    {currentLangOption.flag} {currentLangOption.nativeLabel}
+                  </span>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
+                </div>
+              </button>
 
               <div className="modal-row">
                 <div>

@@ -845,6 +845,31 @@ const ACADEMIC_TITLES: Array<[RegExp, Record<AppLanguage, string>]> = [
   [/\bзав\.\s*кафедрой\b/gi, { ru: 'зав. кафедрой', en: 'Head of Dept.', es: 'Jefe de depto.', zh: '系主任', ar: 'رئيس القسم' }],
 ];
 
+const ORG_KEYWORDS_RE =
+  /деканат|отдел|управлен|центр|администрац|библиотек|профком|университет|факультет|институт|кафедр|служба|поддержк|ректорат|совет|комитет|приемн|приёмн|етис|пгниу|бухгалтер|стипенд|общежит|спорт|музей|пресс|учебн|научн/i;
+
+/**
+ * Определяет, является ли строка ФИО человека (например «Грабевник М. В.», «Иванов И.И.», «Петров Иван Сергеевич»),
+ * чтобы транслитерировать её вместо машинного перевода.
+ */
+export function isLikelyPersonName(raw: string): boolean {
+  const s = raw.trim();
+  if (!s || s.length > 72 || ORG_KEYWORDS_RE.test(s)) return false;
+  if (/[0-9!?:/()[\]{}"«»]/.test(s)) return false;
+
+  // 1. «Фамилия И. О.» или «Фамилия И.О.» или «И. О. Фамилия»
+  if (/^[А-ЯЁ][а-яё-]+(?:\s+[А-ЯЁ]\.\s*[А-ЯЁ]?\.?)$/.test(s)) return true;
+  if (/^[А-ЯЁ]\.\s*[А-ЯЁ]\.\s+[А-ЯЁ][а-яё-]+$/.test(s)) return true;
+
+  // 2. Полное ФИО: 2 или 3 слова с заглавной кириллической буквы (например «Иванов Иван Иванович»)
+  const words = s.split(/\s+/);
+  if (words.length === 3 && words.every((w) => /^[А-ЯЁ][а-яё-]+$/.test(w))) {
+    // Отчество обычно оканчивается на -ич / -на
+    if (/(?:вич|ьич|вна|чна|шна)$/i.test(words[2])) return true;
+  }
+  return false;
+}
+
 export function formatPersonNameForLang(name: string, lang: AppLanguage): string {
   if (!name || lang === 'ru') return name;
   let result = name;
@@ -854,9 +879,89 @@ export function formatPersonNameForLang(name: string, lang: AppLanguage): string
   return transliterateCyrillic(result);
 }
 
+/* ==================== МГНОВЕННЫЙ СЛОВАРЬ UI-ФРАЗ ДЛЯ DOM-ПЕРЕВОДЧИКА ==================== */
+const PHRASE_DICT: Record<string, Record<Exclude<AppLanguage, 'ru'>, string>> = {
+  'етис': { en: 'ETIS', es: 'ETIS', zh: 'ETIS', ar: 'ETIS' },
+  'етис evolved': { en: 'ETIS EVOLVED', es: 'ETIS EVOLVED', zh: 'ETIS EVOLVED', ar: 'ETIS EVOLVED' },
+  'выходной': { en: 'Day off', es: 'Día libre', zh: '休息日', ar: 'يوم عطلة' },
+  'выходные': { en: 'Days off', es: 'Días libres', zh: '休息日', ar: 'أيام عطلة' },
+  'выход': { en: 'Sign out', es: 'Salir', zh: '退出', ar: 'خروج' },
+  'выйти': { en: 'Sign out', es: 'Salir', zh: '退出登录', ar: 'تسجيل الخروج' },
+  'войти': { en: 'Sign in', es: 'Entrar', zh: '登录', ar: 'دخول' },
+  'войти в етис': { en: 'Sign in to ETIS', es: 'Entrar a ETIS', zh: '登录 ETIS', ar: 'تسجيل الدخول إلى ETIS' },
+  'поиск': { en: 'Search', es: 'Buscar', zh: '搜索', ar: 'بحث' },
+  'глобальный поиск': { en: 'Global search', es: 'Búsqueda global', zh: '全局搜索', ar: 'البحث الشامل' },
+  'экзамен': { en: 'Exam', es: 'Examen', zh: '考试', ar: 'امتحان' },
+  'зачёт': { en: 'Pass/Fail', es: 'Aprobado', zh: '考查', ar: 'اختبار' },
+  'зачет': { en: 'Pass/Fail', es: 'Aprobado', zh: '考查', ar: 'اختبار' },
+  'диф. зачёт': { en: 'Graded credit', es: 'Crédito calificado', zh: '分级考查', ar: 'اختبار بدرجة' },
+  'диф. зачет': { en: 'Graded credit', es: 'Crédito calificado', zh: '分级考查', ar: 'اختبار بدرجة' },
+  'курсовая работа': { en: 'Term paper', es: 'Trabajo de curso', zh: '学年论文', ar: 'بحث فصلي' },
+  'настройки': { en: 'Settings', es: 'Ajustes', zh: '设置', ar: 'الإعدادات' },
+  'профиль': { en: 'Profile', es: 'Perfil', zh: '个人资料', ar: 'الملف الشخصي' },
+  'дневник': { en: 'Diary', es: 'Diario', zh: '作业本', ar: 'المفكرة' },
+  'уведомления': { en: 'Notifications', es: 'Notificaciones', zh: '通知', ar: 'الإشعارات' },
+  'меню': { en: 'Menu', es: 'Menú', zh: '菜单', ar: 'القائمة' },
+  'расписание': { en: 'Schedule', es: 'Horario', zh: '课程表', ar: 'الجدول' },
+  'оценки': { en: 'Grades', es: 'Notas', zh: '成绩', ar: 'الدرجات' },
+  'текущие': { en: 'Current', es: 'Actuales', zh: '当前', ar: 'الحالية' },
+  'за сессии': { en: 'Sessions', es: 'Sesiones', zh: '历史', ar: 'الفصول' },
+  'рейтинг': { en: 'Ranking', es: 'Ranking', zh: '排名', ar: 'التصنيف' },
+  'диплом': { en: 'Diploma', es: 'Diploma', zh: '毕业成绩', ar: 'الشهادة' },
+  'аналитика': { en: 'Analytics', es: 'Analítica', zh: '统计分析', ar: 'التحليلات' },
+  'топ предметов': { en: 'Top subjects', es: 'Mejores asignaturas', zh: '高分课程', ar: 'أعلى المواد' },
+  'нет оценок': { en: 'No grades', es: 'Sin notas', zh: '无成绩', ar: 'لا توجد درجات' },
+  'неизвестно': { en: 'Pending', es: 'Pendiente', zh: '待评分', ar: 'غير مُقيّم' },
+  'не выставлено': { en: 'Not graded', es: 'Sin calificar', zh: '未评分', ar: 'غير مُقيّم' },
+  'сегодня': { en: 'Today', es: 'Hoy', zh: '今天', ar: 'اليوم' },
+  'сейчас': { en: 'Now', es: 'Ahora', zh: '正在上课', ar: 'الآن' },
+  'каникулы': { en: 'Holidays', es: 'Vacaciones', zh: '假期', ar: 'إجازة' },
+  'пар нет': { en: 'No classes', es: 'Sin clases', zh: '无课程', ar: 'لا توجد محاضرات' },
+  'окно': { en: 'Gap', es: 'Hueco', zh: '空课', ar: 'فراغ' },
+  'большой перерыв': { en: 'Lunch break', es: 'Almuerzo', zh: '午休', ar: 'استراحة الغداء' },
+  'добавить пару': { en: 'Add class', es: 'Añadir clase', zh: '添加课程', ar: 'إضافة حصة' },
+  'своя пара': { en: 'Custom class', es: 'Clase propia', zh: '自定义课程', ar: 'حصة مخصصة' },
+  'консультации': { en: 'Consultations', es: 'Tutorías', zh: '答疑时间', ar: 'الاستشارات' },
+  'расписание звонков': { en: 'Bell schedule', es: 'Horario de timbres', zh: '作息时间表', ar: 'جدول الجرس' },
+  'звонки': { en: 'Bells', es: 'Timbres', zh: '作息时间', ar: 'الجرس' },
+  'сводка недели': { en: 'Week summary', es: 'Resumen semanal', zh: '本周汇总', ar: 'ملخص الأسبوع' },
+  'поделиться': { en: 'Share', es: 'Compartir', zh: '分享', ar: 'مشاركة' },
+  'поделиться расписанием': { en: 'Share schedule', es: 'Compartir horario', zh: '分享课表', ar: 'مشاركة الجدول' },
+  'синхронизация календаря': { en: 'Calendar sync', es: 'Sincronizar calendario', zh: '日历同步', ar: 'مزامنة التقويم' },
+  'календари (.ics)': { en: 'Calendars (.ics)', es: 'Calendarios (.ics)', zh: '日历 (.ics)', ar: 'التقويم (.ics)' },
+  'подробное расписание': { en: 'Detailed schedule', es: 'Horario detallado', zh: '详细课表', ar: 'الجدول التفصيلي' },
+  'подробно': { en: 'Detailed', es: 'Detallado', zh: '详细', ar: 'تفصيلي' },
+  'краткий': { en: 'Short', es: 'Resumen', zh: '简略', ar: 'مختصر' },
+  'подробный': { en: 'Detailed', es: 'Detallado', zh: '详细', ar: 'تفصيلي' },
+  'факультативы': { en: 'Electives', es: 'Optativas', zh: '选修课', ar: 'اختيارية' },
+  'выбор дисциплин': { en: 'Course selection', es: 'Selección de cursos', zh: '选课', ar: 'اختيار المواد' },
+  'обратная связь': { en: 'Feedback', es: 'Comentarios', zh: '反馈', ar: 'التقييم' },
+  'предпросмотр': { en: 'Preview', es: 'Vista previa', zh: '预览', ar: 'معاينة' },
+  'скачать': { en: 'Download', es: 'Descargar', zh: '下载', ar: 'تنزيل' },
+  'открыть': { en: 'Open', es: 'Abrir', zh: '打开', ar: 'فتح' },
+  'закрыть': { en: 'Close', es: 'Cerrar', zh: '关闭', ar: 'إغلاق' },
+  'сохранить': { en: 'Save', es: 'Guardar', zh: '保存', ar: 'حفظ' },
+  'отмена': { en: 'Cancel', es: 'Cancelar', zh: '取消', ar: 'إلغاء' },
+  'удалить': { en: 'Delete', es: 'Eliminar', zh: '删除', ar: 'حذف' },
+  'ответить': { en: 'Reply', es: 'Responder', zh: '回复', ar: 'رد' },
+  'назад': { en: 'Back', es: 'Atrás', zh: '返回', ar: 'رجوع' },
+  'обновить': { en: 'Refresh', es: 'Actualizar', zh: '刷新', ar: 'تحديث' },
+  'данных пока нет': { en: 'No data yet', es: 'Aún no hay datos', zh: '暂无数据', ar: 'لا توجد بيانات بعد' },
+  'ничего не найдено': { en: 'Nothing found', es: 'No se encontró nada', zh: '未找到结果', ar: 'لم يتم العثور على شيء' },
+  'оценок пока нет': { en: 'No grades yet', es: 'Aún no hay notas', zh: '暂无成绩', ar: 'لا توجد درجات بعد' },
+  'объявлений нет': { en: 'No announcements', es: 'Sin anuncios', zh: '暂无公告', ar: 'لا توجد إعلانات' },
+  'сообщений нет': { en: 'No messages', es: 'Sin mensajes', zh: '暂无消息', ar: 'لا توجد رسائل' },
+  'уведомлений пока нет': { en: 'No notifications yet', es: 'Aún no hay notificaciones', zh: '暂无通知', ar: 'لا توجد إشعارات بعد' },
+  'отчетность': { en: 'ASSESSMENT', es: 'EVALUACIÓN', zh: '考核', ar: 'التقييم' },
+  'аудиторная работа, ч': { en: 'CLASS HOURS', es: 'HORAS CLASE', zh: '课堂学时', ar: 'ساعات الحضور' },
+  'самостоятельная работа, ч': { en: 'SELF-STUDY, H', es: 'ESTUDIO, H', zh: '自学学时', ar: 'الدراسة الذاتية' },
+  'всего, ч': { en: 'TOTAL, H', es: 'TOTAL, H', zh: '总学时', ar: 'الإجمالي' },
+  'дисциплина': { en: 'SUBJECT', es: 'ASIGNATURA', zh: '课程', ar: 'المادة' },
+};
+
 /* ==================== КЛИЕНТСКИЙ БАТЧ-КЭШ ПЕРЕВОДОВ ==================== */
-const TR_CACHE_PREFIX = 'etis_evolved_tr_v1_';
-const MAX_LOCAL_ENTRIES = 1800;
+const TR_CACHE_PREFIX = 'etis_evolved_tr_v2_';
+const MAX_LOCAL_ENTRIES = 2500;
 
 type TargetLang = 'en' | 'es' | 'zh' | 'ar';
 const memoryCaches: Record<TargetLang, Map<string, string>> = {
@@ -938,7 +1043,7 @@ function scheduleFlush(lang: TargetLang): void {
     const queue = pendingQueues[lang];
     if (queue.size === 0) return;
 
-    const batch = Array.from(queue).slice(0, 35);
+    const batch = Array.from(queue).slice(0, 55);
     for (const item of batch) {
       queue.delete(item);
       inflightKeys.add(`${lang}|${item}`);
@@ -1004,6 +1109,7 @@ interface I18nContextValue {
   translatePairShortType: (type: string, fallback?: string) => string;
   translateGrade: (gradeRu: string) => string;
   formatPersonName: (name: string) => string;
+  formatAuthorName: (author: string) => string;
   getTranslated: (text: string | undefined | null, options?: { withOriginal?: boolean }) => string;
   version: number;
 }
@@ -1020,9 +1126,134 @@ const I18nContext = createContext<I18nContextValue>({
   translatePairShortType: (_t, f) => f ?? '',
   translateGrade: (g) => g,
   formatPersonName: (n) => n,
+  formatAuthorName: (a) => a,
   getTranslated: (text) => text ?? '',
   version: 0,
 });
+
+function translateDateStringForLang(dateStr: string, lang: AppLanguage): string {
+  if (lang === 'ru' || !dateStr) return dateStr;
+  const trimmed = dateStr.trim();
+
+  // Диапазон внутри одного месяца: «12–13 декабря» или «12 - 14 мая»
+  const sameMonth = trimmed.match(/^(\d{1,2})\s*[–—-]\s*(\d{1,2})\s+([а-яё]+)$/i);
+  if (sameMonth) {
+    const m = MONTHS_GEN_MAP[sameMonth[3].toLowerCase()];
+    if (m) {
+      if (lang === 'zh') return `${m.zh}${sameMonth[1]}–${sameMonth[2]}日`;
+      return `${sameMonth[1]}–${sameMonth[2]} ${m[lang]}`;
+    }
+  }
+
+  // Диапазон через два месяца: «28 ноября – 1 декабря»
+  const crossMonth = trimmed.match(
+    /^(\d{1,2})\s+([а-яё]+)\s*[–—-]\s*(\d{1,2})\s+([а-яё]+)$/i,
+  );
+  if (crossMonth) {
+    const m1 = MONTHS_GEN_MAP[crossMonth[2].toLowerCase()];
+    const m2 = MONTHS_GEN_MAP[crossMonth[4].toLowerCase()];
+    if (m1 && m2) {
+      if (lang === 'zh') return `${m1.zh}${crossMonth[1]}日 – ${m2.zh}${crossMonth[3]}日`;
+      return `${crossMonth[1]} ${m1[lang]} – ${crossMonth[3]} ${m2[lang]}`;
+    }
+  }
+
+  // Одна дата: «12 декабря»
+  const single = trimmed.match(/^(\d{1,2})\s+([а-яё]+)$/i);
+  if (single) {
+    const m = MONTHS_GEN_MAP[single[2].toLowerCase()];
+    if (m) {
+      if (lang === 'zh') return `${m.zh}${single[1]}日`;
+      return `${single[1]} ${m[lang]}`;
+    }
+  }
+
+  return dateStr;
+}
+
+function translateQuickLocal(raw: string, lang: TargetLang): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed || !hasCyrillic(trimmed)) return null;
+
+  const lower = trimmed.toLowerCase();
+  if (PHRASE_DICT[lower]) return PHRASE_DICT[lower][lang];
+
+  // День недели или диапазон дней («Суббота–Воскресенье»)
+  if (/^[а-яё]+(?:\s*[–—-]\s*[а-яё]+)?$/i.test(trimmed)) {
+    const parts = trimmed.split(/\s*[–—-]\s*/);
+    if (parts.every((p) => WEEKDAYS_MAP[p.toLowerCase()])) {
+      return parts.map((p) => WEEKDAYS_MAP[p.toLowerCase()][lang]).join('–');
+    }
+  }
+
+  // Дата или диапазон дат («12–13 декабря», «28 ноября – 1 декабря»)
+  const dateTranslated = translateDateStringForLang(trimmed, lang);
+  if (dateTranslated !== trimmed) return dateTranslated;
+
+  // Оценка («Отлично», «Зачтено», ...)
+  const normGrade = lower.replace(/\.$/, '');
+  if (GRADE_MAP[normGrade]) return GRADE_MAP[normGrade][lang];
+
+  // «N неделя» / «Неделя N»
+  const wkMatch = trimmed.match(/^(\d+)\s+недел[яиь]$/i);
+  if (wkMatch) {
+    return lang === 'zh' ? `第${wkMatch[1]}周` : `${wkMatch[1]} ${UI_DICT[lang]['tt.week']}`;
+  }
+  const wkPrefixMatch = trimmed.match(/^неделя\s+(\d+)$/i);
+  if (wkPrefixMatch) {
+    return lang === 'zh' ? `第${wkPrefixMatch[1]}周` : `${UI_DICT[lang]['tt.week']} ${wkPrefixMatch[1]}`;
+  }
+
+  // «N семестр» / «Семестр N»
+  const semMatch = trimmed.match(/^(\d+)\s+семестр$/i) ?? trimmed.match(/^семестр\s+(\d+)$/i);
+  if (semMatch) {
+    return lang === 'zh' ? `第${semMatch[1]}学期` : `${UI_DICT[lang]['marks.semester']} ${semMatch[1]}`;
+  }
+
+  // ФИО человека («Грабевник М. В.», «Иванов И.И.») -> транслитерация, НЕ нейросеть
+  if (isLikelyPersonName(trimmed)) {
+    return formatPersonNameForLang(trimmed, lang);
+  }
+
+  return null;
+}
+
+const origTextNodes = new WeakMap<Text, string>();
+const trackedTextNodes = new Set<Text>();
+const origAttrMap = new WeakMap<Element, Record<string, string>>();
+const trackedAttrElements = new Set<Element>();
+
+function isInsideManagedOrIgnored(node: Node | null): boolean {
+  let el: Element | null = node instanceof Element ? node : node?.parentElement ?? null;
+  while (el) {
+    const tag = el.tagName;
+    if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'CODE' || tag === 'PRE' || tag === 'TEXTAREA') {
+      return true;
+    }
+    if (el.getAttribute('data-i18n-managed') === '1') {
+      return true;
+    }
+    el = el.parentElement;
+  }
+  return false;
+}
+
+function resolveAutoTranslation(original: string, lang: TargetLang): string | null {
+  const lead = original.match(/^\s*/)?.[0] ?? '';
+  const trail = original.match(/\s*$/)?.[0] ?? '';
+  const trimmed = original.trim();
+  if (!trimmed || !hasCyrillic(trimmed)) return null;
+
+  const quick = translateQuickLocal(trimmed, lang);
+  if (quick) return `${lead}${quick}${trail}`;
+
+  const map = hydrateCache(lang);
+  const cached = map.get(trimmed);
+  if (cached) return `${lead}${cached.replace(/\bЕТИС\b/gi, 'ETIS')}${trail}`;
+
+  queueForTranslation(lang, [trimmed]);
+  return null;
+}
 
 export function I18nProvider({
   lang,
@@ -1053,6 +1284,142 @@ export function I18nProvider({
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
   }, [lang]);
 
+  // Автоматический перевод всех остальных UI-элементов, модалок, заглушек и динамических страниц
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const root = document.getElementById('root');
+    if (!root) return;
+
+    if (lang === 'ru') {
+      // Восстанавливаем оригинальные русские тексты при возврате на RU
+      for (const node of Array.from(trackedTextNodes)) {
+        if (!node.isConnected) {
+          trackedTextNodes.delete(node);
+          continue;
+        }
+        const orig = origTextNodes.get(node);
+        if (orig !== undefined && node.nodeValue !== orig) {
+          node.nodeValue = orig;
+        }
+      }
+      for (const el of Array.from(trackedAttrElements)) {
+        if (!el.isConnected) {
+          trackedAttrElements.delete(el);
+          continue;
+        }
+        const saved = origAttrMap.get(el);
+        if (saved) {
+          for (const [attr, val] of Object.entries(saved)) {
+            if (el.getAttribute(attr) !== val) el.setAttribute(attr, val);
+          }
+        }
+      }
+      return;
+    }
+
+    const targetLang = lang as TargetLang;
+    let applying = false;
+
+    const processTextNode = (node: Text) => {
+      if (isInsideManagedOrIgnored(node)) return;
+      const current = node.nodeValue ?? '';
+      if (!current.trim()) return;
+
+      let orig = origTextNodes.get(node);
+      if (hasCyrillic(current)) {
+        orig = current;
+        origTextNodes.set(node, orig);
+        trackedTextNodes.add(node);
+      } else if (!orig) {
+        return;
+      }
+
+      const translated = resolveAutoTranslation(orig, targetLang);
+      if (translated && node.nodeValue !== translated) {
+        applying = true;
+        node.nodeValue = translated;
+        applying = false;
+      }
+    };
+
+    const processElementAttrs = (el: Element) => {
+      if (isInsideManagedOrIgnored(el)) return;
+      for (const attr of ['placeholder', 'title'] as const) {
+        const current = el.getAttribute(attr);
+        if (!current) continue;
+        let saved = origAttrMap.get(el);
+        if (hasCyrillic(current)) {
+          if (!saved) {
+            saved = {};
+            origAttrMap.set(el, saved);
+            trackedAttrElements.add(el);
+          }
+          saved[attr] = current;
+        }
+        const orig = saved?.[attr];
+        if (!orig) continue;
+        const translated = resolveAutoTranslation(orig, targetLang);
+        if (translated && current !== translated) {
+          applying = true;
+          el.setAttribute(attr, translated);
+          applying = false;
+        }
+      }
+    };
+
+    const scanSubtree = (container: Node) => {
+      if (container instanceof Text) {
+        processTextNode(container);
+        return;
+      }
+      if (container instanceof Element) {
+        processElementAttrs(container);
+      }
+      const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+      let cur = walker.nextNode();
+      while (cur) {
+        if (cur instanceof Text) {
+          processTextNode(cur);
+        } else if (cur instanceof Element) {
+          processElementAttrs(cur);
+        }
+        cur = walker.nextNode();
+      }
+    };
+
+    scanSubtree(root);
+
+    let rafId: number | null = null;
+    const pendingRoots = new Set<Node>();
+
+    const observer = new MutationObserver((mutations) => {
+      if (applying) return;
+      for (const m of mutations) {
+        if (m.type === 'characterData' && m.target instanceof Text) {
+          pendingRoots.add(m.target);
+        } else if (m.type === 'childList') {
+          m.addedNodes.forEach((n) => pendingRoots.add(n));
+        }
+      }
+      if (pendingRoots.size > 0 && rafId === null) {
+        rafId = window.requestAnimationFrame(() => {
+          rafId = null;
+          const nodes = Array.from(pendingRoots);
+          pendingRoots.clear();
+          for (const n of nodes) {
+            if (n.isConnected) scanSubtree(n);
+          }
+        });
+      }
+    });
+
+    observer.observe(root, { childList: true, subtree: true, characterData: true });
+    return () => {
+      observer.disconnect();
+      if (rafId !== null) window.cancelAnimationFrame(rafId);
+    };
+  }, [lang, version]);
+
   const t = useCallback(
     (key: DictKey): string => UI_DICT[lang]?.[key] ?? UI_DICT.ru[key],
     [lang],
@@ -1068,16 +1435,7 @@ export function I18nProvider({
   );
 
   const translateDateLabel = useCallback(
-    (dateLabelRu: string): string => {
-      if (lang === 'ru' || !dateLabelRu) return dateLabelRu;
-      const m = dateLabelRu.trim().match(/^(\d{1,2})\s+([а-яё]+)$/i);
-      if (!m) return dateLabelRu;
-      const day = m[1];
-      const monthEntry = MONTHS_GEN_MAP[m[2].toLowerCase()];
-      if (!monthEntry) return dateLabelRu;
-      if (lang === 'zh') return `${monthEntry.zh}${day}日`;
-      return `${day} ${monthEntry[lang]}`;
-    },
+    (dateLabelRu: string): string => translateDateStringForLang(dateLabelRu, lang),
     [lang],
   );
 
@@ -1120,22 +1478,44 @@ export function I18nProvider({
       const clean = text.trim();
       if (!clean || lang === 'ru' || !hasCyrillic(clean)) return text;
 
+      const quick = translateQuickLocal(clean, lang);
+      if (quick) {
+        if (
+          options?.withOriginal &&
+          showOriginalInParens &&
+          quick.toLowerCase() !== clean.toLowerCase()
+        ) {
+          return `${quick} (${clean})`;
+        }
+        return quick;
+      }
+
       const map = hydrateCache(lang);
       const translated = map.get(clean);
       if (!translated) return text;
 
+      const normalized = translated.replace(/\bЕТИС\b/gi, 'ETIS');
       if (
         options?.withOriginal &&
         showOriginalInParens &&
-        translated.toLowerCase() !== clean.toLowerCase()
+        normalized.toLowerCase() !== clean.toLowerCase()
       ) {
-        return `${translated} (${clean})`;
+        return `${normalized} (${clean})`;
       }
-      return translated;
+      return normalized;
     },
     // version в зависимостях гарантирует перерисовку после прихода батча
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [lang, showOriginalInParens, version],
+  );
+
+  const formatAuthorName = useCallback(
+    (author: string): string => {
+      if (!author || lang === 'ru') return author;
+      if (isLikelyPersonName(author)) return formatPersonNameForLang(author, lang);
+      return getTranslated(author);
+    },
+    [lang, getTranslated],
   );
 
   const value = useMemo<I18nContextValue>(
@@ -1151,6 +1531,7 @@ export function I18nProvider({
       translatePairShortType,
       translateGrade,
       formatPersonName,
+      formatAuthorName,
       getTranslated,
       version,
     }),
@@ -1166,6 +1547,7 @@ export function I18nProvider({
       translatePairShortType,
       translateGrade,
       formatPersonName,
+      formatAuthorName,
       getTranslated,
       version,
     ],

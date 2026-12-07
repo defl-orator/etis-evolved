@@ -346,27 +346,20 @@ export function SectionsView({
   demoMode,
 }: SectionsViewProps) {
   const queryClient = useQueryClient();
-  const { lang, t, formatPersonName, getTranslated, translateGrade } = useI18n();
+  const { lang, t, formatAuthorName, getTranslated, translateGrade } = useI18n();
   const [showOriginalMap, setShowOriginalMap] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
 
   const translatableFeedTexts = useMemo(() => {
     const out: string[] = [];
-    if (page === 'announces') {
-      for (const a of announces.slice(0, 25)) {
-        if (a.author) out.push(a.author);
-        if (a.subject) out.push(a.subject);
-        if (a.theme) out.push(a.theme);
-        const paras = a.paragraphs?.length ? a.paragraphs : [a.text];
-        for (const p of paras.slice(0, 6)) out.push(p);
-      }
-    } else if (page === 'messages') {
-      for (const m of (messagesPage?.items ?? []).slice(0, 25)) {
-        if (m.subject) out.push(m.subject);
-        if (m.theme) out.push(m.theme);
-        const paras = m.paragraphs?.length ? m.paragraphs : [m.text];
-        for (const p of paras.slice(0, 6)) out.push(p);
-      }
+    const list = page === 'announces' ? announces : page === 'messages' ? (messagesPage?.items ?? []) : [];
+    for (const m of list.slice(0, 30)) {
+      if (m.author) out.push(m.author);
+      const hasSubj = Boolean(m.subject && m.subject !== 'Объявление');
+      const subjFull = hasSubj ? `${m.subject}${m.theme ? ` · ${m.theme}` : ''}` : '';
+      if (subjFull) out.push(subjFull);
+      const paras = (m.paragraphs?.length ? m.paragraphs : [m.text]).filter(Boolean);
+      for (const p of paras.slice(0, 10)) out.push(p);
     }
     return out;
   }, [page, announces, messagesPage]);
@@ -893,6 +886,7 @@ export function SectionsView({
                               <button
                                 type="button"
                                 className="topic-link topic-link-btn"
+                                data-i18n-managed="1"
                                 onClick={() =>
                                   onOpenSubject?.(row.href ?? `demo:umk:${row.id}`, row.subject)
                                 }
@@ -903,7 +897,7 @@ export function SectionsView({
                                 )}
                               </button>
                             ) : (
-                              <span className="topic-link">
+                              <span className="topic-link" data-i18n-managed="1">
                                 {renderHighlightedText(
                                   getTranslated(row.subject, { withOriginal: true }),
                                   query,
@@ -1571,12 +1565,7 @@ export function SectionsView({
 
           const isShowingOriginal = Boolean(showOriginalMap[m.id]);
           const shouldTranslateCard = lang !== 'ru' && !isShowingOriginal;
-          const displayAuthor =
-            shouldTranslateCard
-              ? page === 'messages'
-                ? formatPersonName(m.author)
-                : getTranslated(m.author)
-              : m.author;
+          const displayAuthor = shouldTranslateCard ? formatAuthorName(m.author) : m.author;
           const displaySubject = shouldTranslateCard
             ? getTranslated(subjectFull, { withOriginal: page === 'messages' })
             : subjectFull;
@@ -1586,6 +1575,7 @@ export function SectionsView({
               key={m.id}
               className="reborn-card announce-card"
               data-msg-id={m.id}
+              data-i18n-managed={isShowingOriginal ? '1' : undefined}
             >
               <div className={`announce-header-row ${!hasSubject ? 'has-bottom-border' : ''}`}>
                 <div className="announce-author">
@@ -1637,7 +1627,10 @@ export function SectionsView({
               </div>
 
               {hasSubject && (
-                <div className="announce-subject">
+                <div
+                  className="announce-subject"
+                  data-i18n-managed={page === 'messages' ? '1' : undefined}
+                >
                   {renderSmartDateParagraph(displaySubject, displaySubject, m.author)}
                 </div>
               )}
