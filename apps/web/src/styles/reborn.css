@@ -7974,52 +7974,65 @@ textarea {
 
 .tp-calendar-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
 }
 
 .tp-calendar-card {
-  padding: 16px 18px;
+  padding: 20px 22px;
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 16px;
 }
 
 .tp-calendar-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 0.84rem;
-  font-weight: 800;
-  letter-spacing: 0.03em;
+  font-size: 0.85rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--color-text-primary);
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--color-divider);
 }
 
 .tp-calendar-events {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 12px;
 }
 
 .tp-calendar-event {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: 12px;
-  background: var(--color-highlight);
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  align-items: baseline;
+  gap: 14px;
 }
 
 .tp-calendar-date {
-  font-size: 0.78rem;
-  font-weight: 800;
+  font-size: 0.82rem;
+  font-weight: 600;
   color: var(--color-accent-primary);
+  white-space: nowrap;
 }
 
 .tp-calendar-desc {
-  font-size: 0.84rem;
+  font-size: 0.86rem;
   color: var(--color-text-primary);
   line-height: 1.4;
+}
+
+@media (max-width: 820px) {
+  .tp-calendar-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 520px) {
+  .tp-calendar-event {
+    grid-template-columns: 1fr;
+    gap: 2px;
+  }
 }
 
 .tp-fcl-card {

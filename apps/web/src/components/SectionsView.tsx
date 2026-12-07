@@ -843,6 +843,26 @@ export function SectionsView({
                     </div>
                   );
                 })}
+                {teachPlanQuery.data?.extra?.evalPlanHref && onOpenEval && (
+                  <div style={{ display: 'contents' }}>
+                    {tpMode !== TEACH_PLAN_MODES[TEACH_PLAN_MODES.length - 1].id && (
+                      <span className="tab-sep" />
+                    )}
+                    <button
+                      type="button"
+                      className="semester-seg-btn"
+                      style={{ whiteSpace: 'nowrap' }}
+                      onClick={() =>
+                        onOpenEval(
+                          teachPlanQuery.data!.extra!.evalPlanHref!,
+                          'Оценка учебного плана',
+                        )
+                      }
+                    >
+                      Оценить учебный план
+                    </button>
+                  </div>
+                )}
               </div>
               <div className="semester-actions-inner-pill single">
                 <button
@@ -969,22 +989,6 @@ export function SectionsView({
 
             return (
               <>
-                {extra?.evalPlanHref && onOpenEval && (
-                  <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                    <button
-                      type="button"
-                      className="btn btn-soft"
-                      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                      onClick={() =>
-                        onOpenEval(extra.evalPlanHref!, 'Оценка учебного плана')
-                      }
-                    >
-                      <Star size={16} weight="duotone" color="var(--color-accent-primary)" />
-                      <span>Оценить учебный план</span>
-                    </button>
-                  </div>
-                )}
-
                 {extra?.planNumber && (
                   <div className="tp-plan-head-row">
                     <h2 className="section-page-h2" style={{ margin: 0 }}>
@@ -1002,10 +1006,7 @@ export function SectionsView({
                     <div className="tp-calendar-grid">
                       {extra.calendarTerms.map((term, ti) => (
                         <div key={ti} className="reborn-card tp-calendar-card">
-                          <div className="tp-calendar-title">
-                            <CalendarBlank size={16} color="var(--color-accent-primary)" />
-                            <span>{term.title}</span>
-                          </div>
+                          <div className="tp-calendar-title">{term.title}</div>
                           <div className="tp-calendar-events">
                             {term.events.map((ev, ei) => (
                               <div key={ei} className="tp-calendar-event">

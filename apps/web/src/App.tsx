@@ -1471,11 +1471,6 @@ export function App() {
     skipNextAutoPushRef.current = false;
     setLocalData((prev) => {
       const exists = prev.importantPairIds.includes(pairId);
-      emitPush(
-        exists ? 'Отметка «Важное» снята' : 'Пара отмечена важной',
-        undefined,
-        'info',
-      );
       return {
         ...prev,
         importantPairIds: exists
