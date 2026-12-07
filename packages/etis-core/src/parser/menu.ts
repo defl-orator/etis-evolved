@@ -7,7 +7,10 @@ const KNOWN_ETIS_MENU_MAP: Record<string, string> = {
   'stu.timetable': 'timetable',
   'stu.signs': 'marks',
   'stu.teach_plan': 'teach-plan',
+  'stu.fcl_choice': 'teach-plan',
+  'ebl_stu.ebl_choice': 'teach-plan',
   'stu_ann.announces': 'announces',
+  'stu.announce': 'announces',
   'stu.teacher_notes': 'messages',
   'stu.teachers': 'teachers',
   'est_pkg.show_list': 'feedback',
@@ -27,8 +30,11 @@ const KNOWN_ETIS_MENU_MAP: Record<string, string> = {
   'stu.term_test': 'term-test',
   'stu.special_est_list': 'surveys',
   'stu.change_pass_form': 'change-password',
+  'stu.change_pass': 'change-password',
   'stu_email_pkg.change_email': 'change-email',
+  'stu_email_pkg.send_r_email': 'change-email',
   'stu.change_pr_page': 'personal-records',
+  'stu.change_pr': 'personal-records',
   'stu.schedule_detail': 'schedule-detail',
 };
 
