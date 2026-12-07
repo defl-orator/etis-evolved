@@ -252,7 +252,7 @@ export function TimetableView({
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() };
   });
-  const [pendingSelectIso, setPendingSelectIso] = useState<string | null>(null);
+  const pendingSelectIsoRef = useRef<string | null>(null);
   const [moreStatus, setMoreStatus] = useState<'idle' | 'loading' | 'done'>('idle');
   const [selectedDayIndex, setSelectedDayIndex] = useState<number>(() => {
     const idx = timetable.days.findIndex((d) => d.isToday);
@@ -303,18 +303,28 @@ export function TimetableView({
   }, []);
 
   useEffect(() => {
-    if (pendingSelectIso) {
-      const idx = timetable.days.findIndex((d) => d.isoDate === pendingSelectIso);
+    const pending = pendingSelectIsoRef.current;
+    if (pending) {
+      let idx = enrichedDays.findIndex((d) => d.isoDate === pending);
+      if (idx < 0) {
+        const m = pending.match(/^(\d{4})-(\d{2})-(\d{2})/);
+        if (m) {
+          const dt = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+          const targetDow = (dt.getDay() + 6) % 7;
+          idx = Math.min(targetDow, Math.max(0, enrichedDays.length - 1));
+        }
+      }
       if (idx >= 0) {
         setSelectedDayIndex(idx);
-        setPendingSelectIso(null);
+        pendingSelectIsoRef.current = null;
         return;
       }
     }
-    const todayIdx = timetable.days.findIndex((d) => d.isToday);
+    const todayIdx = enrichedDays.findIndex((d) => d.isToday);
     if (todayIdx >= 0) setSelectedDayIndex(todayIdx);
     else setSelectedDayIndex(0);
-  }, [timetable.week, timetable.days, pendingSelectIso]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timetable.week]);
 
   useEffect(() => {
     if (isWeekFetching) {
@@ -938,7 +948,7 @@ export function TimetableView({
         try {
           for (let i = 0; i < localStorage.length; i += 1) {
             const key = localStorage.key(i);
-            if (!key || !key.startsWith('etis_offline_cache_v1:week:')) continue;
+            if (!key || !key.startsWith('etis_evolved_cache_v1:week:')) continue;
             if (key.endsWith(':week:current') || key.endsWith(':week:latest')) continue;
             const raw = localStorage.getItem(key);
             if (!raw) continue;
@@ -1013,28 +1023,38 @@ export function TimetableView({
             const idx = enrichedDays.findIndex((d) => d.isoDate === iso);
             setSelectedDayIndex(idx >= 0 ? idx : Math.min(targetDow, enrichedDays.length - 1));
           } else {
-            setPendingSelectIso(iso);
+            pendingSelectIsoRef.current = iso;
             onSelectWeek(nextWeek);
           }
         };
 
+        const SHORT_DAY_LABEL: Record<string, string> = {
+          Понедельник: 'Пн',
+          Вторник: 'Вт',
+          Среда: 'Ср',
+          Четверг: 'Чт',
+          Пятница: 'Пт',
+          Суббота: 'Сб',
+          Воскресенье: 'Вс',
+        };
+
         return (
           <>
-            <div className="semester-outer-capsule">
-              <div className="semester-inner-track" ref={dayTabsRef}>
+            <div className="week-bar-unified">
+              <div className="week-capsule-inner day-capsule-inner" ref={dayTabsRef}>
                 {enrichedDays.map((d, idx) => {
-                  const shortName = d.weekday.slice(0, 2);
+                  const shortName = SHORT_DAY_LABEL[d.weekday] ?? d.weekday.slice(0, 2);
                   const active = idx === selectedDayIndex;
                   const showSep = idx > 0 && idx !== selectedDayIndex && idx - 1 !== selectedDayIndex;
                   return (
                     <div key={d.weekday} style={{ display: 'contents' }}>
-                      {showSep && <span className="tab-sep" />}
+                      {showSep && <span className="week-sep" />}
                       <button
-                        className={`semester-seg-btn ${active ? 'active' : ''}`}
-                        style={{ padding: '7px 6px', fontSize: '0.84rem' }}
+                        type="button"
+                        className={`week-btn day-strip-btn ${active ? 'active' : ''}`}
                         onClick={() => setSelectedDayIndex(idx)}
                       >
-                        {shortName}
+                        <span>{shortName}</span>
                         {d.pairs.length > 0 && !active && (
                           <span className="day-mini-count">{d.pairs.length}</span>
                         )}
@@ -1043,16 +1063,14 @@ export function TimetableView({
                   );
                 })}
               </div>
-              <div className="semester-actions-inner-pill single">
-                <button
-                  type="button"
-                  className={monthCalOpen ? 'active' : ''}
-                  onClick={() => setMonthCalOpen((v) => !v)}
-                  title="Календарь месяца"
-                >
-                  <CalendarDots size={17} weight={monthCalOpen ? 'fill' : 'regular'} />
-                </button>
-              </div>
+              <button
+                type="button"
+                className={`week-more-btn ${monthCalOpen ? 'is-active-cal' : ''}`}
+                onClick={() => setMonthCalOpen((v) => !v)}
+                title="Календарь месяца"
+              >
+                <CalendarDots size={19} weight={monthCalOpen ? 'fill' : 'regular'} />
+              </button>
             </div>
 
             {monthCalOpen && (

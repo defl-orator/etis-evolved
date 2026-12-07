@@ -8491,6 +8491,24 @@ body:has(.mobile-drawer-backdrop.open) {
 }
 
 /* Месячный мини-календарь в дневном режиме расписания */
+.day-capsule-inner {
+  justify-content: space-between;
+}
+
+.day-strip-btn {
+  flex: 1;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 0 6px;
+}
+
+.week-more-btn.is-active-cal {
+  color: var(--color-accent-primary);
+}
+
 .month-cal-card {
   padding: 14px 16px;
   display: flex;

@@ -310,12 +310,12 @@ export function SubjectPageView({
         for (let i = 0; i < localStorage.length; i += 1) {
           const k = localStorage.key(i);
           if (!k) continue;
-          if (k.startsWith('etis_offline_cache_v1:week:') && !k.endsWith(':week:latest')) {
+          if (k.startsWith('etis_evolved_cache_v1:week:') && !k.endsWith(':week:latest') && !k.endsWith(':week:current')) {
             const raw = localStorage.getItem(k);
             if (!raw) continue;
             const parsed = JSON.parse(raw) as { data?: { timetable?: ITimeTable } };
             scanTimetable(parsed?.data?.timetable);
-          } else if (k === 'etis_offline_cache_v1:teachers') {
+          } else if (k === 'etis_evolved_cache_v1:teachers') {
             const raw = localStorage.getItem(k);
             if (!raw) continue;
             const parsed = JSON.parse(raw) as {
