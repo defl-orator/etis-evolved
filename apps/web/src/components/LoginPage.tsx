@@ -313,6 +313,50 @@ export function LoginPage({
 
             <div className="login-menu-divider" />
 
+            <div
+              className="login-menu-lang-row"
+              data-i18n-managed="1"
+              style={{ padding: '8px 12px', display: 'flex', flexDirection: 'column', gap: 8 }}
+            >
+              <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--color-text-secondary)' }}>
+                {t('settings.language.title')}
+              </span>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {LANGUAGE_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.code}
+                    type="button"
+                    onClick={() => setLang(opt.code)}
+                    style={{
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      padding: '4px 10px',
+                      borderRadius: 999,
+                      fontSize: 12,
+                      fontWeight: lang === opt.code ? 700 : 500,
+                      border:
+                        lang === opt.code
+                          ? '1.5px solid var(--color-accent-primary, var(--color-accent))'
+                          : '1px solid var(--color-divider)',
+                      background:
+                        lang === opt.code
+                          ? 'var(--color-highlight)'
+                          : 'transparent',
+                      color:
+                        lang === opt.code
+                          ? 'var(--color-accent-primary, var(--color-accent))'
+                          : 'var(--color-text-secondary)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {opt.nativeLabel}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="login-menu-divider" />
+
             <a
               href="https://student.psu.ru"
               target="_blank"
@@ -359,36 +403,6 @@ export function LoginPage({
               </>
             )}
           </h1>
-          <div data-i18n-managed="1" style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 14 }}>
-            {LANGUAGE_OPTIONS.map((opt) => (
-              <button
-                key={opt.code}
-                type="button"
-                onClick={() => setLang(opt.code)}
-                style={{
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                  padding: '4px 9px',
-                  borderRadius: 999,
-                  fontSize: 12,
-                  fontWeight: lang === opt.code ? 700 : 500,
-                  border:
-                    lang === opt.code
-                      ? '1.5px solid var(--color-accent)'
-                      : '1px solid var(--color-border)',
-                  background:
-                    lang === opt.code
-                      ? 'var(--color-accent-soft, rgba(168,85,247,0.14))'
-                      : 'transparent',
-                  color: lang === opt.code ? 'var(--color-accent)' : 'var(--color-text-secondary)',
-                  cursor: 'pointer',
-                }}
-              >
-                <span>{opt.code.toUpperCase()}</span>
-              </button>
-            ))}
-          </div>
         </div>
 
         {mode === 'login' ? (
