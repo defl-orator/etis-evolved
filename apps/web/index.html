@@ -682,10 +682,7 @@
             padding: 18px 20px;
             border-radius: 24px;
             box-shadow: 0 8px 24px var(--shadow);
-            transition: transform 0.3s ease, box-shadow 0.3s ease, border-color 0.3s ease;
-            transform: translateZ(0);
-            will-change: transform;
-            backface-visibility: hidden;
+            transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
         }
 
         @media (hover: hover) {
@@ -1042,9 +1039,10 @@
             margin-bottom: 15px;
             overflow: hidden;
             box-shadow: 0 8px 24px var(--shadow);
-            transition: all 0.3s ease;
+            transition: grid-template-rows 0.3s ease, border-color 0.25s ease, transform 0.25s ease;
             display: grid;
             grid-template-rows: auto 0fr;
+            contain: layout style;
         }
 
         @media (hover: hover) {
@@ -1603,11 +1601,11 @@
         /* ================= БЕГУЩИЕ СТРОКИ ================= */
         @keyframes marqueeMove {
             from {
-                transform: translateX(0);
+                transform: translate3d(0, 0, 0);
             }
 
             to {
-                transform: translateX(-50%);
+                transform: translate3d(-50%, 0, 0);
             }
         }
 
@@ -1620,8 +1618,13 @@
         .marquee-row {
             overflow: hidden;
             padding: 16px 0 40px;
+            contain: layout style paint;
             -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%);
             mask-image: linear-gradient(90deg, transparent 0, #000 5%, #000 95%, transparent 100%);
+        }
+
+        .marquee-row.is-offscreen .marquee-track {
+            animation-play-state: paused;
         }
 
         .marquee-row+.marquee-row {
@@ -1634,6 +1637,7 @@
             width: max-content;
             animation: marqueeMove var(--dur, 45s) linear infinite;
             will-change: transform;
+            backface-visibility: hidden;
         }
 
         .marquee-row.reverse .marquee-track {
@@ -1880,9 +1884,9 @@
                         <img src="/img/icon-etis-mobile.png" alt="Иконка ЕТИС Mobile" width="52" height="52">
                     </span>
                 </div>
-                <h2 class="reborn-origin-title">Основано на ЕТИС REBORN и Mobile</h2>
+                <h2 class="reborn-origin-title">Наследник ЕТИС REBORN и Mobile</h2>
                 <p class="reborn-origin-text">
-                    <strong>ЕТИС EVOLVED</strong> взял всё лучшее из обоих проектов: внешний вид и удобство <strong>REBORN</strong> и работу с данными <strong>ЕТИС Mobile</strong> для создания современного студенческого портала на всех устройствах (и без падений 😀).
+                    <strong>ЕТИС EVOLVED</strong> объединяет дизайн и функции <strong>ЕТИС REBORN</strong> с идеей самостоятельного клиента <strong>ЕТИС Mobile</strong> — единое быстрое веб-приложение, которое работает на любом устройстве прямо в браузере, без расширений и установки из магазинов.
                 </p>
                 <div class="reborn-origin-links">
                     <a href="https://etisreborn.ru" target="_blank" rel="noopener" class="reborn-origin-link">
@@ -2129,30 +2133,7 @@
                 </div>
             </div>
 
-            <!-- 5. ИИ-АГЕНТЫ И MCP-СЕРВЕР -->
-            <div class="comparison-block" id="block-mcp">
-                <h2 class="block-title"><i class="ph-fill ph-robot icon title-icon" style="color: #8b5cf6;"></i>
-                    ИИ-агенты и MCP-сервер</h2>
-                <div class="block-features">
-                    <div class="bf-item">
-                        <div class="bf-title"><i class="ph-fill ph-plugs-connected icon" style="color: #8b5cf6;"></i>
-                            Прямое подключение</div>
-                        <div class="bf-desc">Встроенный удалённый MCP-сервер (<code>/mcp</code>) позволяет подключить Claude, Cursor и других ИИ-агентов по личному Bearer-токену прямо из профиля.</div>
-                    </div>
-                    <div class="bf-item">
-                        <div class="bf-title"><i class="ph-fill ph-bell-ringing icon" style="color: #f59e0b;"></i>
-                            Мониторинг изменений</div>
-                        <div class="bf-desc">Агент умеет узнавать расписание на сегодня и проверять, появились ли новые оценки КТ, изменения в парах, объявления и сообщения от преподавателей.</div>
-                    </div>
-                    <div class="bf-item">
-                        <div class="bf-title"><i class="ph-fill ph-file-text icon" style="color: #10b981;"></i>
-                            Справки и контроль</div>
-                        <div class="bf-desc">Просмотр доступных видов справок, заказ в ЕТИС с подтверждением и отзыв или перевыпуск MCP-токена в один клик.</div>
-                    </div>
-                </div>
-            </div>
-
-            <!-- 8. ТЕХНОЛОГИИ И БЕЗОПАСНОСТЬ -->
+            <!-- 5. ТЕХНОЛОГИИ И БЕЗОПАСНОСТЬ -->
             <div class="comparison-block" id="block-security">
                 <h2 class="block-title"><i class="ph-fill ph-lock icon title-icon" style="color: #10b981;"></i>
                     Технологии и безопасность</h2>
@@ -2171,6 +2152,11 @@
                         <div class="bf-title"><i class="ph-fill ph-lightning icon" style="color: #f59e0b;"></i>
                             Кэширование и скорость</div>
                         <div class="bf-desc">Открытые недели расписания кэшируются локально, поэтому интерфейс работает мгновенно и без лишних задержек.</div>
+                    </div>
+                    <div class="bf-item">
+                        <div class="bf-title"><i class="ph-fill ph-robot icon" style="color: #8b5cf6;"></i>
+                            MCP-сервер для ИИ</div>
+                        <div class="bf-desc">Подключи Claude, Cursor или другого ИИ-агента по личному токену (<code>/mcp</code>) для доступа к расписанию, оценкам и справкам.</div>
                     </div>
                 </div>
             </div>
@@ -2727,40 +2713,59 @@
                 velocity = -velocity * 0.2;
             }
 
-            document.documentElement.style.setProperty('--scroll-progress', currentProgress);
-
-            currentBottomOpacity += (targetBottomOpacity - currentBottomOpacity) * 0.12;
-            document.documentElement.style.setProperty('--bottom-opacity', currentBottomOpacity);
+            const headerEl = document.querySelector('header');
+            if (headerEl) {
+                headerEl.style.setProperty('--scroll-progress', currentProgress.toFixed(4));
+                currentBottomOpacity += (targetBottomOpacity - currentBottomOpacity) * 0.12;
+                headerEl.style.setProperty('--bottom-opacity', currentBottomOpacity.toFixed(4));
+            } else {
+                currentBottomOpacity += (targetBottomOpacity - currentBottomOpacity) * 0.12;
+            }
 
             if (Math.abs(diff) < 0.001 && Math.abs(velocity) < 0.001 && Math.abs(targetBottomOpacity - currentBottomOpacity) < 0.001) {
                 currentProgress = targetProgress;
                 currentBottomOpacity = targetBottomOpacity;
-                document.documentElement.style.setProperty('--scroll-progress', currentProgress);
-                document.documentElement.style.setProperty('--bottom-opacity', currentBottomOpacity);
+                if (headerEl) {
+                    headerEl.style.setProperty('--scroll-progress', currentProgress.toFixed(4));
+                    headerEl.style.setProperty('--bottom-opacity', currentBottomOpacity.toFixed(4));
+                }
                 isAnimating = false;
             } else {
                 requestAnimationFrame(updatePhysics);
             }
         }
 
+        let cachedMaxScrollY = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+        let lastIsScrolled = null;
+        function refreshMaxScroll() {
+            cachedMaxScrollY = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
+        }
+        window.addEventListener('resize', refreshMaxScroll, { passive: true });
+        window.addEventListener('load', refreshMaxScroll, { passive: true });
+
         function handleScroll() {
             const scrollY = window.scrollY || window.pageYOffset;
 
-            if (scrollY > 50) {
-                document.body.classList.add('is-scrolled');
-            } else {
-                document.body.classList.remove('is-scrolled');
+            const scrolled = scrollY > 50;
+            if (scrolled !== lastIsScrolled) {
+                lastIsScrolled = scrolled;
+                document.body.classList.toggle('is-scrolled', scrolled);
             }
 
-            const maxScrollY = Math.max(document.documentElement.scrollHeight - window.innerHeight, 1);
             const distFromTop = scrollY;
-            const distFromBottom = maxScrollY - scrollY;
+            const distFromBottom = Math.max(cachedMaxScrollY - scrollY, 0);
 
             const progressTop = Math.min(Math.max(distFromTop / 150, 0), 1);
             const progressBottom = Math.min(Math.max(distFromBottom / 150, 0), 1);
 
-            targetProgress = Math.min(progressTop, progressBottom);
-            targetBottomOpacity = 1 - progressBottom;
+            const nextTargetProgress = Math.min(progressTop, progressBottom);
+            const nextTargetBottomOpacity = 1 - progressBottom;
+
+            if (nextTargetProgress === targetProgress && nextTargetBottomOpacity === targetBottomOpacity) {
+                return;
+            }
+            targetProgress = nextTargetProgress;
+            targetBottomOpacity = nextTargetBottomOpacity;
 
             if (!isAnimating) {
                 isAnimating = true;
@@ -2842,11 +2847,21 @@
                         row.style.setProperty('--dur', Math.max(20, w / speed).toFixed(1) + 's');
                     });
                 });
+
+                // Паузим анимации бегущих строк вне экрана, чтобы не нагружать GPU при скролле
+                if ('IntersectionObserver' in window) {
+                    const marqueeIo = new IntersectionObserver((entries) => {
+                        entries.forEach(en => {
+                            en.target.classList.toggle('is-offscreen', !en.isIntersecting);
+                        });
+                    }, { rootMargin: '120px 0px' });
+                    document.querySelectorAll('.marquee-row').forEach(r => marqueeIo.observe(r));
+                }
             }
 
-            // Каскадное появление карточек
+            // Каскадное появление карточек (без marquee-row, чтобы не лагала бегущая строка)
             function initStagger() {
-                const items = document.querySelectorAll('.marquee-row, .phone-card, .analytics-card, .faq-item');
+                const items = document.querySelectorAll('.phone-card, .faq-item');
                 const io = new IntersectionObserver((entries) => {
                     entries.forEach(en => {
                         if (!en.isIntersecting) return;
@@ -2854,11 +2869,11 @@
                         en.target.classList.add('stagger-in');
                         io.unobserve(en.target);
                     });
-                }, { rootMargin: '0px 0px -40px 0px', threshold: 0.05 });
+                }, { rootMargin: '0px 0px -20px 0px', threshold: 0.02 });
 
                 items.forEach(el => {
                     const idx = Array.prototype.indexOf.call(el.parentElement.children, el);
-                    const delay = idx * 110;
+                    const delay = Math.min(idx, 5) * 60;
                     el.style.setProperty('--delay', delay + 'ms');
                     if (reduce) return;
                     el.classList.add('pre-stagger');
