@@ -553,6 +553,24 @@ export function fetchPublicAppConfig(): Promise<AppPublicConfig> {
   });
 }
 
+export async function verifyAdminAccess(adminKey: string): Promise<boolean> {
+  try {
+    const res = await apiFetch<{ isAdmin: boolean }>(
+      '/api/admin/verify',
+      {
+        method: 'GET',
+        headers: {
+          'X-Admin-Key': adminKey,
+        },
+      },
+      { notifyOnUnauthorized: false },
+    );
+    return Boolean(res?.isAdmin);
+  } catch {
+    return false;
+  }
+}
+
 export function saveAdminAppConfig(
   adminKey: string,
   config: AppPublicConfig,

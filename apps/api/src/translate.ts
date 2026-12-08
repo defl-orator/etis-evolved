@@ -121,16 +121,7 @@ async function translateSingleText(
 export function registerTranslateRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
   app.post('/api/translate', async (c) => {
     const session = getCookie(c, SESSION_COOKIE);
-    const secFetchSite = c.req.header('sec-fetch-site');
-    const originHeader = c.req.header('origin') ?? '';
-    const refererHeader = c.req.header('referer') ?? '';
-    const isSameOrigin =
-      secFetchSite === 'same-origin' ||
-      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(originHeader) ||
-      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(refererHeader) ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(originHeader || refererHeader);
-
-    if (!session && !isSameOrigin) {
+    if (!session) {
       return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     }
 

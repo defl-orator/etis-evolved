@@ -965,11 +965,12 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     }
 
     const expectedSecret = c.env?.TELEGRAM_WEBHOOK_SECRET;
-    if (expectedSecret) {
-      const providedSecret = c.req.header('x-telegram-bot-api-secret-token') ?? '';
-      if (!timingSafeEqualStr(providedSecret, expectedSecret)) {
-        return c.json({ ok: false, error: 'Unauthorized' }, 401);
-      }
+    if (!expectedSecret) {
+      return c.json({ ok: false, error: 'Telegram webhook secret is not configured' }, 503);
+    }
+    const providedSecret = c.req.header('x-telegram-bot-api-secret-token') ?? '';
+    if (!timingSafeEqualStr(providedSecret, expectedSecret)) {
+      return c.json({ ok: false, error: 'Unauthorized' }, 401);
     }
 
     const update = await c.req.json<TgUpdate>().catch(() => null);

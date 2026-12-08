@@ -59,6 +59,7 @@ import {
   revokeMcpToken,
   saveAdminAppConfig,
   syncMcpToken,
+  verifyAdminAccess,
   type AdminUsageStats,
   type AppPublicConfig,
   type AppVersionEntry,
@@ -131,14 +132,6 @@ function formatShortDate(isoOrTs: string | number): string {
   } catch {
     return '';
   }
-}
-
-const ADMIN_KEY_SHA256 = 'd9cd97e815cd6159f3fdcfa913614247dd85751b1753a8fb127c0a3f7642d8e5';
-
-async function sha256HexBrowser(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await crypto.subtle.digest('SHA-256', bytes);
-  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 /* ==================== ОКНО ПРОФИЛЯ (Reborn: Достижения + E2EE + Настройки синхронизации + Админ-панель) ==================== */
@@ -459,13 +452,13 @@ export function ProfileModal({
   useEffect(() => {
     let active = true;
     const normKey = (localData.recoveryKey || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
-    if (!normKey) {
+    if (!normKey || demoMode) {
       setIsAdmin(false);
       return;
     }
-    sha256HexBrowser(normKey)
-      .then((hash) => {
-        if (active) setIsAdmin(hash === ADMIN_KEY_SHA256);
+    verifyAdminAccess(normKey)
+      .then((ok) => {
+        if (active) setIsAdmin(ok);
       })
       .catch(() => {
         if (active) setIsAdmin(false);
@@ -473,7 +466,7 @@ export function ProfileModal({
     return () => {
       active = false;
     };
-  }, [localData.recoveryKey]);
+  }, [localData.recoveryKey, demoMode]);
 
   useEffect(() => {
     if (!isAdmin || section !== 'admin') return;

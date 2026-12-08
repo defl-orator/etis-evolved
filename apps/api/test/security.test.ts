@@ -39,6 +39,11 @@ describe('Security hardening', () => {
     const unauth = await app.request('https://etisevolved.ru/api/ics/fetch?url=https://example.com/a.ics');
     assert.equal(unauth.status, 401);
 
+    const spoofed = await app.request('https://etisevolved.ru/api/ics/fetch?url=https://example.com/cal.ics', {
+      headers: { Origin: 'https://etisevolved.ru', 'Sec-Fetch-Site': 'same-origin' },
+    });
+    assert.equal(spoofed.status, 401);
+
     for (const badUrl of [
       'http://127.0.0.1/a.ics',
       'http://127.1/a.ics',
@@ -49,7 +54,7 @@ describe('Security hardening', () => {
     ]) {
       const res = await app.request(
         `https://etisevolved.ru/api/ics/fetch?url=${encodeURIComponent(badUrl)}`,
-        { headers: { 'Sec-Fetch-Site': 'same-origin' } },
+        { headers: { Cookie: 'etis_session=session_id%3Ddummy' } },
       );
       assert.equal(res.status, 400, `Expected 400 for ${badUrl}, got ${res.status}`);
     }
@@ -106,6 +111,17 @@ describe('Security hardening', () => {
     });
     assert.equal(unauth.status, 401);
 
+    const spoofed = await app.request('https://etisevolved.ru/api/translate', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://etisevolved.ru',
+        'Sec-Fetch-Site': 'same-origin',
+      },
+      body: JSON.stringify({ targetLang: 'en', texts: ['Математический анализ'] }),
+    });
+    assert.equal(spoofed.status, 401);
+
     let aiCalls = 0;
     const mockAi = {
       run: async (_model: string, input: Record<string, unknown>) => {
@@ -118,7 +134,7 @@ describe('Security hardening', () => {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'Sec-Fetch-Site': 'same-origin',
+        Cookie: 'etis_session=session_id%3Ddummy',
       },
       body: JSON.stringify({ targetLang: 'en', texts: ['Математический анализ', 'Алгебра'] }),
     };
@@ -134,5 +150,23 @@ describe('Security hardening', () => {
     const res2 = await app.request('https://etisevolved.ru/api/translate', reqInit, { AI: mockAi });
     assert.equal(res2.status, 200);
     assert.equal(aiCalls, 2);
+  });
+
+  it('fails closed on /api/admin/verify without ADMIN_KEY_HASH and on /api/tg/webhook without TELEGRAM_WEBHOOK_SECRET', async () => {
+    const noAdminSecret = await app.request('https://etisevolved.ru/api/admin/verify', {
+      headers: { 'X-Admin-Key': 'ANYKEY12345' },
+    });
+    assert.equal(noAdminSecret.status, 403);
+
+    const noTgSecret = await app.request(
+      'https://etisevolved.ru/api/tg/webhook',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ update_id: 1 }),
+      },
+      { TELEGRAM_BOT_TOKEN: '123456:TEST' },
+    );
+    assert.equal(noTgSecret.status, 503);
   });
 });

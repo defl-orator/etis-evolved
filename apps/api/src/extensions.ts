@@ -1555,18 +1555,9 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 7. ПРОКСИ ПУБЛИЧНЫХ .ICS КАЛЕНДАРЕЙ (webcal:// и https://) ==================== */
   app.get('/api/ics/fetch', async (c) => {
-    // Защита от использования эндпоинта как открытого прокси сторонними клиентами
+    // Требуем реальную сессию ЕТИС — заголовки Origin/Referer/Sec-Fetch-Site легко подделать вне браузера
     const session = readSession(c);
-    const secFetchSite = c.req.header('sec-fetch-site');
-    const originHeader = c.req.header('origin') ?? '';
-    const refererHeader = c.req.header('referer') ?? '';
-    const isSameOriginRequest =
-      secFetchSite === 'same-origin' ||
-      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(originHeader) ||
-      /^https:\/\/(www\.)?etisevolved\.ru(\/|$)/i.test(refererHeader) ||
-      /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(originHeader || refererHeader);
-
-    if (!session && !isSameOriginRequest) {
+    if (!session) {
       return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     }
 
@@ -1676,20 +1667,27 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   /* ==================== 8. АДМИН-ПАНЕЛЬ: ВЕРСИИ САЙТА И ГЛОБАЛЬНЫЕ УВЕДОМЛЕНИЯ (Cloudflare KV) ==================== */
-  // Предпочтительно задавать через `wrangler secret put ADMIN_KEY_HASH`; константа ниже — fallback для обратной совместимости
-  const DEFAULT_ADMIN_KEY_SHA256 = 'd9cd97e815cd6159f3fdcfa913614247dd85751b1753a8fb127c0a3f7642d8e5';
+  // Хэш админ-ключа задаётся исключительно через секрет `wrangler secret put ADMIN_KEY_HASH` (fail-closed)
   const ADMIN_CONFIG_KV_KEY = 'admin:app_config_v1';
 
   async function verifyAdminHeader(c: {
     req: { header: (name: string) => string | undefined };
     env?: WorkerBindings;
   }): Promise<boolean> {
+    const expectedHash = c.env?.ADMIN_KEY_HASH?.trim();
+    if (!expectedHash) return false;
     const rawKey = (c.req.header('X-Admin-Key') ?? '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
     if (!rawKey) return false;
-    const expectedHash = c.env?.ADMIN_KEY_HASH?.trim() || DEFAULT_ADMIN_KEY_SHA256;
     const incomingHash = await sha256Hex(rawKey);
     return timingSafeEqualHex(incomingHash, expectedHash);
   }
+
+  app.get('/api/admin/verify', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Недостаточно прав' }, 403);
+    }
+    return c.json({ ok: true, data: { isAdmin: true } });
+  });
 
   interface AppVersionEntry {
     id: string;
