@@ -24,16 +24,70 @@ export function readOfflineCache<T>(key: string): { data: T; updatedAt: number }
   }
 }
 
-export function writeOfflineCache<T>(key: string, data: T): void {
+export function writeOfflineCache<T>(key: string, data: T): boolean {
+  const serialized = JSON.stringify({
+    updatedAt: Date.now(),
+    data,
+  } satisfies CacheEnvelope<T>);
+
   try {
-    const envelope: CacheEnvelope<T> = {
-      updatedAt: Date.now(),
-      data,
-    };
-    localStorage.setItem(CACHE_PREFIX + key, JSON.stringify(envelope));
+    localStorage.setItem(CACHE_PREFIX + key, serialized);
+    return true;
   } catch {
-    // ignore storage quota errors
+    // Освобождаем место от второстепенных тяжёлых кэшей (сообщения, планы, библиотека и т.д.)
+    try {
+      const expendable: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (!k || !k.startsWith(CACHE_PREFIX)) continue;
+        const short = k.slice(CACHE_PREFIX.length);
+        if (
+          short.startsWith('week:') ||
+          short === 'student' ||
+          short === 'semester:firstWeek' ||
+          short === 'marks:cur' ||
+          short === 'marks-history'
+        ) {
+          continue;
+        }
+        expendable.push(k);
+      }
+      for (const k of expendable) {
+        localStorage.removeItem(k);
+      }
+      localStorage.setItem(CACHE_PREFIX + key, serialized);
+      return true;
+    } catch {
+      return false;
+    }
   }
+}
+
+export function compactTimetableForCache<
+  T extends {
+    timetable: unknown;
+    student: {
+      name?: string;
+      faculty?: string;
+      educationForm?: string;
+      course?: number | string;
+      year?: number | string;
+      group?: string;
+    };
+  },
+>(res: T): T {
+  const st = res.student ?? {};
+  return {
+    ...res,
+    student: {
+      name: st.name ?? '',
+      faculty: st.faculty ?? '',
+      educationForm: st.educationForm ?? '',
+      course: st.course ?? '',
+      year: st.year ?? '',
+      group: st.group ?? '',
+    },
+  } as T;
 }
 
 /**

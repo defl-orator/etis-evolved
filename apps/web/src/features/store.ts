@@ -171,6 +171,7 @@ export interface RebornLocalData {
   diplomaGpa?: string | null;
   notificationsHistory?: NotificationHistoryItem[];
   timeSpentSec?: number;
+  autoPrefetchAll?: boolean;
 }
 
 const STORAGE_KEY = 'etis_evolved_state_v4';

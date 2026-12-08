@@ -66,6 +66,7 @@ import { parseIcsCalendar, type ImportedCalendarEvent } from './features/ics';
 import {
   clearAllOfflineCache,
   clearWeekOfflineCache,
+  compactTimetableForCache,
   readOfflineCache,
   writeOfflineCache,
 } from './features/offlineCache';
@@ -834,9 +835,10 @@ export function App() {
       try {
         const res = await fetchLiveTimeTable(selectedWeek);
         setEtisUnavailable(false);
-        writeOfflineCache(`week:${res.timetable.week}`, res);
+        const compact = compactTimetableForCache(res);
+        writeOfflineCache(`week:${res.timetable.week}`, compact);
         if (selectedWeek === undefined) {
-          writeOfflineCache('week:current', res);
+          writeOfflineCache('week:current', compact);
         }
         writeOfflineCache('student', res.student);
         return res;
@@ -1222,19 +1224,22 @@ export function App() {
 
   // Фоновая предзагрузка соседних недель, оценок и объявлений для надёжного оффлайн-режима (как ETIS-mobile prefetch)
   const prefetchedOnceRef = useRef(false);
+  const prefetchedAllOnceRef = useRef(false);
   useEffect(() => {
+    const needFullSync = Boolean(localData.autoPrefetchAll) && !prefetchedAllOnceRef.current;
     if (
       authStatus !== 'authenticated' ||
       demoMode ||
       sessionExpired ||
       !navigator.onLine ||
-      prefetchedOnceRef.current
+      (prefetchedOnceRef.current && !needFullSync)
     ) {
       return;
     }
     const tt = timetableQuery.data?.timetable;
     if (!tt || timetableQuery.isFetching) return;
     prefetchedOnceRef.current = true;
+    if (localData.autoPrefetchAll) prefetchedAllOnceRef.current = true;
 
     const firstWeek = tt.weekInfo.first;
     const lastWeek = tt.weekInfo.last;
@@ -1242,23 +1247,38 @@ export function App() {
 
     // Если начался новый семестр (изменился firstWeek), чистим устаревший кэш прошлых недель
     const prevFirst = readOfflineCache<number>('semester:firstWeek')?.data;
-    if (prevFirst !== undefined && prevFirst !== firstWeek) {
+    if (prevFirst !== undefined && prevFirst !== firstWeek && timetableQuery.data) {
       clearWeekOfflineCache();
-      writeOfflineCache(`week:${curWeek}`, timetableQuery.data);
-      writeOfflineCache('week:current', timetableQuery.data);
+      const compactCur = compactTimetableForCache(timetableQuery.data);
+      writeOfflineCache(`week:${curWeek}`, compactCur);
+      writeOfflineCache('week:current', compactCur);
     }
     writeOfflineCache('semester:firstWeek', firstWeek);
 
     const timer = window.setTimeout(() => {
-      const adjacent = [curWeek - 1, curWeek + 1].filter((w) => w >= firstWeek && w <= lastWeek);
+      const weeksToCheck: number[] = localData.autoPrefetchAll
+        ? Array.from({ length: Math.max(0, lastWeek - firstWeek + 1) }, (_, idx) => firstWeek + idx)
+        : [curWeek - 1, curWeek + 1].filter((w) => w >= firstWeek && w <= lastWeek);
+
       void (async () => {
-        for (const w of adjacent) {
+        for (const w of weeksToCheck) {
           const cached = readOfflineCache(`week:${w}`);
-          if (cached && Date.now() - cached.updatedAt < 15 * 60 * 1000) continue;
+          if (localData.autoPrefetchAll) {
+            // При включённом полном кэше догружаем недостающие недели (и свежие соседние)
+            const isAdjacent = Math.abs(w - curWeek) <= 1;
+            if (cached && (!isAdjacent || Date.now() - cached.updatedAt < 15 * 60 * 1000)) {
+              continue;
+            }
+          } else if (cached && Date.now() - cached.updatedAt < 15 * 60 * 1000) {
+            continue;
+          }
           try {
             const res = await fetchLiveTimeTable(w);
-            writeOfflineCache(`week:${w}`, res);
+            writeOfflineCache(`week:${w}`, compactTimetableForCache(res));
             queryClient.setQueryData(['live-timetable', 'live', w], res);
+            if (localData.autoPrefetchAll) {
+              await new Promise((r) => window.setTimeout(r, 150));
+            }
           } catch {
             // silent prefetch error
           }
@@ -1285,7 +1305,7 @@ export function App() {
     }, 1500);
 
     return () => window.clearTimeout(timer);
-  }, [authStatus, demoMode, sessionExpired, timetableQuery.data, timetableQuery.isFetching, queryClient]);
+  }, [authStatus, demoMode, sessionExpired, timetableQuery.data, timetableQuery.isFetching, localData.autoPrefetchAll, queryClient]);
 
   // Автообновление подключённых внешних .ics календарей (Google / Apple / Яндекс) раз за сессию
   const extCalsRefreshedRef = useRef(false);
@@ -1362,7 +1382,11 @@ export function App() {
     setReauthReason(null);
     setSelectedWeek(undefined);
     setSelectedTerm(undefined);
-    clearAllOfflineCache();
+    const prevStudentName = readOfflineCache<StudentInfo>('student')?.data?.name?.trim();
+    const nextStudentName = res.student?.name?.trim();
+    if (!prevStudentName || !nextStudentName || prevStudentName !== nextStudentName) {
+      clearAllOfflineCache();
+    }
     queryClient.clear();
     setAuthStatus('authenticated');
   };

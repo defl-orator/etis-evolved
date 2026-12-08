@@ -320,6 +320,7 @@ export interface SyncPayload {
   diplomaGpa?: string | null;
   notificationsHistory?: NotificationHistoryItem[];
   timeSpentSec?: number;
+  autoPrefetchAll?: boolean;
 }
 
 function safeJson<T>(raw: string | undefined, fallback: T): T {
@@ -804,6 +805,7 @@ function rebornPlainToEvolvedPayload(
     diplomaGpa,
     notificationsHistory,
     timeSpentSec,
+    autoPrefetchAll: evolvedSnap?.autoPrefetchAll ?? base.autoPrefetchAll,
   };
 }
 
@@ -1043,6 +1045,7 @@ function evolvedToRebornFields(
     diplomaGpa: data.diplomaGpa,
     notificationsHistory: mergedNotifs,
     timeSpentSec: maxSecs,
+    autoPrefetchAll: data.autoPrefetchAll || undefined,
   };
   out.evolved_snapshot = JSON.stringify(snapshot);
 

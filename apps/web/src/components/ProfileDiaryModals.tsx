@@ -86,7 +86,7 @@ import {
   removeDeviceFromMeta,
   renameCurrentDevice,
 } from '../features/cloudSync';
-import { clearAllOfflineCache, getOfflineCacheStats } from '../features/offlineCache';
+import { clearAllOfflineCache, compactTimetableForCache, getOfflineCacheStats } from '../features/offlineCache';
 import { emitPush } from '../features/push';
 import { readOfflineCache, writeOfflineCache } from '../features/offlineCache';
 import { useCenterActiveTab } from '../features/centerActiveTab';
@@ -267,7 +267,10 @@ export function ProfileModal({
           label: `Расписание: неделя ${w} из ${lastWeekNum}…`,
         });
         const res = await fetchLiveTimeTable(w);
-        writeOfflineCache(`week:${w}`, res);
+        const saved = writeOfflineCache(`week:${w}`, compactTimetableForCache(res));
+        if (!saved) {
+          throw new Error('Недостаточно места в локальном хранилище браузера для сохранения всех недель');
+        }
         queryClient.setQueryData(['live-timetable', 'live', w], res);
         historyPatch[String(w)] = res.timetable.days.reduce((acc, d) => acc + d.pairs.length, 0);
         loadedWeeks += 1;
@@ -349,6 +352,7 @@ export function ProfileModal({
       onRestoreData({
         ...localData,
         weeklyPairsHistory: historyPatch,
+        autoPrefetchAll: !prefetchAbortRef.current ? true : localData.autoPrefetchAll,
       });
       setCacheTick((t) => t + 1);
 
