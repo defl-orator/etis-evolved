@@ -824,6 +824,90 @@ export async function syncMcpTokenCookieIfPresent(
   }
 }
 
+export type McpTokenVerifyResult =
+  | { ok: true; tokenHash: string; tokenKey: string; record: McpTokenRecord }
+  | { ok: false; reason: 'invalid_format' | 'not_found' | 'corrupted' };
+
+export async function verifyMcpToken(
+  rawToken: string,
+  env: WorkerBindings | undefined,
+): Promise<McpTokenVerifyResult> {
+  if (!rawToken || !rawToken.startsWith('etis_mcp_')) {
+    return { ok: false, reason: 'invalid_format' };
+  }
+  const tokenHash = await sha256Hex(rawToken);
+  const tokenKey = `${MCP_TOKEN_PREFIX}${tokenHash}`;
+  const rawRecord = await kvGet(env, tokenKey);
+  if (!rawRecord) {
+    return { ok: false, reason: 'not_found' };
+  }
+  try {
+    const record = JSON.parse(rawRecord) as McpTokenRecord;
+    return { ok: true, tokenHash, tokenKey, record };
+  } catch {
+    return { ok: false, reason: 'corrupted' };
+  }
+}
+
+export async function executeMcpToolForToken(
+  rawToken: string,
+  toolName: string,
+  toolArgs: Record<string, unknown>,
+  env: WorkerBindings | undefined,
+): Promise<{
+  text: string;
+  structuredContent?: Record<string, unknown>;
+  isError?: boolean;
+  studentName: string;
+  autoRelogin: boolean;
+}> {
+  const verified = await verifyMcpToken(rawToken, env);
+  if (!verified.ok) {
+    throw new Error(
+      verified.reason === 'not_found'
+        ? 'MCP-токен отозван или не найден. Создайте новый токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.'
+        : 'Неверный или повреждённый MCP-токен.',
+    );
+  }
+  const { tokenHash, tokenKey, record } = verified;
+
+  let out: { text: string; structuredContent?: Record<string, unknown>; isError?: boolean };
+  try {
+    out = await runMcpTool(toolName, toolArgs, tokenHash, record, env);
+  } catch (err) {
+    if (!(err instanceof EtisSessionExpiredError) || !record.encryptedCreds) {
+      throw err;
+    }
+    const creds = await decryptMcpCredentials(rawToken, record.encryptedCreds);
+    if (!creds) {
+      throw new Error(
+        'Не удалось расшифровать данные автопродления. Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+      );
+    }
+    const relogin = await loginToEtis(creds.login, creds.password);
+    if (!relogin.ok || !relogin.cookieHeader) {
+      throw new Error(
+        'Автопродление сессии ЕТИС не удалось (возможно, изменился пароль). Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+      );
+    }
+    record.cookieHeader = relogin.cookieHeader;
+    await kvPut(env, tokenKey, JSON.stringify(record));
+    out = await runMcpTool(toolName, toolArgs, tokenHash, record, env);
+  }
+
+  const now = Date.now();
+  if (now - (record.lastUsedAt ?? 0) > 15 * 60 * 1000) {
+    record.lastUsedAt = now;
+    await kvPut(env, tokenKey, JSON.stringify(record)).catch(() => {});
+  }
+
+  return {
+    ...out,
+    studentName: record.studentName,
+    autoRelogin: Boolean(record.encryptedCreds),
+  };
+}
+
 export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
   /* ==================== УПРАВЛЕНИЕ MCP-ТОКЕНАМИ ИЗ ПРОФИЛЯ САЙТА ==================== */
   app.get('/api/mcp/token', async (c) => {

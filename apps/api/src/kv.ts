@@ -13,6 +13,8 @@ export type WorkerBindings = {
   ASSETS?: { fetch: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response> };
   AI?: AiBindingLike;
   ADMIN_KEY_HASH?: string;
+  TELEGRAM_BOT_TOKEN?: string;
+  TELEGRAM_WEBHOOK_SECRET?: string;
 };
 
 // In-memory fallback для локального Node.js dev-сервера без KV-биндинга

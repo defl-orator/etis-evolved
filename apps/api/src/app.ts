@@ -31,6 +31,7 @@ import {
 } from './etis-client.ts';
 import { registerExtensionRoutes, type WorkerBindings } from './extensions.ts';
 import { registerMcpRoutes, syncMcpTokenCookieIfPresent } from './mcp.ts';
+import { registerTelegramRoutes } from './telegram.ts';
 import { registerTranslateRoutes } from './translate.ts';
 
 const SESSION_COOKIE = 'etis_session';
@@ -176,6 +177,7 @@ app.use('/api/*', async (c, next) => {
 
 registerExtensionRoutes(app);
 registerMcpRoutes(app);
+registerTelegramRoutes(app);
 registerTranslateRoutes(app);
 
 function readSession(c: Parameters<typeof getCookie>[0]): string | null {

@@ -1,0 +1,142 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { app } from '../src/app.ts';
+import { kvPut, sha256Hex } from '../src/kv.ts';
+import { decryptTgToken, encryptTgToken } from '../src/telegram.ts';
+
+describe('Telegram bot webhook (/api/tg/webhook)', () => {
+  it('encrypts and decrypts bound MCP token exclusively with the bot secret', async () => {
+    const rawToken = 'etis_mcp_sample_token_1234567890';
+    const blob = await encryptTgToken('secret-1', rawToken);
+    assert.ok(blob.startsWith('v1.'));
+    assert.equal(await decryptTgToken('secret-1', blob), rawToken);
+    assert.equal(await decryptTgToken('wrong-secret', blob), null);
+  });
+
+  it('rejects webhook requests with invalid secret token', async () => {
+    const res = await app.request(
+      'http://localhost/api/tg/webhook',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Telegram-Bot-Api-Secret-Token': 'bad-secret',
+        },
+        body: JSON.stringify({ update_id: 1 }),
+      },
+      {
+        TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN',
+        TELEGRAM_WEBHOOK_SECRET: 'expected-secret',
+      },
+    );
+    assert.equal(res.status, 401);
+  });
+
+  it('connects MCP token, deletes user message with token, checks status and logs out', async () => {
+    const mcpToken = 'etis_mcp_tg_bind_test_abcdef123456';
+    const hash = await sha256Hex(mcpToken);
+    await kvPut(
+      undefined,
+      `mcp:token:${hash}`,
+      JSON.stringify({
+        cookieHeader: 'session_id=dummy',
+        studentName: 'Иванов Иван',
+        maskedToken: 'etis_mcp_tg_…3456',
+        createdAt: Date.now(),
+      }),
+    );
+
+    const tgCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = url.split('/').pop() ?? '';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      tgCalls.push({ method, body });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN',
+      TELEGRAM_WEBHOOK_SECRET: 'expected-secret',
+    };
+
+    try {
+      const connectRes = await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 10,
+            message: {
+              message_id: 42,
+              chat: { id: 777001, type: 'private' },
+              text: `/connect ${mcpToken}`,
+            },
+          }),
+        },
+        env,
+      );
+      assert.equal(connectRes.status, 200);
+      assert.equal(tgCalls[0]?.method, 'deleteMessage');
+      assert.equal(tgCalls[0]?.body.message_id, 42);
+      assert.equal(tgCalls[1]?.method, 'sendMessage');
+      assert.match(String(tgCalls[1]?.body.text), /Иванов Иван/);
+
+      const statusRes = await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 11,
+            message: {
+              message_id: 43,
+              chat: { id: 777001, type: 'private' },
+              text: '/status',
+            },
+          }),
+        },
+        env,
+      );
+      assert.equal(statusRes.status, 200);
+      assert.equal(tgCalls[2]?.method, 'sendMessage');
+      assert.match(String(tgCalls[2]?.body.text), /etis_mcp_tg_…3456/);
+
+      const logoutRes = await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 12,
+            message: {
+              message_id: 44,
+              chat: { id: 777001, type: 'private' },
+              text: '/logout',
+            },
+          }),
+        },
+        env,
+      );
+      assert.equal(logoutRes.status, 200);
+      assert.equal(tgCalls[3]?.method, 'sendMessage');
+      assert.match(String(tgCalls[3]?.body.text), /отвязан/);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+});
