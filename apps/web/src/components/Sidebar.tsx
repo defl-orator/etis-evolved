@@ -283,7 +283,7 @@ export function Sidebar({
   const hasItemUnreadDot = (id: PageId): boolean =>
     (id === 'announces' && hasUnreadAnnounces) || (id === 'messages' && hasUnreadMessages);
   const hasFolderUnreadDot = (folderId: string): boolean =>
-    folderId === 'info' && hasUnreadInfo;
+    folderId === 'messages' && hasUnreadInfo;
   const [bearSay, setBearSay] = useState('');
   const [bearSayVisible, setBearSayVisible] = useState(false);
   const [bearBubblePos, setBearBubblePos] = useState<{ left: number; top: number }>({
@@ -519,17 +519,19 @@ export function Sidebar({
                 {showReplacedHeader && activeChild ? activeChild.icon(true) : folder.icon}
               </span>
               <span>{showReplacedHeader && activeChild ? activeChild.label : folder.label}</span>
-              <span
-                className="sidebar-chevron"
-                style={showReplacedHeader ? { color: '#ffffff' } : undefined}
-              >
-                {!isOpen && hasFolderUnreadDot(folder.id) && (
+              <span className="sidebar-nav-end">
+                {hasFolderUnreadDot(folder.id) && (
                   <span
                     className="tab-unread-dot"
                     title="Есть новые объявления или сообщения"
                   />
                 )}
-                <CaretRight size={15} weight="bold" />
+                <span
+                  className="sidebar-chevron"
+                  style={showReplacedHeader ? { color: '#ffffff' } : undefined}
+                >
+                  <CaretRight size={15} weight="bold" />
+                </span>
               </span>
             </button>
 
@@ -573,7 +575,7 @@ export function Sidebar({
                         </span>
                         <span>{item.label}</span>
                         {hasItemUnreadDot(item.id) && (
-                          <span className="tab-unread-dot" style={{ marginLeft: 'auto' }} />
+                          <span className="tab-unread-dot" />
                         )}
                       </button>
                     );
