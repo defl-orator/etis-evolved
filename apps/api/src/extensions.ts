@@ -1251,6 +1251,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 4. ГОСТЕВОЙ ПОИСК РАСПИСАНИЯ (БЕЗ АВТОРИЗАЦИИ — НАПРЯМУЮ С student.psu.ru) ==================== */
   app.get('/api/guest/faculties', (c) => {
+    c.header('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
     return c.json({ ok: true, data: PSU_FACULTIES });
   });
 
@@ -1277,6 +1278,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       })
       .slice(0, 50);
 
+    c.header('Cache-Control', 'public, max-age=1800, stale-while-revalidate=86400');
     return c.json({ ok: true, data: matched });
   });
 
@@ -1306,6 +1308,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         return false;
       })
       .slice(0, 50);
+    c.header('Cache-Control', 'public, max-age=1800, stale-while-revalidate=86400');
     return c.json({ ok: true, data: matched });
   });
 
@@ -1333,6 +1336,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       })
       .slice(0, 60);
 
+    c.header('Cache-Control', 'public, max-age=1800, stale-while-revalidate=86400');
     return c.json({ ok: true, data: matched });
   });
 
@@ -1347,6 +1351,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         return c.json({ ok: false, error: 'Не удалось загрузить расписание ПГНИУ за выбранную неделю' }, 502);
       }
       const entries = grpMap[groupId] ?? [];
+      c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
       return c.json({ ok: true, data: compactPairsToTimeTable(entries, week, 'group') });
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить расписание группы' }, 502);
@@ -1379,6 +1384,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         const fallbackPrev = await fetchForYear(eduYear - 1);
         if (hasPairs(fallbackPrev)) parsed = fallbackPrev;
       }
+      c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
       return c.json({ ok: true, data: parsed });
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить расписание преподавателя' }, 502);
@@ -1396,6 +1402,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         return c.json({ ok: false, error: 'Не удалось загрузить расписание аудиторий с student.psu.ru' }, 502);
       }
       const entries = audMap[audienceId] ?? [];
+      c.header('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
       return c.json({ ok: true, data: compactPairsToTimeTable(entries, week, 'audience') });
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : 'Не удалось загрузить расписание аудитории' }, 502);
@@ -1739,6 +1746,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.get('/api/public/app-config', async (c) => {
+    c.header('Cache-Control', 'public, max-age=120, stale-while-revalidate=600');
     const fallback = getDefaultAppConfig();
     try {
       const raw = await kvGet(c.env, ADMIN_CONFIG_KV_KEY);

@@ -20,6 +20,50 @@ export default defineConfig({
         });
       },
     },
+    {
+      name: 'strip-unused-phosphor-weights',
+      transform(code, id) {
+        if (!id.includes('@phosphor-icons/react/dist/defs/')) return null;
+        // В приложении используются bold, duotone, fill и regular — вырезаем неиспользуемые light и thin
+        const unused = ['"light"', '"thin"'];
+        let out = code;
+        for (const key of unused) {
+          const idx = out.indexOf(key);
+          if (idx === -1) continue;
+          const entryStart = out.lastIndexOf('[', idx);
+          if (entryStart === -1) continue;
+          let depth = 0;
+          let entryEnd = -1;
+          for (let i = entryStart; i < out.length; i++) {
+            const ch = out[i];
+            if (ch === '[') depth += 1;
+            else if (ch === ']') {
+              depth -= 1;
+              if (depth === 0) {
+                entryEnd = i + 1;
+                break;
+              }
+            }
+          }
+          if (entryEnd === -1) continue;
+          // Убираем хвостовую запятую (если есть) или ведущую запятую (для последнего элемента "thin")
+          let cutStart = entryStart;
+          let cutEnd = entryEnd;
+          while (cutEnd < out.length && /\s/.test(out[cutEnd])) cutEnd++;
+          if (out[cutEnd] === ',') {
+            cutEnd += 1;
+          } else {
+            let prev = cutStart - 1;
+            while (prev >= 0 && /\s/.test(out[prev])) prev--;
+            if (prev >= 0 && out[prev] === ',') {
+              cutStart = prev;
+            }
+          }
+          out = out.slice(0, cutStart) + out.slice(cutEnd);
+        }
+        return out === code ? null : { code: out, map: null };
+      },
+    },
     react(),
     VitePWA({
       registerType: 'autoUpdate',

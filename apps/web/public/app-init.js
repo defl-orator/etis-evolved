@@ -38,4 +38,20 @@
       { passive: false },
     );
   }
+  var activateAsyncFonts = function () {
+    var fontLink = document.getElementById('etis-fonts-css');
+    if (!fontLink) return;
+    if (fontLink.sheet) {
+      fontLink.media = 'all';
+    } else {
+      fontLink.addEventListener('load', function () {
+        fontLink.media = 'all';
+      });
+    }
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', activateAsyncFonts);
+  } else {
+    activateAsyncFonts();
+  }
 })();

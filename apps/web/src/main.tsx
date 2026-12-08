@@ -35,7 +35,12 @@ if (typeof window !== 'undefined') {
       window.location.reload();
     });
 
-    const checkSwUpdate = () => {
+    let lastSwCheckAt = 0;
+    const SW_CHECK_THROTTLE_MS = 5 * 60 * 1000;
+    const checkSwUpdate = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastSwCheckAt < SW_CHECK_THROTTLE_MS) return;
+      lastSwCheckAt = now;
       navigator.serviceWorker
         .getRegistration('/')
         .then((reg) => {
@@ -48,11 +53,11 @@ if (typeof window !== 'undefined') {
         .catch(() => {});
     };
 
-    window.addEventListener('load', checkSwUpdate);
+    window.addEventListener('load', () => checkSwUpdate(true));
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible') checkSwUpdate();
+      if (document.visibilityState === 'visible') checkSwUpdate(false);
     });
-    window.setInterval(checkSwUpdate, 10 * 60 * 1000);
+    window.setInterval(() => checkSwUpdate(false), 10 * 60 * 1000);
   }
 }
 
