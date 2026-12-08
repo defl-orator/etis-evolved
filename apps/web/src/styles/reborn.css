@@ -8462,12 +8462,21 @@ textarea {
   position: relative;
 }
 
+.dock-icon-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+}
+
 .dock-unread-dot {
   position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 8px;
-  height: 8px;
+  top: -2px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
   background: var(--color-red);
   box-shadow: 0 0 0 2px var(--color-card);

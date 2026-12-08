@@ -1092,16 +1092,18 @@ export function Sidebar({
                   : 'Меню'
           }
         >
-          {activeModal === 'settings' ? (
-            <Gear size={24} weight="fill" />
-          ) : activeModal === 'profile' ? (
-            <UserCircle size={24} weight="fill" />
-          ) : activeModal === 'diary' ? (
-            <BookOpenText size={24} weight="fill" />
-          ) : (
-            <SquaresFour size={24} weight={effectiveIndex === totalTabs - 1 ? 'fill' : 'regular'} />
-          )}
-          {!activeModal && (hasUnreadInfo || unreadCount > 0) && <span className="dock-unread-dot" />}
+          <span className="dock-icon-wrap">
+            {activeModal === 'settings' ? (
+              <Gear size={24} weight="fill" />
+            ) : activeModal === 'profile' ? (
+              <UserCircle size={24} weight="fill" />
+            ) : activeModal === 'diary' ? (
+              <BookOpenText size={24} weight="fill" />
+            ) : (
+              <SquaresFour size={24} weight={effectiveIndex === totalTabs - 1 ? 'fill' : 'regular'} />
+            )}
+            {!activeModal && (hasUnreadInfo || unreadCount > 0) && <span className="dock-unread-dot" />}
+          </span>
         </button>
       </nav>
         );
