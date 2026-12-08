@@ -424,7 +424,7 @@ export function ProfileModal({
   });
   const [mcpPasswordInput, setMcpPasswordInput] = useState('');
   const [mcpError, setMcpError] = useState<string | null>(null);
-  const [copiedMcpPart, setCopiedMcpPart] = useState<'url' | 'token' | 'config' | null>(null);
+  const [copiedMcpPart, setCopiedMcpPart] = useState<'url' | 'token' | 'config' | 'tg' | null>(null);
 
   // Админ-панель (разблокируется автоматически по SHA-256 от ключа синхронизации администратора)
   const [isAdmin, setIsAdmin] = useState(false);
@@ -505,7 +505,7 @@ export function ProfileModal({
   const mcpEndpointUrl =
     typeof window !== 'undefined' ? `${window.location.origin}/mcp` : 'https://etisevolved.ru/mcp';
 
-  const copyMcpText = async (part: 'url' | 'token' | 'config', text: string) => {
+  const copyMcpText = async (part: 'url' | 'token' | 'config' | 'tg', text: string) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopiedMcpPart(part);
@@ -547,10 +547,10 @@ export function ProfileModal({
         autoRelogin: res.autoRelogin,
       });
       emitPush(
-        'MCP-токен создан',
+        'Токен доступа создан',
         res.autoRelogin
-          ? 'Автопродление 24/7 активно — скопируйте токен в конфиг ИИ-агента'
-          : 'Скопируйте токен и добавьте в конфиг ИИ-агента',
+          ? 'Автопродление 24/7 активно — можно подключить Telegram-бота и ИИ-агента'
+          : 'Скопируйте токен для Telegram-бота или ИИ-агента',
         'success',
       );
     } catch (err) {
@@ -1244,7 +1244,7 @@ export function ProfileModal({
           : section === 'profile'
             ? 'Мой профиль'
             : section === 'mcp'
-              ? 'MCP для ИИ'
+              ? 'Внешние сервисы'
               : section === 'admin'
                 ? 'Админ-панель'
                 : 'Мои данные';
@@ -1417,7 +1417,7 @@ export function ProfileModal({
               <span className="modal-nav-icon">
                 <PlugsConnected size={20} weight={section === 'mcp' && !mobileAtRoot ? 'fill' : 'regular'} />
               </span>
-              <span className="modal-nav-label">MCP для ИИ</span>
+              <span className="modal-nav-label">Внешние сервисы</span>
               <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
             </button>
             {isAdmin && (
@@ -2851,9 +2851,9 @@ export function ProfileModal({
                         <LockSimple size={21} />
                       </span>
                       <div>
-                        <div className="modal-row-title">MCP для ИИ недоступен в демо-режиме</div>
+                        <div className="modal-row-title">Внешние сервисы недоступны в демо-режиме</div>
                         <div className="modal-row-sub">
-                          Войдите в аккаунт ЕТИС, чтобы создать MCP-токен и подключить Claude, Cursor или другого ИИ-агента.
+                          Войдите в аккаунт ЕТИС, чтобы создать токен доступа и подключить Telegram-бота или ИИ-агентов (MCP).
                         </div>
                       </div>
                     </div>
@@ -2875,7 +2875,7 @@ export function ProfileModal({
                     </span>
                     <div>
                       <div className="modal-row-title" style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span>{mcpStatus?.exists ? 'Удалённый MCP активен' : 'Подключение ИИ-агентов (MCP)'}</span>
+                        <span>{mcpStatus?.exists ? 'Токен доступа активен' : 'Подключение внешних сервисов'}</span>
                         {mcpStatus?.exists && mcpStatus.autoRelogin && (
                           <span
                             className="sync-device-badge"
@@ -2892,7 +2892,7 @@ export function ProfileModal({
                       <div className="modal-row-sub">
                         {mcpStatus?.exists
                           ? `Токен: ${mcpStatus.maskedToken}${mcpStatus.lastUsedAt ? ` · использован ${formatDeviceDate(mcpStatus.lastUsedAt)}` : ''}`
-                          : 'Подключите Claude, Cursor или другого ИИ-агента к вашему ЕТИС по Streamable HTTP.'}
+                          : 'Единый токен для Telegram-бота @etisevolved_app и ИИ-агентов (Claude, Cursor и др. по MCP).'}
                       </div>
                     </div>
                   </div>
@@ -2900,7 +2900,26 @@ export function ProfileModal({
 
                 <div className="modal-row" style={{ gap: 10 }}>
                   <div style={{ minWidth: 0, flex: 1 }}>
-                    <div className="modal-row-title">URL сервера</div>
+                    <div className="modal-row-title">Telegram-бот (@etisevolved_app)</div>
+                    <div className="modal-row-sub">
+                      Расписание, оценки КТ, объявления и изменения ЕТИС прямо в Telegram по команде{' '}
+                      <code>/connect &lt;токен&gt;</code>.
+                    </div>
+                  </div>
+                  <a
+                    href="https://t.me/etisevolved_app"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="btn"
+                    style={{ padding: '7px 12px', fontSize: '0.8rem', flexShrink: 0, textDecoration: 'none' }}
+                  >
+                    <span>Открыть бота</span>
+                  </a>
+                </div>
+
+                <div className="modal-row" style={{ gap: 10 }}>
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="modal-row-title">URL MCP-сервера</div>
                     <div
                       className="modal-row-sub"
                       style={{ fontFamily: 'monospace', wordBreak: 'break-all' }}
@@ -2924,7 +2943,7 @@ export function ProfileModal({
                     <div>
                       <div className="modal-row-title">Автопродление сессии (24/7)</div>
                       <div className="modal-row-sub">
-                        Автоматически перевходит в ЕТИС при истечении сессии. Логин и пароль шифруются самим MCP-токеном (AES-256) — сервер не может их расшифровать без запроса от вашего агента.
+                        Автоматически перевходит в ЕТИС при истечении сессии. Логин и пароль шифруются самим токеном (AES-256) — сервер не может их расшифровать без запроса от бота или ИИ-агента.
                       </div>
                     </div>
                     <IosSwitch checked={mcpAutoRelogin} onChange={setMcpAutoRelogin} />
@@ -2960,7 +2979,7 @@ export function ProfileModal({
                       onClick={() => void handleCreateMcpToken()}
                     >
                       <Key size={15} />
-                      <span>{mcpStatus?.exists ? 'Перевыпустить токен' : 'Создать MCP-токен'}</span>
+                      <span>{mcpStatus?.exists ? 'Перевыпустить токен' : 'Создать токен'}</span>
                     </button>
 
                     {mcpStatus?.exists && (
@@ -2999,17 +3018,28 @@ export function ProfileModal({
               {mcpCreatedToken && (
                 <div className="modal-group-card">
                   <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                      <div className="modal-row-title">Новый Bearer-токен (показывается один раз)</div>
-                      <button
-                        type="button"
-                        className="btn"
-                        style={{ padding: '5px 10px', fontSize: '0.78rem' }}
-                        onClick={() => void copyMcpText('token', mcpCreatedToken)}
-                      >
-                        {copiedMcpPart === 'token' ? <Check size={14} /> : <Copy size={14} />}
-                        <span>{copiedMcpPart === 'token' ? 'Скопировано' : 'Копировать токен'}</span>
-                      </button>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <div className="modal-row-title">Новый токен доступа (показывается один раз)</div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                          onClick={() => void copyMcpText('tg', `/connect ${mcpCreatedToken}`)}
+                        >
+                          {copiedMcpPart === 'tg' ? <Check size={14} /> : <Copy size={14} />}
+                          <span>{copiedMcpPart === 'tg' ? 'Скопировано' : 'Команда для Telegram'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn"
+                          style={{ padding: '5px 10px', fontSize: '0.78rem' }}
+                          onClick={() => void copyMcpText('token', mcpCreatedToken)}
+                        >
+                          {copiedMcpPart === 'token' ? <Check size={14} /> : <Copy size={14} />}
+                          <span>{copiedMcpPart === 'token' ? 'Скопировано' : 'Копировать токен'}</span>
+                        </button>
+                      </div>
                     </div>
                     <div
                       style={{

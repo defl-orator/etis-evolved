@@ -345,7 +345,7 @@ function getPermDateInfo(offsetDays = 0): { isoDate: string; weekdayRu: string }
 
 class EtisSessionExpiredError extends Error {
   constructor() {
-    super('Сессия ЕТИС истекла. Откройте ЕТИС EVOLVED, войдите в аккаунт и нажмите «Обновить сессию» в разделе Профиль → MCP для ИИ.');
+    super('Сессия ЕТИС истекла. Откройте ЕТИС EVOLVED, войдите в аккаунт и нажмите «Обновить сессию» в разделе Профиль → Внешние сервисы.');
   }
 }
 
@@ -865,7 +865,7 @@ export async function executeMcpToolForToken(
   if (!verified.ok) {
     throw new Error(
       verified.reason === 'not_found'
-        ? 'MCP-токен отозван или не найден. Создайте новый токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.'
+        ? 'MCP-токен отозван или не найден. Создайте новый токен в ЕТИС EVOLVED → Профиль → Внешние сервисы.'
         : 'Неверный или повреждённый MCP-токен.',
     );
   }
@@ -881,13 +881,13 @@ export async function executeMcpToolForToken(
     const creds = await decryptMcpCredentials(rawToken, record.encryptedCreds);
     if (!creds) {
       throw new Error(
-        'Не удалось расшифровать данные автопродления. Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+        'Не удалось расшифровать данные автопродления. Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → Внешние сервисы.',
       );
     }
     const relogin = await loginToEtis(creds.login, creds.password);
     if (!relogin.ok || !relogin.cookieHeader) {
       throw new Error(
-        'Автопродление сессии ЕТИС не удалось (возможно, изменился пароль). Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+        'Автопродление сессии ЕТИС не удалось (возможно, изменился пароль). Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → Внешние сервисы.',
       );
     }
     record.cookieHeader = relogin.cookieHeader;
@@ -1115,7 +1115,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
           id: null,
           error: {
             code: -32001,
-            message: 'Missing or invalid MCP Bearer token. Generate one in ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+            message: 'Missing or invalid MCP Bearer token. Generate one in ЕТИС EVOLVED → Профиль → Внешние сервисы.',
           },
         },
         401,
@@ -1133,7 +1133,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
           id: null,
           error: {
             code: -32001,
-            message: 'MCP token revoked or expired. Create a new token in ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+            message: 'MCP token revoked or expired. Create a new token in ЕТИС EVOLVED → Профиль → Внешние сервисы.',
           },
         },
         401,
@@ -1165,13 +1165,13 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
         const creds = await decryptMcpCredentials(rawToken, record.encryptedCreds);
         if (!creds) {
           throw new Error(
-            'Не удалось расшифровать данные автопродления. Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+            'Не удалось расшифровать данные автопродления. Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → Внешние сервисы.',
           );
         }
         const relogin = await loginToEtis(creds.login, creds.password);
         if (!relogin.ok || !relogin.cookieHeader) {
           throw new Error(
-            'Автопродление сессии ЕТИС не удалось (возможно, изменился пароль). Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → MCP для ИИ.',
+            'Автопродление сессии ЕТИС не удалось (возможно, изменился пароль). Перевыпустите MCP-токен в ЕТИС EVOLVED → Профиль → Внешние сервисы.',
           );
         }
         record.cookieHeader = relogin.cookieHeader;

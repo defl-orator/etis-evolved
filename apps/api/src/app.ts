@@ -166,11 +166,33 @@ app.use('/api/*', async (c, next) => {
     rule = { key: `telemetry:${ip}`, limit: 30, windowMs: 60_000 };
   } else if (method === 'POST' && path === '/api/translate') {
     rule = { key: `translate:${ip}`, limit: 60, windowMs: 60_000 };
+  } else if (method === 'POST' && path === '/api/mcp/token') {
+    rule = { key: `mcp-token-write:${ip}`, limit: 10, windowMs: 5 * 60_000 };
+  } else if ((method === 'POST' || method === 'DELETE') && path.startsWith('/api/mcp/token')) {
+    rule = { key: `mcp-token-manage:${ip}`, limit: 20, windowMs: 5 * 60_000 };
   }
 
   if (rule && !checkRateLimit(rule.key, rule.limit, rule.windowMs)) {
     c.header('Retry-After', String(Math.ceil(rule.windowMs / 1000)));
     return c.json({ ok: false, error: 'Слишком много запросов. Попробуйте позже.' }, 429);
+  }
+  await next();
+});
+
+app.use('/mcp', async (c, next) => {
+  if (c.req.method === 'POST') {
+    const ip = getClientIp(c);
+    if (!checkRateLimit(`mcp-rpc:${ip}`, 60, 60_000)) {
+      c.header('Retry-After', '60');
+      return c.json(
+        {
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32005, message: 'Rate limit exceeded. Try again later.' },
+        },
+        429,
+      );
+    }
   }
   await next();
 });

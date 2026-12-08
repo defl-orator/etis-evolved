@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { app } from '../src/app.ts';
 import { kvPut, sha256Hex } from '../src/kv.ts';
-import { decryptTgToken, encryptTgToken } from '../src/telegram.ts';
+import { clearTgSpamStateForTests, decryptTgToken, encryptTgToken } from '../src/telegram.ts';
 
 describe('Telegram bot webhook (/api/tg/webhook)', () => {
   it('encrypts and decrypts bound MCP token exclusively with the bot secret', async () => {
@@ -137,6 +137,59 @@ describe('Telegram bot webhook (/api/tg/webhook)', () => {
       assert.match(String(tgCalls[3]?.body.text), /отвязан/);
     } finally {
       globalThis.fetch = origFetch;
+    }
+  });
+
+  it('rate-limits spam bursts per chat and suppresses repeated warnings', async () => {
+    clearTgSpamStateForTests();
+    const tgCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = url.split('/').pop() ?? '';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      tgCalls.push({ method, body });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN',
+      TELEGRAM_WEBHOOK_SECRET: 'expected-secret',
+    };
+
+    try {
+      for (let i = 0; i < 12; i++) {
+        const res = await app.request(
+          'http://localhost/api/tg/webhook',
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+            },
+            body: JSON.stringify({
+              update_id: 100 + i,
+              message: {
+                message_id: 100 + i,
+                chat: { id: 888002, type: 'private' },
+                text: '/help',
+              },
+            }),
+          },
+          env,
+        );
+        assert.equal(res.status, 200);
+      }
+
+      // 8 разрешённых ответов + 1 предупреждение, остальные 3 спам-запроса тихо отброшены
+      assert.equal(tgCalls.length, 9);
+      assert.match(String(tgCalls[8]?.body.text), /Слишком много запросов/);
+    } finally {
+      globalThis.fetch = origFetch;
+      clearTgSpamStateForTests();
     }
   });
 });

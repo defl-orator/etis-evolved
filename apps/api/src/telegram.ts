@@ -3,6 +3,49 @@ import { kvDelete, kvGet, kvPut, type WorkerBindings } from './kv.ts';
 import { executeMcpToolForToken, verifyMcpToken } from './mcp.ts';
 
 const TG_CHAT_PREFIX = 'tg:chat:';
+const TG_CACHE_TTL_MS = 20_000;
+
+/* ==================== АНТИ-СПАМ И КЭШ ОТВЕТОВ ==================== */
+
+const tgRateBuckets = new Map<string, { count: number; resetAt: number }>();
+const tgWarnCooldown = new Map<number, number>();
+const tgResponseCache = new Map<string, { text: string; keyboard: InlineButton[][]; expiresAt: number }>();
+
+function checkTgRateLimit(bucketKey: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const entry = tgRateBuckets.get(bucketKey);
+  if (!entry || now >= entry.resetAt) {
+    if (tgRateBuckets.size > 2000) {
+      for (const [k, v] of tgRateBuckets) {
+        if (now >= v.resetAt) tgRateBuckets.delete(k);
+      }
+    }
+    tgRateBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+    return true;
+  }
+  if (entry.count >= limit) return false;
+  entry.count += 1;
+  return true;
+}
+
+function shouldSendSpamWarning(chatId: number): boolean {
+  const now = Date.now();
+  const lastWarn = tgWarnCooldown.get(chatId) ?? 0;
+  if (now - lastWarn < 10_000) return false;
+  if (tgWarnCooldown.size > 2000) {
+    for (const [k, ts] of tgWarnCooldown) {
+      if (now - ts >= 10_000) tgWarnCooldown.delete(k);
+    }
+  }
+  tgWarnCooldown.set(chatId, now);
+  return true;
+}
+
+export function clearTgSpamStateForTests() {
+  tgRateBuckets.clear();
+  tgWarnCooldown.clear();
+  tgResponseCache.clear();
+}
 
 interface TgChatBinding {
   encryptedToken: string;
@@ -198,8 +241,8 @@ function mainMenuKeyboard(): InlineButton[][] {
 function dayScheduleKeyboard(isTomorrow: boolean): InlineButton[][] {
   return [
     [
-      { text: isTomorrow ? '📅 Сегодня' : '🔄 Обновить', callback_data: 'tg:today' },
-      { text: isTomorrow ? '🔄 Обновить' : '📆 Завтра', callback_data: 'tg:tomorrow' },
+      { text: isTomorrow ? '📅 Сегодня' : '🔄 Обновить', callback_data: isTomorrow ? 'tg:today' : 'tg:refresh:today' },
+      { text: isTomorrow ? '🔄 Обновить' : '📆 Завтра', callback_data: isTomorrow ? 'tg:refresh:tomorrow' : 'tg:tomorrow' },
       { text: '🗓 Неделя', callback_data: 'tg:week:0' },
     ],
     [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
@@ -397,13 +440,18 @@ async function loadChatBinding(
 async function runActionForChat(
   env: WorkerBindings | undefined,
   chatId: number,
-  action: string,
+  rawAction: string,
 ): Promise<{ text: string; keyboard: InlineButton[][] }> {
+  const bypassCache = rawAction.startsWith('tg:refresh:') || rawAction === 'tg:updates';
+  const action = rawAction.startsWith('tg:refresh:')
+    ? `tg:${rawAction.slice('tg:refresh:'.length)}`
+    : rawAction;
+
   if (action === 'tg:menu') {
     const loaded = await loadChatBinding(env, chatId);
     if (!loaded) {
       return {
-        text: '👋 Привет! Я бот <b>ЕТИС EVOLVED</b>.\n\nЧтобы подключить свой аккаунт ЕТИС:\n1. Откройте сайт <b>ЕТИС EVOLVED → Профиль → MCP для ИИ</b>\n2. Создайте MCP-токен (рекомендуется включить «Автопродление 24/7»)\n3. Отправьте сюда команду:\n<code>/connect ваш_токен</code>\n\n<i>Сообщение с токеном будет сразу удалено из чата.</i>',
+        text: '👋 Привет! Я бот <b>ЕТИС EVOLVED</b>.\n\nЧтобы подключить свой аккаунт ЕТИС:\n1. Откройте сайт <b>ЕТИС EVOLVED → Профиль → Внешние сервисы</b>\n2. Создайте токен доступа (рекомендуется включить «Автопродление 24/7»)\n3. Отправьте сюда команду:\n<code>/connect ваш_токен</code>\n\n<i>Токен подходит и для бота, и для ИИ-агентов (MCP). Сообщение с токеном будет сразу удалено из чата.</i>',
         keyboard: [],
       };
     }
@@ -416,10 +464,31 @@ async function runActionForChat(
   const loaded = await loadChatBinding(env, chatId);
   if (!loaded) {
     return {
-      text: '🔒 Сначала привяжите аккаунт ЕТИС:\n<code>/connect ваш_MCP_токен</code>\n\nТокен можно создать в <b>ЕТИС EVOLVED → Профиль → MCP для ИИ</b>.',
+      text: '🔒 Сначала привяжите аккаунт ЕТИС:\n<code>/connect ваш_токен</code>\n\nТокен создаётся в <b>ЕТИС EVOLVED → Профиль → Внешние сервисы</b>.',
       keyboard: [],
     };
   }
+
+  const cacheKey = `${loaded.binding.tokenHash}:${action}`;
+  if (!bypassCache) {
+    const cached = tgResponseCache.get(cacheKey);
+    if (cached && cached.expiresAt > Date.now()) {
+      return { text: cached.text, keyboard: cached.keyboard };
+    }
+  }
+
+  const saveCache = (res: { text: string; keyboard: InlineButton[][] }) => {
+    if (action !== 'tg:updates') {
+      if (tgResponseCache.size > 500) {
+        const now = Date.now();
+        for (const [k, v] of tgResponseCache) {
+          if (v.expiresAt <= now) tgResponseCache.delete(k);
+        }
+      }
+      tgResponseCache.set(cacheKey, { ...res, expiresAt: Date.now() + TG_CACHE_TTL_MS });
+    }
+    return res;
+  };
 
   try {
     if (action === 'tg:today' || action === 'tg:tomorrow') {
@@ -433,7 +502,7 @@ async function runActionForChat(
       const html = out.structuredContent
         ? formatDayHtml(out.structuredContent as Parameters<typeof formatDayHtml>[0])
         : escapeHtml(out.text);
-      return { text: html, keyboard: dayScheduleKeyboard(isTomorrow) };
+      return saveCache({ text: html, keyboard: dayScheduleKeyboard(isTomorrow) });
     }
 
     if (action.startsWith('tg:week:')) {
@@ -449,7 +518,7 @@ async function runActionForChat(
       const html = out.structuredContent
         ? formatWeekHtml(out.structuredContent, out.text)
         : escapeHtml(out.text);
-      return { text: html, keyboard: weekScheduleKeyboard(actualWeek) };
+      return saveCache({ text: html, keyboard: weekScheduleKeyboard(actualWeek) });
     }
 
     if (action.startsWith('tg:marks:')) {
@@ -457,34 +526,34 @@ async function runActionForChat(
       const mode: 'current' | 'history' | 'rating' =
         modeRaw === 'history' || modeRaw === 'rating' ? modeRaw : 'current';
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_marks', { mode }, env);
-      return {
+      return saveCache({
         text: formatMarksHtml(mode, out.structuredContent, out.text),
         keyboard: marksKeyboard(mode),
-      };
+      });
     }
 
     if (action === 'tg:announces') {
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_announces', {}, env);
-      return {
+      return saveCache({
         text: formatListHtml('📢 Объявления ЕТИС', out.text),
         keyboard: backToMenuKeyboard(),
-      };
+      });
     }
 
     if (action === 'tg:messages') {
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_messages', { page: 1 }, env);
-      return {
+      return saveCache({
         text: formatListHtml('✉️ Сообщения от преподавателей', out.text),
         keyboard: backToMenuKeyboard(),
-      };
+      });
     }
 
     if (action === 'tg:absences') {
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_absences', {}, env);
-      return {
+      return saveCache({
         text: formatListHtml('🚫 Пропущенные занятия', out.text),
         keyboard: backToMenuKeyboard(),
-      };
+      });
     }
 
     if (action === 'tg:updates') {
@@ -537,6 +606,14 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       const messageId = cq.message?.message_id;
       const action = cq.data ?? 'tg:menu';
 
+      if (chatId && !checkTgRateLimit(`tg:cb:${chatId}`, 8, 20_000)) {
+        await tgApiCall(botToken, 'answerCallbackQuery', {
+          callback_query_id: cq.id,
+          text: shouldSendSpamWarning(chatId) ? '⏳ Слишком часто, подождите пару секунд' : undefined,
+        });
+        return c.json({ ok: true });
+      }
+
       if (chatId && messageId) {
         const result = await runActionForChat(c.env, chatId, action);
         const editRes = await tgApiCall(botToken, 'editMessageText', {
@@ -570,6 +647,16 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     const chatId = msg.chat.id;
     const text = msg.text.trim();
 
+    if (!checkTgRateLimit(`tg:msg:${chatId}`, 8, 20_000)) {
+      if (shouldSendSpamWarning(chatId)) {
+        await tgApiCall(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: '⏳ Слишком много запросов. Подождите несколько секунд.',
+        });
+      }
+      return c.json({ ok: true });
+    }
+
     // Поддержка `/connect etis_mcp_...` или просто отправки токена `etis_mcp_...`
     const connectMatch = text.match(/^(?:\/connect(?:@\S+)?\s+)?(etis_mcp_[A-Za-z0-9_-]+)$/i);
     if (connectMatch) {
@@ -580,6 +667,16 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         message_id: msg.message_id,
       });
 
+      if (!checkTgRateLimit(`tg:connect:${chatId}`, 5, 60_000)) {
+        if (shouldSendSpamWarning(chatId)) {
+          await tgApiCall(botToken, 'sendMessage', {
+            chat_id: chatId,
+            text: '⏳ Слишком много попыток привязки. Попробуйте через минуту.',
+          });
+        }
+        return c.json({ ok: true });
+      }
+
       const verified = await verifyMcpToken(rawToken, c.env);
       if (!verified.ok) {
         await tgApiCall(botToken, 'sendMessage', {
@@ -587,20 +684,23 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           parse_mode: 'HTML',
           text:
             verified.reason === 'not_found'
-              ? '❌ Этот MCP-токен не найден или был отозван. Создайте новый в <b>ЕТИС EVOLVED → Профиль → MCP для ИИ</b>.'
-              : '❌ Неверный формат MCP-токена.',
+              ? '❌ Этот токен не найден или был отозван. Создайте новый в <b>ЕТИС EVOLVED → Профиль → Внешние сервисы</b>.'
+              : '❌ Неверный формат токена.',
         });
         return c.json({ ok: true });
       }
 
-      const encryptedToken = await encryptTgToken(getBindSecret(c.env), rawToken);
-      const binding: TgChatBinding = {
-        encryptedToken,
-        tokenHash: verified.tokenHash,
-        studentName: verified.record.studentName,
-        linkedAt: Date.now(),
-      };
-      await kvPut(c.env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(binding), { permanent: true });
+      const existing = await loadChatBinding(c.env, chatId);
+      if (!existing || existing.binding.tokenHash !== verified.tokenHash) {
+        const encryptedToken = await encryptTgToken(getBindSecret(c.env), rawToken);
+        const binding: TgChatBinding = {
+          encryptedToken,
+          tokenHash: verified.tokenHash,
+          studentName: verified.record.studentName,
+          linkedAt: Date.now(),
+        };
+        await kvPut(c.env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(binding), { permanent: true });
+      }
 
       const autoLabel = verified.record.encryptedCreds
         ? '✅ Автопродление сессии 24/7 активно'
@@ -619,7 +719,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         parse_mode: 'HTML',
-        text: 'Укажите ваш MCP-токен после команды:\n<code>/connect etis_mcp_...</code>\n\nСоздать токен можно в <b>ЕТИС EVOLVED → Профиль → MCP для ИИ</b>.',
+        text: 'Укажите ваш токен доступа после команды:\n<code>/connect etis_mcp_...</code>\n\nСоздать токен можно в <b>ЕТИС EVOLVED → Профиль → Внешние сервисы</b>.',
       });
       return c.json({ ok: true });
     }
@@ -674,7 +774,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         text:
           '<b>Команды бота ЕТИС EVOLVED</b>\n\n' +
           '/start — главное меню\n' +
-          '/connect <code>&lt;токен&gt;</code> — привязать MCP-токен\n' +
+          '/connect <code>&lt;токен&gt;</code> — привязать токен (из раздела «Внешние сервисы»)\n' +
           '/today — расписание на сегодня\n' +
           '/tomorrow — расписание на завтра\n' +
           '/week [N] — расписание на неделю\n' +
