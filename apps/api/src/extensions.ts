@@ -1717,13 +1717,20 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   const getDefaultAppConfig = (): AppPublicConfig => ({
-    currentVersion: '1.0.0',
+    currentVersion: '1.0.1',
     updatedAt: Date.now(),
     versions: [
       {
+        id: 'v-1-0-1',
+        version: '1.0.1',
+        date: '2026-12-08',
+        title: 'Telegram-бот и исправления кэша',
+        notes: 'Добавлен Telegram-бот (@etisevolved_app) с расписанием, оценками, объявлениями и автосводками по единому токену из раздела «Внешние сервисы». Исправлено сохранение оффлайн-кэша расписания после перезагрузки и на других устройствах.',
+      },
+      {
         id: 'v-1-0-0',
         version: '1.0.0',
-        date: new Date().toISOString().slice(0, 10),
+        date: '2026-12-02',
         title: 'ЕТИС EVOLVED',
         notes: 'Объединение ЕТИС REBORN и ЕТИС Mobile. Поддержка MCP сервера. Встроенный ридер документов.',
       },
