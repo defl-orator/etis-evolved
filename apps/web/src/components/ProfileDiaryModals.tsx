@@ -493,14 +493,14 @@ export function ProfileModal({
   }, [isAdmin, section, adminCfg, localData.recoveryKey]);
 
   useEffect(() => {
-    if (section !== 'mcp') return;
+    if (section !== 'mcp' || demoMode) return;
     setMcpError(null);
     fetchMcpTokenStatus()
       .then((st) => setMcpStatus(st))
       .catch((err) => {
         setMcpError(err instanceof Error ? err.message : 'Не удалось загрузить статус MCP');
       });
-  }, [section]);
+  }, [section, demoMode]);
 
   const mcpEndpointUrl =
     typeof window !== 'undefined' ? `${window.location.origin}/mcp` : 'https://etisevolved.ru/mcp';
@@ -516,6 +516,10 @@ export function ProfileModal({
   };
 
   const handleCreateMcpToken = async () => {
+    if (demoMode) {
+      emitPush('Недоступно в демо-режиме', 'Войдите в аккаунт ЕТИС для настройки MCP', 'info');
+      return;
+    }
     if (mcpAutoRelogin && (!mcpLoginInput.trim() || !mcpPasswordInput)) {
       setMcpError('Для автопродления укажите Email и пароль ЕТИС');
       return;
@@ -557,6 +561,7 @@ export function ProfileModal({
   };
 
   const handleSyncMcpToken = async () => {
+    if (demoMode) return;
     setMcpBusy(true);
     setMcpError(null);
     try {
@@ -570,6 +575,7 @@ export function ProfileModal({
   };
 
   const handleRevokeMcpToken = async () => {
+    if (demoMode) return;
     setMcpBusy(true);
     setMcpError(null);
     try {
@@ -731,6 +737,10 @@ export function ProfileModal({
   }, [localData.syncMeta, currentDeviceId]);
 
   const handleCreateNewSyncKey = async () => {
+    if (demoMode) {
+      emitPush('Недоступно в демо-режиме', 'Войдите в аккаунт ЕТИС для синхронизации данных', 'info');
+      return;
+    }
     const newKey = generateRecoveryKey();
     const nextMeta = registerDeviceInMeta(localData.syncMeta);
     const nextData: RebornLocalData = {
@@ -761,6 +771,10 @@ export function ProfileModal({
   };
 
   const handleCloudPush = async () => {
+    if (demoMode) {
+      emitPush('Недоступно в демо-режиме', 'Войдите в аккаунт ЕТИС для синхронизации данных', 'info');
+      return;
+    }
     if (!isSyncActive) return;
     setCloudBusy(true);
     setE2eeError(null);
@@ -789,6 +803,10 @@ export function ProfileModal({
   };
 
   const handleCloudPull = async (customKey?: string) => {
+    if (demoMode) {
+      emitPush('Недоступно в демо-режиме', 'Войдите в аккаунт ЕТИС для синхронизации данных', 'info');
+      return;
+    }
     const keyToUse = (customKey ?? localData.recoveryKey).trim().toUpperCase();
     if (!keyToUse) {
       setE2eeError('Введите мастер-ключ восстановления');
@@ -838,7 +856,7 @@ export function ProfileModal({
     const updatedMeta = removeDeviceFromMeta(localData.syncMeta, devId);
     const updated: RebornLocalData = { ...localData, syncMeta: updatedMeta };
     onRestoreData(updated);
-    if (isSyncActive) {
+    if (isSyncActive && !demoMode) {
       try {
         const res = await pushCloudSync(updated);
         onRestoreData({ ...updated, syncMeta: res.syncMeta, cloudCounts: res.cloudCounts });
@@ -1612,7 +1630,21 @@ export function ProfileModal({
           {section === 'data' && subView === 'none' && (
             <>
               <div className="modal-group-card">
-                {!isSyncActive ? (
+                {demoMode ? (
+                  <div className="modal-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                      <span className="data-icon-box" style={{ background: 'var(--color-highlight)', color: 'var(--color-text-secondary)' }}>
+                        <LockSimple size={21} />
+                      </span>
+                      <div>
+                        <div className="modal-row-title">Синхронизация данных недоступна</div>
+                        <div className="modal-row-sub">
+                          В демо-режиме облачная синхронизация E2EE отключена. Войдите в аккаунт ЕТИС, чтобы переносить данные между устройствами.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ) : !isSyncActive ? (
                   <>
                     <div className="modal-row">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -2805,6 +2837,30 @@ export function ProfileModal({
 
           {section === 'mcp' && (
             <>
+              {demoMode ? (
+                <div className="modal-group-card">
+                  <div className="modal-row">
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+                      <span
+                        className="data-icon-box"
+                        style={{
+                          background: 'var(--color-highlight)',
+                          color: 'var(--color-text-secondary)',
+                        }}
+                      >
+                        <LockSimple size={21} />
+                      </span>
+                      <div>
+                        <div className="modal-row-title">MCP для ИИ недоступен в демо-режиме</div>
+                        <div className="modal-row-sub">
+                          Войдите в аккаунт ЕТИС, чтобы создать MCP-токен и подключить Claude, Cursor или другого ИИ-агента.
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <>
               <div className="modal-group-card">
                 <div className="modal-row">
                   <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
@@ -3030,6 +3086,8 @@ export function ProfileModal({
                     </pre>
                   </div>
                 </div>
+              )}
+                </>
               )}
 
               <div className="modal-group-card">
