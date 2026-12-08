@@ -2,6 +2,10 @@ export interface KvNamespaceLike {
   get(key: string): Promise<string | null>;
   put(key: string, value: string, options?: { expirationTtl?: number }): Promise<void>;
   delete(key: string): Promise<void>;
+  list?(options?: {
+    prefix?: string;
+    cursor?: string;
+  }): Promise<{ keys: Array<{ name: string }>; list_complete: boolean; cursor?: string }>;
 }
 
 export interface AiBindingLike {
@@ -67,4 +71,21 @@ export async function kvDelete(env: WorkerBindings | undefined, key: string): Pr
     return;
   }
   memorySyncStore.delete(key);
+}
+
+export async function kvListKeys(
+  env: WorkerBindings | undefined,
+  prefix: string,
+): Promise<string[]> {
+  if (env?.ETIS_SYNC_KV?.list) {
+    const keys: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await env.ETIS_SYNC_KV.list({ prefix, cursor });
+      for (const k of page.keys) keys.push(k.name);
+      cursor = page.list_complete ? undefined : page.cursor;
+    } while (cursor);
+    return keys;
+  }
+  return Array.from(memorySyncStore.keys()).filter((k) => k.startsWith(prefix));
 }

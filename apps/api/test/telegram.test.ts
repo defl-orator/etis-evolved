@@ -187,6 +187,87 @@ describe('Telegram bot webhook (/api/tg/webhook)', () => {
       // 8 разрешённых ответов + 1 предупреждение, остальные 3 спам-запроса тихо отброшены
       assert.equal(tgCalls.length, 9);
       assert.match(String(tgCalls[8]?.body.text), /Слишком много запросов/);
+      assert.doesNotMatch(String(tgCalls[0]?.body.text), /Пропуски/);
+    } finally {
+      globalThis.fetch = origFetch;
+      clearTgSpamStateForTests();
+    }
+  });
+
+  it('toggles scheduled digest mode via /digest and callback button', async () => {
+    clearTgSpamStateForTests();
+    const mcpToken = 'etis_mcp_tg_digest_test_12345678';
+    const hash = await sha256Hex(mcpToken);
+    await kvPut(
+      undefined,
+      `mcp:token:${hash}`,
+      JSON.stringify({
+        cookieHeader: 'session_id=dummy',
+        studentName: 'Петров Пётр',
+        maskedToken: 'etis_mcp_tg_…5678',
+        createdAt: Date.now(),
+      }),
+    );
+
+    const tgCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = url.split('/').pop() ?? '';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      tgCalls.push({ method, body });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN',
+      TELEGRAM_WEBHOOK_SECRET: 'expected-secret',
+    };
+
+    try {
+      await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 201,
+            message: { message_id: 1, chat: { id: 999003, type: 'private' }, text: `/connect ${mcpToken}` },
+          }),
+        },
+        env,
+      );
+
+      await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 202,
+            callback_query: {
+              id: 'cq-1',
+              from: { id: 999003 },
+              message: { message_id: 2, chat: { id: 999003, type: 'private' } },
+              data: 'tg:digest:set:morning',
+            },
+          }),
+        },
+        env,
+      );
+
+      const editCall = tgCalls.find((c) => c.method === 'editMessageText');
+      assert.ok(editCall);
+      assert.match(String(editCall.body.text), /Утром \(08:00 по Перми\)/);
     } finally {
       globalThis.fetch = origFetch;
       clearTgSpamStateForTests();

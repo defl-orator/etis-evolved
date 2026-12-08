@@ -1,9 +1,57 @@
 import type { Hono } from 'hono';
-import { kvDelete, kvGet, kvPut, type WorkerBindings } from './kv.ts';
+import { kvDelete, kvGet, kvListKeys, kvPut, type WorkerBindings } from './kv.ts';
 import { executeMcpToolForToken, verifyMcpToken } from './mcp.ts';
 
 const TG_CHAT_PREFIX = 'tg:chat:';
 const TG_CACHE_TTL_MS = 20_000;
+const PERM_TIMEZONE = 'Asia/Yekaterinburg';
+const ITEMS_PER_PAGE = 3;
+
+export type TgDigestMode = 'off' | 'morning' | 'evening' | 'both';
+
+interface TgChatBinding {
+  encryptedToken: string;
+  tokenHash: string;
+  studentName: string;
+  linkedAt: number;
+  digestMode?: TgDigestMode;
+}
+
+interface TgUser {
+  id: number;
+  first_name?: string;
+  username?: string;
+}
+
+interface TgChat {
+  id: number;
+  type: string;
+}
+
+interface TgMessage {
+  message_id: number;
+  from?: TgUser;
+  chat: TgChat;
+  text?: string;
+}
+
+interface TgCallbackQuery {
+  id: string;
+  from: TgUser;
+  message?: TgMessage;
+  data?: string;
+}
+
+interface TgUpdate {
+  update_id?: number;
+  message?: TgMessage;
+  callback_query?: TgCallbackQuery;
+}
+
+interface InlineButton {
+  text: string;
+  callback_data: string;
+}
 
 /* ==================== АНТИ-СПАМ И КЭШ ОТВЕТОВ ==================== */
 
@@ -45,49 +93,6 @@ export function clearTgSpamStateForTests() {
   tgRateBuckets.clear();
   tgWarnCooldown.clear();
   tgResponseCache.clear();
-}
-
-interface TgChatBinding {
-  encryptedToken: string;
-  tokenHash: string;
-  studentName: string;
-  linkedAt: number;
-}
-
-interface TgUser {
-  id: number;
-  first_name?: string;
-  username?: string;
-}
-
-interface TgChat {
-  id: number;
-  type: string;
-}
-
-interface TgMessage {
-  message_id: number;
-  from?: TgUser;
-  chat: TgChat;
-  text?: string;
-}
-
-interface TgCallbackQuery {
-  id: string;
-  from: TgUser;
-  message?: TgMessage;
-  data?: string;
-}
-
-interface TgUpdate {
-  update_id?: number;
-  message?: TgMessage;
-  callback_query?: TgCallbackQuery;
-}
-
-interface InlineButton {
-  text: string;
-  callback_data: string;
 }
 
 /* ==================== КРИПТОГРАФИЯ ПРИВЯЗКИ ==================== */
@@ -217,55 +222,167 @@ function truncateLines(lines: string[], maxChars = 3850): string {
   return out.join('\n');
 }
 
-/* ==================== МЕНЮ И ФОРМАТИРОВАНИЕ ==================== */
+/* ==================== МЕНЮ И КЛАВИАТУРЫ ==================== */
 
 function mainMenuKeyboard(): InlineButton[][] {
   return [
     [
-      { text: '📅 Сегодня', callback_data: 'tg:today' },
-      { text: '📆 Завтра', callback_data: 'tg:tomorrow' },
+      { text: '📅 Сегодня', callback_data: 'tg:day:0' },
+      { text: '📆 Завтра', callback_data: 'tg:day:1' },
       { text: '🗓 Неделя', callback_data: 'tg:week:0' },
     ],
     [
-      { text: '📊 Оценки', callback_data: 'tg:marks:current' },
+      { text: '📊 Оценки', callback_data: 'tg:marks:current:0' },
       { text: '🔔 Изменения', callback_data: 'tg:updates' },
     ],
     [
-      { text: '📢 Объявления', callback_data: 'tg:announces' },
-      { text: '✉️ Сообщения', callback_data: 'tg:messages' },
-      { text: '🚫 Пропуски', callback_data: 'tg:absences' },
+      { text: '📢 Объявления', callback_data: 'tg:announces:1' },
+      { text: '✉️ Сообщения', callback_data: 'tg:messages:1:1' },
     ],
+    [{ text: '⏰ Автосводка', callback_data: 'tg:digest' }],
   ];
 }
 
-function dayScheduleKeyboard(isTomorrow: boolean): InlineButton[][] {
+function dayScheduleKeyboard(offset: number): InlineButton[][] {
   return [
     [
-      { text: isTomorrow ? '📅 Сегодня' : '🔄 Обновить', callback_data: isTomorrow ? 'tg:today' : 'tg:refresh:today' },
-      { text: isTomorrow ? '🔄 Обновить' : '📆 Завтра', callback_data: isTomorrow ? 'tg:refresh:tomorrow' : 'tg:tomorrow' },
+      { text: '◀ Пред.', callback_data: `tg:day:${offset - 1}` },
+      {
+        text: offset === 0 ? '🔄 Обновить' : '📅 Сегодня',
+        callback_data: offset === 0 ? 'tg:refresh:day:0' : 'tg:day:0',
+      },
+      { text: 'След. ▶', callback_data: `tg:day:${offset + 1}` },
+    ],
+    [
+      { text: '🔄 Обновить', callback_data: `tg:refresh:day:${offset}` },
       { text: '🗓 Неделя', callback_data: 'tg:week:0' },
+      { text: '🏠 Меню', callback_data: 'tg:menu' },
     ],
-    [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
   ];
 }
 
-function weekScheduleKeyboard(weekNum: number): InlineButton[][] {
+function weekScheduleKeyboard(weekNum: number, minWeek: number, maxWeek: number): InlineButton[][] {
+  const navRow: InlineButton[] = [];
+  if (weekNum > minWeek) {
+    navRow.push({ text: '◀ Пред. нед.', callback_data: `tg:week:${weekNum - 1}` });
+  }
+  navRow.push({ text: '📅 Сегодня', callback_data: 'tg:day:0' });
+  if (weekNum < maxWeek) {
+    navRow.push({ text: 'След. нед. ▶', callback_data: `tg:week:${weekNum + 1}` });
+  }
   return [
+    navRow,
     [
-      { text: '◀ Пред.', callback_data: `tg:week:${Math.max(1, weekNum - 1)}` },
-      { text: '📅 Сегодня', callback_data: 'tg:today' },
-      { text: 'След. ▶', callback_data: `tg:week:${weekNum + 1}` },
+      { text: '🔄 Обновить', callback_data: `tg:refresh:week:${weekNum}` },
+      { text: '🏠 Меню', callback_data: 'tg:menu' },
     ],
-    [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
   ];
 }
 
-function marksKeyboard(activeMode: 'current' | 'history' | 'rating'): InlineButton[][] {
+function marksKeyboard(
+  activeMode: 'current' | 'history' | 'rating',
+  term = 0,
+  latestTerm = 0,
+): InlineButton[][] {
+  const rows: InlineButton[][] = [
+    [
+      { text: activeMode === 'current' ? '• Текущие' : 'Текущие', callback_data: 'tg:marks:current:0' },
+      { text: activeMode === 'history' ? '• История' : 'История', callback_data: 'tg:marks:history:0' },
+      { text: activeMode === 'rating' ? '• Рейтинг' : 'Рейтинг', callback_data: 'tg:marks:rating:0' },
+    ],
+  ];
+
+  if ((activeMode === 'current' || activeMode === 'rating') && term > 0) {
+    const termRow: InlineButton[] = [];
+    if (term > 1) {
+      termRow.push({ text: `◀ ${term - 1} сем.`, callback_data: `tg:marks:${activeMode}:${term - 1}` });
+    }
+    termRow.push({ text: `${term} сем.`, callback_data: `tg:refresh:marks:${activeMode}:${term}` });
+    if (latestTerm > term) {
+      termRow.push({ text: `${term + 1} сем. ▶`, callback_data: `tg:marks:${activeMode}:${term + 1}` });
+    }
+    if (termRow.length > 1) rows.push(termRow);
+  }
+
+  rows.push([
+    { text: '🔄 Обновить', callback_data: `tg:refresh:marks:${activeMode}:${term}` },
+    { text: '🏠 Меню', callback_data: 'tg:menu' },
+  ]);
+  return rows;
+}
+
+function announcesKeyboard(page: number, totalPages: number): InlineButton[][] {
+  const navRow: InlineButton[] = [];
+  if (page > 1) {
+    navRow.push({ text: '◀ Пред.', callback_data: `tg:announces:${page - 1}` });
+  }
+  navRow.push({ text: `${page} / ${totalPages}`, callback_data: `tg:refresh:announces:${page}` });
+  if (page < totalPages) {
+    navRow.push({ text: 'След. ▶', callback_data: `tg:announces:${page + 1}` });
+  }
+  return [
+    navRow,
+    [
+      { text: '🔄 Обновить', callback_data: `tg:refresh:announces:${page}` },
+      { text: '🏠 Меню', callback_data: 'tg:menu' },
+    ],
+  ];
+}
+
+function messagesKeyboard(
+  etisPage: number,
+  lastEtisPage: number,
+  subPage: number,
+  totalSubPages: number,
+): InlineButton[][] {
+  const navRow: InlineButton[] = [];
+  if (subPage > 1) {
+    navRow.push({ text: '◀ Пред.', callback_data: `tg:messages:${etisPage}:${subPage - 1}` });
+  } else if (etisPage > 1) {
+    navRow.push({ text: '◀ Пред.', callback_data: `tg:messages:${etisPage - 1}:last` });
+  }
+
+  navRow.push({
+    text: lastEtisPage > 1 ? `Стр. ${etisPage}.${subPage}` : `${subPage} / ${totalSubPages}`,
+    callback_data: `tg:refresh:messages:${etisPage}:${subPage}`,
+  });
+
+  if (subPage < totalSubPages) {
+    navRow.push({ text: 'След. ▶', callback_data: `tg:messages:${etisPage}:${subPage + 1}` });
+  } else if (etisPage < lastEtisPage) {
+    navRow.push({ text: 'След. ▶', callback_data: `tg:messages:${etisPage + 1}:1` });
+  }
+
+  return [
+    navRow,
+    [
+      { text: '🔄 Обновить', callback_data: `tg:refresh:messages:${etisPage}:${subPage}` },
+      { text: '🏠 Меню', callback_data: 'tg:menu' },
+    ],
+  ];
+}
+
+function digestKeyboard(mode: TgDigestMode): InlineButton[][] {
   return [
     [
-      { text: activeMode === 'current' ? '• Текущие' : 'Текущие', callback_data: 'tg:marks:current' },
-      { text: activeMode === 'history' ? '• История' : 'История', callback_data: 'tg:marks:history' },
-      { text: activeMode === 'rating' ? '• Рейтинг' : 'Рейтинг', callback_data: 'tg:marks:rating' },
+      {
+        text: mode === 'morning' ? '• 🌅 Утром (08:00)' : '🌅 Утром (08:00)',
+        callback_data: 'tg:digest:set:morning',
+      },
+      {
+        text: mode === 'evening' ? '• 🌆 Вечером (20:00)' : '🌆 Вечером (20:00)',
+        callback_data: 'tg:digest:set:evening',
+      },
+    ],
+    [
+      {
+        text: mode === 'both' ? '• 🌅+🌆 Утром и вечером' : '🌅+🌆 Утром и вечером',
+        callback_data: 'tg:digest:set:both',
+      },
+      {
+        text: mode === 'off' ? '• 🔕 Выключить' : '🔕 Выключить',
+        callback_data: 'tg:digest:set:off',
+      },
     ],
     [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
   ];
@@ -275,71 +392,108 @@ function backToMenuKeyboard(): InlineButton[][] {
   return [[{ text: '🏠 Меню', callback_data: 'tg:menu' }]];
 }
 
-interface FormattedPair {
-  num: number | null;
-  time: string;
-  discipline: string;
-  type?: string;
+/* ==================== ФОРМАТИРОВАНИЕ ДАННЫХ ЕТИС ==================== */
+
+interface EtisPairShape {
+  position?: number | null;
+  timeStart?: string;
+  timeEnd?: string;
+  subject?: string;
+  shortType?: string;
+  audience?: string;
   teacher?: string;
-  room?: string;
   isDistance?: boolean;
   isConsultation?: boolean;
 }
 
-function formatDayHtml(data: {
-  weekday?: string;
-  dateLabel?: string;
-  isoDate?: string;
-  week?: number;
-  isHoliday?: boolean;
-  pairs?: FormattedPair[];
-}): string {
-  const titleDate = escapeHtml(data.dateLabel || data.isoDate || '');
-  const header = `📅 <b>${escapeHtml(data.weekday || 'День')}</b>${titleDate ? `, ${titleDate}` : ''}${data.week ? ` · ${data.week} нед.` : ''}`;
-  const pairs = data.pairs ?? [];
+function formatDayHtml(structured: Record<string, unknown>, fallbackText: string): string {
+  const day =
+    structured.day && typeof structured.day === 'object'
+      ? (structured.day as {
+          weekday?: string;
+          dateLabel?: string;
+          isoDate?: string;
+          pairs?: EtisPairShape[];
+        })
+      : null;
+
+  const weekday = day?.weekday || (typeof structured.weekday === 'string' ? structured.weekday : 'День');
+  const dateLabel = day?.dateLabel || (typeof structured.isoDate === 'string' ? structured.isoDate : '');
+  const week = typeof structured.week === 'number' ? structured.week : undefined;
+  const isHoliday = Boolean(structured.isHoliday);
+  const pairs = day?.pairs ?? (Array.isArray(structured.pairs) ? (structured.pairs as EtisPairShape[]) : []);
+
+  if (!day && !structured.weekday) {
+    return escapeHtml(fallbackText);
+  }
+
+  const header = `📅 <b>${escapeHtml(weekday)}</b>${dateLabel ? `, ${escapeHtml(dateLabel)}` : ''}${week ? ` · ${week} нед.` : ''}`;
   if (pairs.length === 0) {
-    return `${header}\n\n${data.isHoliday ? '🏖 Каникулы — занятий нет.' : '🌿 Выходной день — занятий нет.'}`;
+    return `${header}\n\n${isHoliday ? '🏖 Каникулы — занятий нет.' : '🌿 Выходной день — занятий нет.'}`;
   }
 
   const lines = [header, ''];
   for (const p of pairs) {
-    const badge = p.isConsultation ? '💬 Консультация' : p.num ? `${p.num} пара` : 'Занятие';
-    const time = p.time ? ` · <code>${escapeHtml(p.time)}</code>` : '';
-    const type = p.type ? ` <i>(${escapeHtml(p.type)})</i>` : '';
+    const badge = p.isConsultation ? '💬 Консультация' : p.position ? `${p.position} пара` : 'Занятие';
+    const time =
+      p.timeStart && p.timeEnd
+        ? ` · <code>${escapeHtml(p.timeStart)}–${escapeHtml(p.timeEnd)}</code>`
+        : p.timeStart
+          ? ` · <code>${escapeHtml(p.timeStart)}</code>`
+          : '';
+    const type = p.shortType ? ` <i>(${escapeHtml(p.shortType)})</i>` : '';
     const room = p.isDistance
       ? '💻 Дистант'
-      : p.room
-        ? `🏫 <code>${escapeHtml(p.room)}</code>`
+      : p.audience
+        ? `🏫 <code>${escapeHtml(p.audience)}</code>`
         : '';
     const teacher = p.teacher ? `👤 ${escapeHtml(p.teacher)}` : '';
     const details = [room, teacher].filter(Boolean).join(' · ');
 
     lines.push(`<b>${badge}</b>${time}`);
-    lines.push(`${escapeHtml(p.discipline)}${type}`);
+    lines.push(`${escapeHtml(p.subject || 'Предмет')}${type}`);
     if (details) lines.push(details);
     lines.push('');
   }
   return truncateLines(lines);
 }
 
-function formatWeekHtml(structured: Record<string, unknown>, fallbackText: string): string {
-  const week = typeof structured.week === 'number' ? structured.week : undefined;
-  const dateRange = typeof structured.dateRange === 'string' ? structured.dateRange : '';
+function formatWeekHtml(
+  structured: Record<string, unknown>,
+  fallbackText: string,
+): { html: string; week: number; minWeek: number; maxWeek: number } {
+  const tt =
+    structured.timetable && typeof structured.timetable === 'object'
+      ? (structured.timetable as {
+          week?: number;
+          dateRange?: string;
+          weekInfo?: { first?: number; last?: number };
+          days?: Array<{
+            weekday: string;
+            dateLabel: string;
+            pairs: EtisPairShape[];
+          }>;
+        })
+      : null;
+
+  const week = tt?.week ?? 1;
+  const minWeek = tt?.weekInfo?.first ?? 1;
+  const maxWeek = tt?.weekInfo?.last ?? Math.max(week + 1, 25);
+  const dateRange = tt?.dateRange ?? '';
   const isHoliday = Boolean(structured.isHoliday);
-  const days = Array.isArray(structured.days)
-    ? (structured.days as Array<{
-        weekday: string;
-        dateLabel: string;
-        pairs: FormattedPair[];
-      }>)
-    : [];
+  const days = tt?.days ?? [];
 
   if (days.length === 0) {
-    return `<pre>${escapeHtml(fallbackText)}</pre>`;
+    return {
+      html: `<pre>${escapeHtml(fallbackText)}</pre>`,
+      week,
+      minWeek,
+      maxWeek,
+    };
   }
 
   const lines: string[] = [
-    `🗓 <b>Неделя ${week ?? ''}</b>${dateRange ? ` (${escapeHtml(dateRange)})` : ''}${isHoliday ? ' · Каникулы' : ''}`,
+    `🗓 <b>Неделя ${week}</b>${dateRange ? ` (${escapeHtml(dateRange)})` : ''}${isHoliday ? ' · Каникулы' : ''}`,
     '',
   ];
 
@@ -349,65 +503,154 @@ function formatWeekHtml(structured: Record<string, unknown>, fallbackText: strin
       lines.push('  — занятий нет');
     } else {
       for (const p of day.pairs) {
-        const num = p.isConsultation ? 'Конс.' : p.num ? `${p.num}` : '•';
-        const time = p.time ? ` ${escapeHtml(p.time)}` : '';
-        const room = p.isDistance ? 'Дистант' : p.room ? escapeHtml(p.room) : '';
+        const num = p.isConsultation ? 'Конс.' : p.position ? `${p.position}` : '•';
+        const time = p.timeStart ? ` ${escapeHtml(p.timeStart)}` : '';
+        const room = p.isDistance ? 'Дистант' : p.audience ? escapeHtml(p.audience) : '';
         lines.push(
-          `  <code>${num}${time}</code> <b>${escapeHtml(p.discipline)}</b>${p.type ? ` (${escapeHtml(p.type)})` : ''}${room ? ` · <code>${room}</code>` : ''}`,
+          `  <code>${num}${time}</code> <b>${escapeHtml(p.subject || 'Предмет')}</b>${p.shortType ? ` (${escapeHtml(p.shortType)})` : ''}${room ? ` · <code>${room}</code>` : ''}`,
         );
       }
     }
     lines.push('');
   }
 
-  return truncateLines(lines);
+  return { html: truncateLines(lines), week, minWeek, maxWeek };
 }
 
 function formatMarksHtml(
   mode: 'current' | 'history' | 'rating',
   structured: Record<string, unknown> | undefined,
   fallbackText: string,
-): string {
-  if (!structured) {
-    return truncateLines(fallbackText.split('\n').map(escapeHtml));
-  }
+): { html: string; term: number; latestTerm: number } {
+  if (mode === 'current' && structured?.marks && typeof structured.marks === 'object') {
+    const marks = structured.marks as {
+      sessionName?: string;
+      currentSession?: number;
+      latestSession?: number;
+      subjects?: Array<{
+        name: string;
+        totalPoints: number;
+        scaleMax: number;
+        gradedMaxPoints: number;
+        pendingMaxPoints: number;
+        pendingCheckpointsCount: number;
+        hasPendingCheckpoints: boolean;
+        currentGrade: string | null;
+        checkpoints?: Array<{
+          theme: string;
+          type: string;
+          status: 'graded' | 'absent' | 'not_graded_yet';
+          points: number | null;
+          maxScore: number;
+        }>;
+      }>;
+    };
 
-  if (mode === 'current') {
-    const term = typeof structured.term === 'number' ? structured.term : undefined;
-    const subjects = Array.isArray(structured.subjects)
-      ? (structured.subjects as Array<{
-          discipline: string;
-          totalPoints: number;
-          statusText: string;
-          hasPendingCheckpoints?: boolean;
-          checkpoints?: Array<{ label: string; points: number; maxPoints: number; graded: boolean }>;
-        }>)
-      : [];
+    const term = marks.currentSession ?? 0;
+    const latestTerm = marks.latestSession ?? term;
+    const title = marks.sessionName || (term ? `${term} семестр` : 'Текущие оценки');
+    const subjects = marks.subjects ?? [];
 
     if (subjects.length === 0) {
-      return `📊 <b>Текущие оценки${term ? ` (${term} сем.)` : ''}</b>\n\nДанных по контрольным точкам пока нет.`;
+      return {
+        html: `📊 <b>${escapeHtml(title)}</b>\n\nДанных по контрольным точкам пока нет.`,
+        term,
+        latestTerm,
+      };
     }
 
-    const lines: string[] = [`📊 <b>Текущие оценки${term ? ` · ${term} семестр` : ''}</b>`, ''];
+    const lines: string[] = [`📊 <b>${escapeHtml(title)}</b>`, ''];
     for (const s of subjects) {
-      const pts = `<code>${s.totalPoints}/100</code>`;
-      const status = s.statusText ? ` · <i>${escapeHtml(s.statusText)}</i>` : '';
-      lines.push(`<b>${escapeHtml(s.discipline)}</b> — ${pts}${status}`);
+      const pts = `<code>${s.totalPoints}/${s.scaleMax}</code>`;
+      const status = s.hasPendingCheckpoints
+        ? `<i>выст. ${s.gradedMaxPoints} из ${s.scaleMax}</i>`
+        : s.currentGrade
+          ? `<b>${escapeHtml(s.currentGrade)}</b>`
+          : '';
+      lines.push(`<b>${escapeHtml(s.name)}</b> — ${pts}${status ? ` · ${status}` : ''}`);
       if (Array.isArray(s.checkpoints) && s.checkpoints.length > 0) {
         const cpText = s.checkpoints
-          .map((cp) =>
-            cp.graded
-              ? `${escapeHtml(cp.label)}: ${cp.points}/${cp.maxPoints}`
-              : `${escapeHtml(cp.label)}: —/${cp.maxPoints}`,
-          )
+          .map((cp) => {
+            if (cp.status === 'not_graded_yet') return `${escapeHtml(cp.theme)}: —/${cp.maxScore}`;
+            if (cp.status === 'absent') return `${escapeHtml(cp.theme)}: н/${cp.maxScore}`;
+            return `${escapeHtml(cp.theme)}: ${cp.points ?? 0}/${cp.maxScore}`;
+          })
           .join(' | ');
         lines.push(`  <i>${cpText}</i>`);
       }
     }
-    return truncateLines(lines);
+    return { html: truncateLines(lines), term, latestTerm };
   }
 
-  return truncateLines(fallbackText.split('\n').map(escapeHtml));
+  if (mode === 'rating' && structured?.rating && typeof structured.rating === 'object') {
+    const rating = structured.rating as {
+      terms?: Array<{ value: number; active: boolean }>;
+    };
+    const activeTerm = rating.terms?.find((t) => t.active)?.value ?? 0;
+    const latestTerm = Math.max(activeTerm, ...(rating.terms ?? []).map((t) => t.value));
+    return {
+      html: truncateLines(fallbackText.split('\n').map(escapeHtml)),
+      term: activeTerm,
+      latestTerm,
+    };
+  }
+
+  return {
+    html: truncateLines(fallbackText.split('\n').map(escapeHtml)),
+    term: 0,
+    latestTerm: 0,
+  };
+}
+
+function formatAnnouncesPageHtml(
+  items: Array<{ date: string; subject: string; author?: string; text: string }>,
+  page: number,
+): { html: string; page: number; totalPages: number } {
+  const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
+  const safePage = Math.max(1, Math.min(page, totalPages));
+  const slice = items.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE);
+
+  if (slice.length === 0) {
+    return { html: '📢 <b>Объявления ЕТИС</b>\n\nОбъявлений пока нет.', page: 1, totalPages: 1 };
+  }
+
+  const lines: string[] = [`📢 <b>Объявления ЕТИС</b> (${safePage}/${totalPages})`, ''];
+  for (const a of slice) {
+    const author = a.author ? ` · <i>${escapeHtml(a.author)}</i>` : '';
+    lines.push(`<b>${escapeHtml(a.subject)}</b>`);
+    lines.push(`<code>${escapeHtml(a.date)}</code>${author}`);
+    if (a.text) lines.push(escapeHtml(a.text));
+    lines.push('');
+  }
+  return { html: truncateLines(lines), page: safePage, totalPages };
+}
+
+function formatMessagesPageHtml(
+  items: Array<{ date: string; author: string; subject: string; text: string }>,
+  etisPage: number,
+  lastEtisPage: number,
+  subPageRaw: number | 'last',
+): { html: string; subPage: number; totalSubPages: number } {
+  const totalSubPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
+  const subPage =
+    subPageRaw === 'last'
+      ? totalSubPages
+      : Math.max(1, Math.min(subPageRaw, totalSubPages));
+  const slice = items.slice((subPage - 1) * ITEMS_PER_PAGE, subPage * ITEMS_PER_PAGE);
+
+  if (slice.length === 0) {
+    return { html: '✉️ <b>Сообщения от преподавателей</b>\n\nСообщений пока нет.', subPage: 1, totalSubPages: 1 };
+  }
+
+  const pageLabel = lastEtisPage > 1 ? `${etisPage}.${subPage}` : `${subPage}/${totalSubPages}`;
+  const lines: string[] = [`✉️ <b>Сообщения преподавателей</b> (${pageLabel})`, ''];
+  for (const m of slice) {
+    lines.push(`<b>${escapeHtml(m.subject)}</b>`);
+    lines.push(`<code>${escapeHtml(m.date)}</code> · 👤 <i>${escapeHtml(m.author)}</i>`);
+    if (m.text) lines.push(escapeHtml(m.text));
+    lines.push('');
+  }
+  return { html: truncateLines(lines), subPage, totalSubPages };
 }
 
 function formatListHtml(title: string, fallbackText: string): string {
@@ -417,6 +660,13 @@ function formatListHtml(title: string, fallbackText: string): string {
     out.push(escapeHtml(line));
   }
   return truncateLines(out);
+}
+
+function digestLabel(mode: TgDigestMode): string {
+  if (mode === 'morning') return '🌅 Утром (08:00 по Перми)';
+  if (mode === 'evening') return '🌆 Вечером (20:00 по Перми)';
+  if (mode === 'both') return '🌅+🌆 Утром (08:00) и вечером (20:00)';
+  return '🔕 Выключена';
 }
 
 /* ==================== ОБРАБОТКА КОМАНД И CALLBACK ==================== */
@@ -469,6 +719,27 @@ async function runActionForChat(
     };
   }
 
+  if (action === 'tg:digest' || action.startsWith('tg:digest:set:')) {
+    let mode: TgDigestMode = loaded.binding.digestMode ?? 'off';
+    if (action.startsWith('tg:digest:set:')) {
+      const next = action.slice('tg:digest:set:'.length) as TgDigestMode;
+      if (next === 'off' || next === 'morning' || next === 'evening' || next === 'both') {
+        if (next !== mode) {
+          mode = next;
+          const updated: TgChatBinding = { ...loaded.binding, digestMode: mode };
+          await kvPut(env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(updated), { permanent: true });
+        }
+      }
+    }
+    return {
+      text:
+        `⏰ <b>Автоматическая сводка ЕТИС</b>\n\n` +
+        `Текущий режим: <b>${digestLabel(mode)}</b>\n\n` +
+        `Бот будет присылать расписание и новые изменения в оценках, расписании и объявлениях.`,
+      keyboard: digestKeyboard(mode),
+    };
+  }
+
   const cacheKey = `${loaded.binding.tokenHash}:${action}`;
   if (!bypassCache) {
     const cached = tgResponseCache.get(cacheKey);
@@ -491,68 +762,95 @@ async function runActionForChat(
   };
 
   try {
-    if (action === 'tg:today' || action === 'tg:tomorrow') {
-      const isTomorrow = action === 'tg:tomorrow';
+    if (action.startsWith('tg:day:')) {
+      const parsed = Number(action.slice('tg:day:'.length));
+      const offset = Number.isFinite(parsed) ? Math.max(-60, Math.min(60, Math.trunc(parsed))) : 0;
       const out = await executeMcpToolForToken(
         loaded.rawToken,
         'get_today_schedule',
-        { dateOffsetDays: isTomorrow ? 1 : 0 },
+        { dateOffsetDays: offset },
         env,
       );
-      const html = out.structuredContent
-        ? formatDayHtml(out.structuredContent as Parameters<typeof formatDayHtml>[0])
-        : escapeHtml(out.text);
-      return saveCache({ text: html, keyboard: dayScheduleKeyboard(isTomorrow) });
+      const html = out.structuredContent ? formatDayHtml(out.structuredContent, out.text) : escapeHtml(out.text);
+      return saveCache({ text: html, keyboard: dayScheduleKeyboard(offset) });
     }
 
     if (action.startsWith('tg:week:')) {
       const weekArg = Number(action.slice('tg:week:'.length));
       const args = Number.isFinite(weekArg) && weekArg > 0 ? { week: Math.trunc(weekArg) } : {};
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_schedule', args, env);
-      const actualWeek =
-        out.structuredContent && typeof out.structuredContent.week === 'number'
-          ? out.structuredContent.week
-          : weekArg > 0
-            ? weekArg
-            : 1;
-      const html = out.structuredContent
+      const formatted = out.structuredContent
         ? formatWeekHtml(out.structuredContent, out.text)
-        : escapeHtml(out.text);
-      return saveCache({ text: html, keyboard: weekScheduleKeyboard(actualWeek) });
+        : { html: escapeHtml(out.text), week: weekArg > 0 ? weekArg : 1, minWeek: 1, maxWeek: 25 };
+      return saveCache({
+        text: formatted.html,
+        keyboard: weekScheduleKeyboard(formatted.week, formatted.minWeek, formatted.maxWeek),
+      });
     }
 
     if (action.startsWith('tg:marks:')) {
-      const modeRaw = action.slice('tg:marks:'.length);
+      const parts = action.split(':');
+      const modeRaw = parts[2];
+      const termArg = Number(parts[3] ?? 0);
       const mode: 'current' | 'history' | 'rating' =
         modeRaw === 'history' || modeRaw === 'rating' ? modeRaw : 'current';
-      const out = await executeMcpToolForToken(loaded.rawToken, 'get_marks', { mode }, env);
+      const args: Record<string, unknown> = { mode };
+      if (Number.isFinite(termArg) && termArg > 0 && (mode === 'current' || mode === 'rating')) {
+        args.term = Math.trunc(termArg);
+      }
+      const out = await executeMcpToolForToken(loaded.rawToken, 'get_marks', args, env);
+      const formatted = formatMarksHtml(mode, out.structuredContent, out.text);
       return saveCache({
-        text: formatMarksHtml(mode, out.structuredContent, out.text),
-        keyboard: marksKeyboard(mode),
+        text: formatted.html,
+        keyboard: marksKeyboard(mode, formatted.term, formatted.latestTerm),
       });
     }
 
-    if (action === 'tg:announces') {
+    if (action.startsWith('tg:announces:')) {
+      const pageArg = Number(action.slice('tg:announces:'.length));
+      const page = Number.isFinite(pageArg) && pageArg > 0 ? Math.trunc(pageArg) : 1;
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_announces', {}, env);
+      const items = Array.isArray(out.structuredContent?.items)
+        ? (out.structuredContent.items as Array<{
+            date: string;
+            subject: string;
+            author?: string;
+            text: string;
+          }>)
+        : [];
+      const formatted = formatAnnouncesPageHtml(items, page);
       return saveCache({
-        text: formatListHtml('📢 Объявления ЕТИС', out.text),
-        keyboard: backToMenuKeyboard(),
+        text: formatted.html,
+        keyboard: announcesKeyboard(formatted.page, formatted.totalPages),
       });
     }
 
-    if (action === 'tg:messages') {
-      const out = await executeMcpToolForToken(loaded.rawToken, 'get_messages', { page: 1 }, env);
-      return saveCache({
-        text: formatListHtml('✉️ Сообщения от преподавателей', out.text),
-        keyboard: backToMenuKeyboard(),
-      });
-    }
+    if (action.startsWith('tg:messages:')) {
+      const parts = action.split(':');
+      const etisPageArg = Number(parts[2] ?? 1);
+      const etisPage = Number.isFinite(etisPageArg) && etisPageArg > 0 ? Math.trunc(etisPageArg) : 1;
+      const subPageRaw: number | 'last' =
+        parts[3] === 'last'
+          ? 'last'
+          : Number.isFinite(Number(parts[3])) && Number(parts[3]) > 0
+            ? Math.trunc(Number(parts[3]))
+            : 1;
 
-    if (action === 'tg:absences') {
-      const out = await executeMcpToolForToken(loaded.rawToken, 'get_absences', {}, env);
+      const out = await executeMcpToolForToken(loaded.rawToken, 'get_messages', { page: etisPage }, env);
+      const items = Array.isArray(out.structuredContent?.items)
+        ? (out.structuredContent.items as Array<{
+            date: string;
+            author: string;
+            subject: string;
+            text: string;
+          }>)
+        : [];
+      const lastEtisPage =
+        typeof out.structuredContent?.lastPage === 'number' ? out.structuredContent.lastPage : etisPage;
+      const formatted = formatMessagesPageHtml(items, etisPage, lastEtisPage, subPageRaw);
       return saveCache({
-        text: formatListHtml('🚫 Пропущенные занятия', out.text),
-        keyboard: backToMenuKeyboard(),
+        text: formatted.html,
+        keyboard: messagesKeyboard(etisPage, lastEtisPage, formatted.subPage, formatted.totalSubPages),
       });
     }
 
@@ -579,6 +877,85 @@ async function runActionForChat(
     };
   }
 }
+
+/* ==================== АВТОМАТИЧЕСКАЯ СВОДКА (CRON) ==================== */
+
+function getPermHour(ts: number): number {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: PERM_TIMEZONE,
+    hour: '2-digit',
+    hour12: false,
+  }).formatToParts(new Date(ts));
+  const raw = Number(parts.find((p) => p.type === 'hour')?.value ?? '8');
+  return Number.isFinite(raw) ? raw : 8;
+}
+
+export async function runTelegramScheduledDigest(
+  env: WorkerBindings | undefined,
+  scheduledTime = Date.now(),
+): Promise<{ checked: number; sent: number }> {
+  const botToken = env?.TELEGRAM_BOT_TOKEN;
+  if (!botToken) return { checked: 0, sent: 0 };
+
+  const permHour = getPermHour(scheduledTime);
+  const slot: 'morning' | 'evening' = permHour < 14 ? 'morning' : 'evening';
+  const dayOffset = slot === 'morning' ? 0 : 1;
+
+  const keys = await kvListKeys(env, TG_CHAT_PREFIX);
+  let checked = 0;
+  let sent = 0;
+
+  for (const key of keys) {
+    const chatId = Number(key.slice(TG_CHAT_PREFIX.length));
+    if (!Number.isFinite(chatId)) continue;
+
+    const loaded = await loadChatBinding(env, chatId);
+    if (!loaded) continue;
+    const mode = loaded.binding.digestMode ?? 'off';
+    if (mode !== 'both' && mode !== slot) continue;
+
+    checked += 1;
+    try {
+      const [dayOut, updOut] = await Promise.all([
+        executeMcpToolForToken(loaded.rawToken, 'get_today_schedule', { dateOffsetDays: dayOffset }, env),
+        executeMcpToolForToken(loaded.rawToken, 'check_updates', {}, env),
+      ]);
+
+      const title =
+        slot === 'morning' ? '🌅 <b>Утренняя сводка ЕТИС</b>' : '🌆 <b>Вечерняя сводка ЕТИС</b>';
+      const dayHtml = dayOut.structuredContent
+        ? formatDayHtml(dayOut.structuredContent, dayOut.text)
+        : escapeHtml(dayOut.text);
+
+      const diff = updOut.structuredContent?.diff as
+        | { hasAnyChanges?: boolean; isFirstBaseline?: boolean }
+        | undefined;
+      const updatesBlock =
+        diff && diff.hasAnyChanges && !diff.isFirstBaseline
+          ? `\n\n🔔 <b>Что изменилось:</b>\n${escapeHtml(updOut.text)}`
+          : '\n\n🔔 <i>Новых изменений в оценках, расписании и объявлениях нет.</i>';
+
+      const fullText = truncateLines(`${title}\n\n${dayHtml}${updatesBlock}`.split('\n'));
+      const res = await tgApiCall(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: fullText,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: dayScheduleKeyboard(dayOffset) },
+      });
+      if (res.ok) sent += 1;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('отозван') || msg.includes('не найден')) {
+        await kvDelete(env, key).catch(() => {});
+      }
+    }
+  }
+
+  return { checked, sent };
+}
+
+/* ==================== РЕГИСТРАЦИЯ WEBHOOK ==================== */
 
 export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
   app.post('/api/tg/webhook', async (c) => {
@@ -661,7 +1038,6 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     const connectMatch = text.match(/^(?:\/connect(?:@\S+)?\s+)?(etis_mcp_[A-Za-z0-9_-]+)$/i);
     if (connectMatch) {
       const rawToken = connectMatch[1];
-      // Сразу удаляем сообщение пользователя, чтобы токен не оставался в истории чата
       await tgApiCall(botToken, 'deleteMessage', {
         chat_id: chatId,
         message_id: msg.message_id,
@@ -698,6 +1074,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           tokenHash: verified.tokenHash,
           studentName: verified.record.studentName,
           linkedAt: Date.now(),
+          digestMode: existing?.binding.digestMode ?? 'off',
         };
         await kvPut(c.env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(binding), { permanent: true });
       }
@@ -740,7 +1117,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         await tgApiCall(botToken, 'sendMessage', {
           chat_id: chatId,
           parse_mode: 'HTML',
-          text: '🔓 Аккаунт не подключён. Отправьте <code>/connect ваш_MCP_токен</code>.',
+          text: '🔓 Аккаунт не подключён. Отправьте <code>/connect ваш_токен</code>.',
         });
         return c.json({ ok: true });
       }
@@ -750,10 +1127,11 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         await tgApiCall(botToken, 'sendMessage', {
           chat_id: chatId,
           parse_mode: 'HTML',
-          text: '⚠️ Привязанный MCP-токен был отозван. Создайте новый токен и отправьте <code>/connect новый_токен</code>.',
+          text: '⚠️ Привязанный токен был отозван. Создайте новый токен и отправьте <code>/connect новый_токен</code>.',
         });
         return c.json({ ok: true });
       }
+      const mode = loaded.binding.digestMode ?? 'off';
       await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         parse_mode: 'HTML',
@@ -761,7 +1139,8 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           `🎓 <b>Подключённый аккаунт</b>\n` +
           `Студент: <b>${escapeHtml(verified.record.studentName)}</b>\n` +
           `Токен: <code>${escapeHtml(verified.record.maskedToken)}</code>\n` +
-          `Автопродление 24/7: ${verified.record.encryptedCreds ? '✅ включено' : '❌ выключено'}`,
+          `Автопродление 24/7: ${verified.record.encryptedCreds ? '✅ включено' : '❌ выключено'}\n` +
+          `Автосводка: <b>${digestLabel(mode)}</b>`,
         reply_markup: { inline_keyboard: mainMenuKeyboard() },
       });
       return c.json({ ok: true });
@@ -781,8 +1160,8 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           '/marks — оценки и баллы КТ\n' +
           '/announces — объявления деканата\n' +
           '/messages — сообщения преподавателей\n' +
-          '/absences — пропущенные занятия\n' +
           '/updates — проверить изменения в ЕТИС\n' +
+          '/digest — настроить автосводку\n' +
           '/status — статус подключения\n' +
           '/logout — отвязать аккаунт',
         reply_markup: { inline_keyboard: mainMenuKeyboard() },
@@ -791,16 +1170,16 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     }
 
     let action = 'tg:menu';
-    if (text.startsWith('/today')) action = 'tg:today';
-    else if (text.startsWith('/tomorrow')) action = 'tg:tomorrow';
+    if (text.startsWith('/today')) action = 'tg:day:0';
+    else if (text.startsWith('/tomorrow')) action = 'tg:day:1';
     else if (text.startsWith('/week')) {
       const m = text.match(/^\/week(?:@\S+)?\s+(\d+)/);
       action = `tg:week:${m ? Number(m[1]) : 0}`;
-    } else if (text.startsWith('/marks')) action = 'tg:marks:current';
-    else if (text.startsWith('/announces')) action = 'tg:announces';
-    else if (text.startsWith('/messages')) action = 'tg:messages';
-    else if (text.startsWith('/absences')) action = 'tg:absences';
+    } else if (text.startsWith('/marks')) action = 'tg:marks:current:0';
+    else if (text.startsWith('/announces')) action = 'tg:announces:1';
+    else if (text.startsWith('/messages')) action = 'tg:messages:1:1';
     else if (text.startsWith('/updates')) action = 'tg:updates';
+    else if (text.startsWith('/digest')) action = 'tg:digest';
 
     const result = await runActionForChat(c.env, chatId, action);
     await tgApiCall(botToken, 'sendMessage', {

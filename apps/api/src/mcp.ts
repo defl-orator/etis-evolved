@@ -533,21 +533,32 @@ async function runMcpTool(
     const html = await fetchEtisChecked('stu.timetable', cookie, { p_cons: showCons });
     let timetable = parseTimeTable(html);
 
-    // Если смещение выходит за пределы загруженной недели (например, завтра — понедельник следующей недели), попробуем догрузить соседнюю неделю
+    // Если смещение выходит за пределы загруженной недели, вычислим и догрузим целевую неделю
     let matchedDay =
       timetable.days.find((d) => d.isoDate === isoDate) ??
       timetable.days.find((d) => d.weekday.toLowerCase() === weekdayRu.toLowerCase() && offset === 0);
 
-    if (!matchedDay && offset > 0 && timetable.week < timetable.weekInfo.last) {
-      const nextHtml = await fetchEtisChecked('stu.timetable', cookie, {
-        p_week: timetable.week + 1,
-        p_cons: showCons,
-      });
-      const nextTt = parseTimeTable(nextHtml);
-      const nextMatch = nextTt.days.find((d) => d.isoDate === isoDate);
-      if (nextMatch) {
-        timetable = nextTt;
-        matchedDay = nextMatch;
+    if (!matchedDay && offset !== 0) {
+      const firstIso = timetable.days[0]?.isoDate;
+      let weekDelta = offset > 0 ? 1 : -1;
+      if (firstIso) {
+        const diffDays = Math.round(
+          (Date.parse(`${isoDate}T00:00:00Z`) - Date.parse(`${firstIso}T00:00:00Z`)) / 86_400_000,
+        );
+        weekDelta = Math.floor(diffDays / 7);
+      }
+      const targetWeek = Math.max(
+        timetable.weekInfo.first,
+        Math.min(timetable.weekInfo.last, timetable.week + weekDelta),
+      );
+      if (targetWeek !== timetable.week) {
+        const targetHtml = await fetchEtisChecked('stu.timetable', cookie, {
+          p_week: targetWeek,
+          p_cons: showCons,
+        });
+        const targetTt = parseTimeTable(targetHtml);
+        timetable = targetTt;
+        matchedDay = targetTt.days.find((d) => d.isoDate === isoDate);
       }
     }
 
