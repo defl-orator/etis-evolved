@@ -1,13 +1,27 @@
-import type { Hono } from 'hono';
+import type { Context, Hono } from 'hono';
+import { getCookie } from 'hono/cookie';
 import { kvDelete, kvGet, kvListKeys, kvPut, type WorkerBindings } from './kv.ts';
 import { executeMcpToolForToken, verifyMcpToken } from './mcp.ts';
 
+const SESSION_COOKIE = 'etis_session';
+const MCP_REF_COOKIE = 'etis_mcp_ref';
 const TG_CHAT_PREFIX = 'tg:chat:';
+const TG_TOKEN_INDEX_PREFIX = 'tg:token:';
+const TG_REMINDERS_PREFIX = 'tg:rem:';
 const TG_CACHE_TTL_MS = 20_000;
 const PERM_TIMEZONE = 'Asia/Yekaterinburg';
 const ITEMS_PER_PAGE = 3;
 
 export type TgDigestMode = 'off' | 'morning' | 'evening' | 'both';
+
+export interface TgReminderItem {
+  id: string;
+  fireAt: number;
+  dueLabel: string;
+  subject: string;
+  text: string;
+  isPairReminder?: boolean;
+}
 
 interface TgChatBinding {
   encryptedToken: string;
@@ -239,7 +253,10 @@ function mainMenuKeyboard(): InlineButton[][] {
       { text: '📢 Объявления', callback_data: 'tg:announces:1' },
       { text: '✉️ Сообщения', callback_data: 'tg:messages:1:1' },
     ],
-    [{ text: '⏰ Автосводка', callback_data: 'tg:digest' }],
+    [
+      { text: '⏰ Автосводка', callback_data: 'tg:digest' },
+      { text: '📌 Напоминания', callback_data: 'tg:reminders' },
+    ],
   ];
 }
 
@@ -563,21 +580,25 @@ function formatMarksHtml(
     for (const s of subjects) {
       const pts = `<code>${s.totalPoints}/${s.scaleMax}</code>`;
       const status = s.hasPendingCheckpoints
-        ? `<i>выст. ${s.gradedMaxPoints} из ${s.scaleMax}</i>`
+        ? `<i>(выст. ${s.gradedMaxPoints})</i>`
         : s.currentGrade
-          ? `<b>${escapeHtml(s.currentGrade)}</b>`
+          ? `· <b>${escapeHtml(s.currentGrade)}</b>`
           : '';
-      lines.push(`<b>${escapeHtml(s.name)}</b> — ${pts}${status ? ` · ${status}` : ''}`);
-      if (Array.isArray(s.checkpoints) && s.checkpoints.length > 0) {
-        const cpText = s.checkpoints
-          .map((cp) => {
-            if (cp.status === 'not_graded_yet') return `${escapeHtml(cp.theme)}: —/${cp.maxScore}`;
-            if (cp.status === 'absent') return `${escapeHtml(cp.theme)}: н/${cp.maxScore}`;
-            return `${escapeHtml(cp.theme)}: ${cp.points ?? 0}/${cp.maxScore}`;
-          })
-          .join(' | ');
-        lines.push(`  <i>${cpText}</i>`);
-      }
+      const cps = Array.isArray(s.checkpoints)
+        ? s.checkpoints
+            .map((cp) => {
+              if (cp.status === 'not_graded_yet') return `—/${cp.maxScore}`;
+              if (cp.status === 'absent') return `н/${cp.maxScore}`;
+              if (cp.maxScore <= 0) return `+${cp.points ?? 0}`;
+              return `${cp.points ?? 0}/${cp.maxScore}`;
+            })
+            .filter(Boolean)
+        : [];
+      const cpLine = cps.length > 0 ? ` · КТ: <code>${cps.join(' · ')}</code>` : '';
+
+      lines.push(`<b>${escapeHtml(s.name)}</b>`);
+      lines.push(`${pts}${status ? ` ${status}` : ''}${cpLine}`);
+      lines.push('');
     }
     return { html: truncateLines(lines), term, latestTerm };
   }
@@ -740,6 +761,57 @@ async function runActionForChat(
     };
   }
 
+  if (action === 'tg:reminders' || action.startsWith('tg:rem:del:')) {
+    const remKey = `${TG_REMINDERS_PREFIX}${chatId}`;
+    let items: TgReminderItem[] = [];
+    const rawRem = await kvGet(env, remKey);
+    if (rawRem) {
+      try {
+        items = JSON.parse(rawRem) as TgReminderItem[];
+      } catch {
+        items = [];
+      }
+    }
+    if (action.startsWith('tg:rem:del:')) {
+      const delId = action.slice('tg:rem:del:'.length);
+      const nextItems = items.filter((r) => r.id !== delId);
+      if (nextItems.length !== items.length) {
+        items = nextItems;
+        if (items.length === 0) {
+          await kvDelete(env, remKey);
+        } else {
+          await kvPut(env, remKey, JSON.stringify(items), { expirationTtl: 60 * 60 * 24 * 60 });
+        }
+      }
+    }
+
+    const upcoming = items
+      .filter((r) => r.fireAt > Date.now() - 60_000)
+      .sort((a, b) => a.fireAt - b.fireAt);
+
+    if (upcoming.length === 0) {
+      return {
+        text: '📌 <b>Напоминания о парах</b>\n\nАктивных напоминаний нет.\n\nДобавить напоминание можно на сайте ЕТИС EVOLVED — нажмите на пару → вкладка «Напоминание».',
+        keyboard: backToMenuKeyboard(),
+      };
+    }
+
+    const lines = ['📌 <b>Запланированные напоминания</b>', ''];
+    const kb: InlineButton[][] = [];
+    for (const r of upcoming.slice(0, 10)) {
+      lines.push(`⏰ <code>${escapeHtml(r.dueLabel)}</code> · <b>${escapeHtml(r.subject)}</b>`);
+      if (r.text) lines.push(`  <i>${escapeHtml(r.text)}</i>`);
+      kb.push([
+        {
+          text: `❌ Удалить: ${r.subject.slice(0, 26)}`,
+          callback_data: `tg:rem:del:${r.id.slice(0, 48)}`,
+        },
+      ]);
+    }
+    kb.push([{ text: '🏠 Меню', callback_data: 'tg:menu' }]);
+    return { text: truncateLines(lines), keyboard: kb };
+  }
+
   const cacheKey = `${loaded.binding.tokenHash}:${action}`;
   if (!bypassCache) {
     const cached = tgResponseCache.get(cacheKey);
@@ -878,16 +950,96 @@ async function runActionForChat(
   }
 }
 
-/* ==================== АВТОМАТИЧЕСКАЯ СВОДКА (CRON) ==================== */
+/* ==================== АВТОМАТИЧЕСКАЯ СВОДКА И НАПОМИНАНИЯ (CRON) ==================== */
 
-function getPermHour(ts: number): number {
+function getPermClock(ts: number): { hour: number; minute: number } {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: PERM_TIMEZONE,
     hour: '2-digit',
+    minute: '2-digit',
     hour12: false,
   }).formatToParts(new Date(ts));
-  const raw = Number(parts.find((p) => p.type === 'hour')?.value ?? '8');
-  return Number.isFinite(raw) ? raw : 8;
+  const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '8');
+  const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  return {
+    hour: Number.isFinite(hour) ? hour : 8,
+    minute: Number.isFinite(minute) ? minute : 0,
+  };
+}
+
+export async function runTelegramScheduledReminders(
+  env: WorkerBindings | undefined,
+  nowMs = Date.now(),
+): Promise<{ checked: number; sent: number }> {
+  const botToken = env?.TELEGRAM_BOT_TOKEN;
+  if (!botToken) return { checked: 0, sent: 0 };
+
+  const keys = await kvListKeys(env, TG_REMINDERS_PREFIX);
+  let checked = 0;
+  let sent = 0;
+
+  for (const key of keys) {
+    const chatId = Number(key.slice(TG_REMINDERS_PREFIX.length));
+    if (!Number.isFinite(chatId)) continue;
+
+    const raw = await kvGet(env, key);
+    if (!raw) continue;
+    let list: TgReminderItem[];
+    try {
+      list = JSON.parse(raw) as TgReminderItem[];
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(list) || list.length === 0) continue;
+
+    checked += 1;
+    const due: TgReminderItem[] = [];
+    const remaining: TgReminderItem[] = [];
+    for (const item of list) {
+      if (item.fireAt <= nowMs + 60_000) {
+        due.push(item);
+      } else {
+        remaining.push(item);
+      }
+    }
+    if (due.length === 0) continue;
+
+    for (const item of due) {
+      const heading = item.isPairReminder !== false ? '⏰ <b>Напоминание о паре</b>' : '📌 <b>Напоминание о дедлайне</b>';
+      const text =
+        `${heading}\n\n` +
+        `📚 <b>${escapeHtml(item.subject)}</b>\n` +
+        (item.dueLabel ? `🕒 <code>${escapeHtml(item.dueLabel)}</code>\n` : '') +
+        (item.text ? `\n${escapeHtml(item.text)}` : '');
+      const res = await tgApiCall(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: dayScheduleKeyboard(0) },
+      });
+      if (res.ok) sent += 1;
+    }
+
+    if (remaining.length === 0) {
+      await kvDelete(env, key).catch(() => {});
+    } else {
+      await kvPut(env, key, JSON.stringify(remaining), { expirationTtl: 60 * 60 * 24 * 60 }).catch(() => {});
+    }
+  }
+
+  return { checked, sent };
+}
+
+export async function runTelegramCronTick(
+  env: WorkerBindings | undefined,
+  scheduledTime = Date.now(),
+): Promise<void> {
+  await runTelegramScheduledReminders(env, scheduledTime);
+  const { hour, minute } = getPermClock(scheduledTime);
+  if ((hour === 8 || hour === 20) && minute < 5) {
+    await runTelegramScheduledDigest(env, scheduledTime);
+  }
 }
 
 export async function runTelegramScheduledDigest(
@@ -897,7 +1049,7 @@ export async function runTelegramScheduledDigest(
   const botToken = env?.TELEGRAM_BOT_TOKEN;
   if (!botToken) return { checked: 0, sent: 0 };
 
-  const permHour = getPermHour(scheduledTime);
+  const permHour = getPermClock(scheduledTime).hour;
   const slot: 'morning' | 'evening' = permHour < 14 ? 'morning' : 'evening';
   const dayOffset = slot === 'morning' ? 0 : 1;
 
@@ -1069,6 +1221,9 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
 
       const existing = await loadChatBinding(c.env, chatId);
       if (!existing || existing.binding.tokenHash !== verified.tokenHash) {
+        if (existing?.binding.tokenHash) {
+          await kvDelete(c.env, `${TG_TOKEN_INDEX_PREFIX}${existing.binding.tokenHash}`).catch(() => {});
+        }
         const encryptedToken = await encryptTgToken(getBindSecret(c.env), rawToken);
         const binding: TgChatBinding = {
           encryptedToken,
@@ -1079,6 +1234,9 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         };
         await kvPut(c.env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(binding), { permanent: true });
       }
+      await kvPut(c.env, `${TG_TOKEN_INDEX_PREFIX}${verified.tokenHash}`, String(chatId), {
+        permanent: true,
+      });
 
       const autoLabel = verified.record.encryptedCreds
         ? '✅ Автопродление сессии 24/7 активно'
@@ -1103,7 +1261,12 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     }
 
     if (text.startsWith('/logout')) {
+      const existing = await loadChatBinding(c.env, chatId);
+      if (existing?.binding.tokenHash) {
+        await kvDelete(c.env, `${TG_TOKEN_INDEX_PREFIX}${existing.binding.tokenHash}`).catch(() => {});
+      }
       await kvDelete(c.env, `${TG_CHAT_PREFIX}${chatId}`);
+      await kvDelete(c.env, `${TG_REMINDERS_PREFIX}${chatId}`).catch(() => {});
       await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         parse_mode: 'HTML',
@@ -1163,6 +1326,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           '/messages — сообщения преподавателей\n' +
           '/updates — проверить изменения в ЕТИС\n' +
           '/digest — настроить автосводку\n' +
+          '/reminders — запланированные напоминания\n' +
           '/status — статус подключения\n' +
           '/logout — отвязать аккаунт',
         reply_markup: { inline_keyboard: mainMenuKeyboard() },
@@ -1181,6 +1345,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     else if (text.startsWith('/messages')) action = 'tg:messages:1:1';
     else if (text.startsWith('/updates')) action = 'tg:updates';
     else if (text.startsWith('/digest')) action = 'tg:digest';
+    else if (text.startsWith('/reminders')) action = 'tg:reminders';
 
     const result = await runActionForChat(c.env, chatId, action);
     await tgApiCall(botToken, 'sendMessage', {
@@ -1192,5 +1357,102 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     });
 
     return c.json({ ok: true });
+  });
+
+  /* ==================== API СТАТУСА БОТА И НАПОМИНАНИЙ ДЛЯ САЙТА ==================== */
+
+  const resolveBoundChatIdFromCookies = async (
+    c: Context<{ Bindings: WorkerBindings }>,
+  ): Promise<number | null> => {
+    const rawRef = getCookie(c, MCP_REF_COOKIE);
+    if (!rawRef) return null;
+    let ref = rawRef;
+    try {
+      ref = decodeURIComponent(rawRef);
+    } catch {
+      // keep raw
+    }
+    if (!/^[a-f0-9]{64}$/i.test(ref)) return null;
+    const chatStr = await kvGet(c.env, `${TG_TOKEN_INDEX_PREFIX}${ref}`);
+    if (!chatStr) return null;
+    const chatId = Number(chatStr);
+    return Number.isFinite(chatId) ? chatId : null;
+  };
+
+  app.get('/api/tg/status', async (c) => {
+    const session = getCookie(c, SESSION_COOKIE);
+    if (!session) {
+      return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+    }
+    const chatId = await resolveBoundChatIdFromCookies(c);
+    if (!chatId) {
+      return c.json({
+        ok: true,
+        data: { connected: false, botUsername: 'etisevolved_app', remindersCount: 0 },
+      });
+    }
+    let remindersCount = 0;
+    const rawRem = await kvGet(c.env, `${TG_REMINDERS_PREFIX}${chatId}`);
+    if (rawRem) {
+      try {
+        const parsed = JSON.parse(rawRem) as TgReminderItem[];
+        if (Array.isArray(parsed)) {
+          remindersCount = parsed.filter((r) => r.fireAt > Date.now() - 60_000).length;
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return c.json({
+      ok: true,
+      data: { connected: true, botUsername: 'etisevolved_app', remindersCount },
+    });
+  });
+
+  app.put('/api/tg/reminders', async (c) => {
+    const session = getCookie(c, SESSION_COOKIE);
+    if (!session) {
+      return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+    }
+    const chatId = await resolveBoundChatIdFromCookies(c);
+    if (!chatId) {
+      return c.json({ ok: true, data: { connected: false, synced: 0 } });
+    }
+
+    const body = await c.req
+      .json<{ reminders?: unknown }>()
+      .catch(() => ({} as { reminders?: unknown }));
+    const rawList = Array.isArray(body.reminders) ? body.reminders : [];
+    const nowMs = Date.now();
+    const cleaned: TgReminderItem[] = [];
+    const seen = new Set<string>();
+
+    for (const entry of rawList) {
+      if (!entry || typeof entry !== 'object') continue;
+      const r = entry as Record<string, unknown>;
+      const id = typeof r.id === 'string' ? r.id.trim().slice(0, 64) : '';
+      const fireAt = typeof r.fireAt === 'number' && Number.isFinite(r.fireAt) ? Math.trunc(r.fireAt) : 0;
+      const subject = typeof r.subject === 'string' ? r.subject.trim().slice(0, 140) : '';
+      const text = typeof r.text === 'string' ? r.text.trim().slice(0, 400) : '';
+      const dueLabel = typeof r.dueLabel === 'string' ? r.dueLabel.trim().slice(0, 64) : '';
+      const isPairReminder = r.isPairReminder !== false;
+      if (!id || seen.has(id) || !subject || fireAt <= nowMs - 60_000) continue;
+      seen.add(id);
+      cleaned.push({ id, fireAt, dueLabel, subject, text, isPairReminder });
+      if (cleaned.length >= 50) break;
+    }
+
+    cleaned.sort((a, b) => a.fireAt - b.fireAt);
+    const remKey = `${TG_REMINDERS_PREFIX}${chatId}`;
+    const serialized = JSON.stringify(cleaned);
+    const prevRaw = await kvGet(c.env, remKey);
+
+    if (cleaned.length === 0) {
+      if (prevRaw) await kvDelete(c.env, remKey);
+    } else if (prevRaw !== serialized) {
+      await kvPut(c.env, remKey, serialized, { expirationTtl: 60 * 60 * 24 * 60 });
+    }
+
+    return c.json({ ok: true, data: { connected: true, synced: cleaned.length } });
   });
 }

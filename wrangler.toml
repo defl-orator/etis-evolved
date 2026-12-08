@@ -23,4 +23,4 @@ id = "cad7bcd931544b0b91baef9793734846"
 binding = "AI"
 
 [triggers]
-crons = ["0 3,15 * * *"]
+crons = ["*/5 * * * *"]

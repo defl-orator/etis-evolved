@@ -2,7 +2,12 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { app } from '../src/app.ts';
 import { kvPut, sha256Hex } from '../src/kv.ts';
-import { clearTgSpamStateForTests, decryptTgToken, encryptTgToken } from '../src/telegram.ts';
+import {
+  clearTgSpamStateForTests,
+  decryptTgToken,
+  encryptTgToken,
+  runTelegramScheduledReminders,
+} from '../src/telegram.ts';
 
 describe('Telegram bot webhook (/api/tg/webhook)', () => {
   it('encrypts and decrypts bound MCP token exclusively with the bot secret', async () => {
@@ -268,6 +273,97 @@ describe('Telegram bot webhook (/api/tg/webhook)', () => {
       const editCall = tgCalls.find((c) => c.method === 'editMessageText');
       assert.ok(editCall);
       assert.match(String(editCall.body.text), /Утром \(08:00 по Перми\)/);
+    } finally {
+      globalThis.fetch = origFetch;
+      clearTgSpamStateForTests();
+    }
+  });
+
+  it('syncs pair reminders via PUT /api/tg/reminders and delivers them on cron tick', async () => {
+    clearTgSpamStateForTests();
+    const mcpToken = 'etis_mcp_tg_rem_test_9876543210';
+    const hash = await sha256Hex(mcpToken);
+    await kvPut(
+      undefined,
+      `mcp:token:${hash}`,
+      JSON.stringify({
+        cookieHeader: 'session_id=dummy',
+        studentName: 'Сидоров Сидор',
+        maskedToken: 'etis_mcp_tg_…3210',
+        createdAt: Date.now(),
+      }),
+    );
+
+    const tgCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = url.split('/').pop() ?? '';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      tgCalls.push({ method, body });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN',
+      TELEGRAM_WEBHOOK_SECRET: 'expected-secret',
+    };
+
+    try {
+      await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 301,
+            message: { message_id: 1, chat: { id: 555004, type: 'private' }, text: `/connect ${mcpToken}` },
+          }),
+        },
+        env,
+      );
+
+      const fireAt = Date.now() + 2 * 60_000;
+      const syncRes = await app.request(
+        'http://localhost/api/tg/reminders',
+        {
+          method: 'PUT',
+          headers: {
+            'Content-Type': 'application/json',
+            Cookie: `etis_session=session_id%3Ddummy; etis_mcp_ref=${hash}`,
+          },
+          body: JSON.stringify({
+            reminders: [
+              {
+                id: 'rem-pair-1',
+                fireAt,
+                dueLabel: '09.12 09:45',
+                subject: 'Алгебра',
+                text: 'Взять тетрадь',
+                isPairReminder: true,
+              },
+            ],
+          }),
+        },
+        env,
+      );
+      assert.equal(syncRes.status, 200);
+      const syncJson = (await syncRes.json()) as { ok: boolean; data: { connected: boolean; synced: number } };
+      assert.equal(syncJson.data.connected, true);
+      assert.equal(syncJson.data.synced, 1);
+
+      const delivery = await runTelegramScheduledReminders(env, fireAt + 5_000);
+      assert.equal(delivery.sent, 1);
+      const sentMsg = tgCalls.find((c) => c.method === 'sendMessage' && String(c.body.text).includes('Алгебра'));
+      assert.ok(sentMsg);
+      assert.match(String(sentMsg.body.text), /Напоминание о паре/);
+      assert.match(String(sentMsg.body.text), /Взять тетрадь/);
     } finally {
       globalThis.fetch = origFetch;
       clearTgSpamStateForTests();

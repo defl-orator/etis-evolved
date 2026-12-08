@@ -44,7 +44,7 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair } from '@etis-pwa/core';
-import type { AppPublicConfig } from '../api/client';
+import { fetchTelegramBotStatus, type AppPublicConfig, type TelegramBotStatus } from '../api/client';
 import {
   emitPush,
   getSystemNotificationPermission,
@@ -1180,7 +1180,7 @@ export function SettingsModal({
                   <span>Как создать напоминание о паре</span>
                 </div>
                 <p className="study-guide-p">
-                  Нажмите на значок карандаша ✎ у пары (или смахните пару влево на телефоне) ➔ вкладка «Напоминание» ➔ выберите дату, время и за сколько минут прислать push-уведомление ➔ нажмите «Сохранить».
+                  Нажмите на значок карандаша ✎ у пары (или смахните пару влево на телефоне) ➔ вкладка «Напоминание» ➔ выберите дату, время и за сколько минут прислать уведомление в Telegram-бота @etisevolved_app ➔ нажмите «Сохранить».
                 </p>
               </div>
 
@@ -1373,7 +1373,18 @@ export function PairModal({
     !isPairPassed && Boolean(existingNote?.dueDate && existingNote.dueDate.includes('-')),
   );
   const [reminderLead, setReminderLead] = useState<string>(existingNote?.reminder || '30m');
-  const [pushPerm, setPushPerm] = useState(() => getSystemNotificationPermission());
+  const [tgStatus, setTgStatus] = useState<TelegramBotStatus | null>(null);
+
+  useEffect(() => {
+    if (tab !== 'reminder') return;
+    let active = true;
+    void fetchTelegramBotStatus().then((st) => {
+      if (active) setTgStatus(st);
+    });
+    return () => {
+      active = false;
+    };
+  }, [tab]);
   const [dueDate, setDueDate] = useState(
     existingNote?.dueDate && existingNote.dueDate.includes('-')
       ? existingNote.dueDate.slice(0, 10)
@@ -1416,13 +1427,9 @@ export function PairModal({
         Number.isFinite(mm) ? mm : 0,
       );
       if (targetTime.getTime() < Date.now()) {
-        emitPush('Время уже прошло', 'Выберите будущие дату и время для push-напоминания', 'warning');
+        emitPush('Время уже прошло', 'Выберите будущие дату и время для напоминания', 'warning');
         return;
       }
-    }
-    if (reminderEnabled && pushPerm === 'default') {
-      const nextPerm = await requestSystemNotificationPermission();
-      setPushPerm(nextPerm);
     }
     const due = reminderEnabled && dueDate ? `${dueDate} ${dueTime}` : 'К ближайшей паре';
     const textToSave = noteText.trim() || `Пара: ${pair.subject}`;
@@ -1454,14 +1461,6 @@ export function PairModal({
       );
     }
     onClose();
-  };
-
-  const handleRequestPushPermission = async () => {
-    const nextPerm = await requestSystemNotificationPermission();
-    setPushPerm(nextPerm);
-    if (nextPerm === 'granted') {
-      emitPush('Push-уведомления включены', 'Напоминания о парах будут приходить вовремя', 'success');
-    }
   };
 
   const handleSaveEdit = (e: React.FormEvent) => {
@@ -1554,11 +1553,13 @@ export function PairModal({
             <div className="modal-group-card">
               <div className="modal-row">
                 <div>
-                  <div className="modal-row-title">Push-напоминание о паре</div>
+                  <div className="modal-row-title">Напоминание о паре в Telegram</div>
                   <div className="modal-row-sub">
                     {isPairPassed
-                      ? 'Пара уже прошла — включить push-напоминание нельзя'
-                      : 'Придёт как push-уведомление и сохранится в колокольчике'}
+                      ? 'Пара уже прошла — включить напоминание нельзя'
+                      : tgStatus?.connected
+                        ? 'Придёт уведомление от @etisevolved_app даже при закрытом приложении'
+                        : 'Придёт в Telegram-бот @etisevolved_app (подключите в Профиль → Внешние сервисы)'}
                   </div>
                 </div>
                 <div style={isPairPassed ? { opacity: 0.45, pointerEvents: 'none' } : undefined}>
@@ -1571,28 +1572,23 @@ export function PairModal({
                 </div>
               </div>
 
-              {!isPairPassed && reminderEnabled && pushPerm === 'default' && (
+              {!isPairPassed && reminderEnabled && tgStatus && !tgStatus.connected && (
                 <div className="modal-row">
                   <div>
-                    <div className="modal-row-title">Системные уведомления</div>
-                    <div className="modal-row-sub">Разрешите, чтобы получать push даже при свёрнутом окне</div>
+                    <div className="modal-row-title">Telegram-бот не подключён</div>
+                    <div className="modal-row-sub">
+                      Создайте токен в «Профиль → Внешние сервисы» и отправьте /connect боту
+                    </div>
                   </div>
-                  <button
-                    type="button"
+                  <a
+                    href="https://t.me/etisevolved_app"
+                    target="_blank"
+                    rel="noopener noreferrer"
                     className="btn"
-                    style={{ padding: '6px 12px', fontSize: '0.8rem' }}
-                    onClick={handleRequestPushPermission}
+                    style={{ padding: '6px 12px', fontSize: '0.8rem', textDecoration: 'none', flexShrink: 0 }}
                   >
-                    Разрешить
-                  </button>
-                </div>
-              )}
-
-              {!isPairPassed && reminderEnabled && pushPerm === 'denied' && (
-                <div className="modal-row">
-                  <div className="modal-row-sub">
-                    Системные push заблокированы в браузере — напоминание придёт внутри приложения и в колокольчик.
-                  </div>
+                    Открыть бота
+                  </a>
                 </div>
               )}
             </div>
@@ -1638,7 +1634,7 @@ export function PairModal({
             </div>
 
             <div>
-              <div className="pair-modal-label">КОГДА ПРИСЛАТЬ PUSH:</div>
+              <div className="pair-modal-label">КОГДА ПРИСЛАТЬ В TELEGRAM:</div>
               <select
                 className="select"
                 value={reminderLead}

@@ -700,3 +700,45 @@ export async function translateTextsBatch(
   );
   return data.translations ?? {};
 }
+
+export interface TelegramBotStatus {
+  connected: boolean;
+  botUsername: string;
+  remindersCount: number;
+}
+
+export interface TelegramReminderPayload {
+  id: string;
+  fireAt: number;
+  dueLabel: string;
+  subject: string;
+  text: string;
+  isPairReminder?: boolean;
+}
+
+export async function fetchTelegramBotStatus(): Promise<TelegramBotStatus> {
+  try {
+    return await apiFetch<TelegramBotStatus>('/api/tg/status', undefined, {
+      notifyOnUnauthorized: false,
+    });
+  } catch {
+    return { connected: false, botUsername: 'etisevolved_app', remindersCount: 0 };
+  }
+}
+
+export async function syncTelegramReminders(
+  reminders: TelegramReminderPayload[],
+): Promise<{ connected: boolean; synced: number }> {
+  try {
+    return await apiFetch<{ connected: boolean; synced: number }>(
+      '/api/tg/reminders',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ reminders }),
+      },
+      { notifyOnUnauthorized: false },
+    );
+  } catch {
+    return { connected: false, synced: 0 };
+  }
+}

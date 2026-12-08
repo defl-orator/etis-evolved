@@ -40,10 +40,13 @@ import {
   fetchLiveMessagesPage,
   fetchLiveTimeTable,
   fetchPublicAppConfig,
+  fetchTelegramBotStatus,
   getLastApiActivityAt,
   keepAliveSession,
   login,
   logout,
+  syncTelegramReminders,
+  type TelegramReminderPayload,
   onUnauthorized,
   type AppPublicConfig,
 } from './api/client';
@@ -993,6 +996,73 @@ export function App() {
     prevMessageIdsRef.current = ids;
   }, [messagesQuery.data, messagesPageNum, demoMode, localData.settings.notifyAnnounces]);
 
+  // Автоматическая синхронизация напоминаний о парах/дедлайнах с Telegram-ботом
+  const tgBotConnectedRef = useRef(false);
+  const lastTgRemindersSigRef = useRef<string>('');
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || demoMode) {
+      tgBotConnectedRef.current = false;
+      return;
+    }
+    let active = true;
+    const nowMs = Date.now();
+    const upcoming: TelegramReminderPayload[] = [];
+    for (const note of localData.notes) {
+      if (note.done || !note.dueDate || note.dueDate === 'Без срока' || !note.reminder) continue;
+      const m = note.dueDate.match(/(\d{4})-(\d{2})-(\d{2})(?:[\sT]+(\d{2}):(\d{2}))?/);
+      if (!m) continue;
+      const due = new Date(
+        Number(m[1]),
+        Number(m[2]) - 1,
+        Number(m[3]),
+        m[4] ? Number(m[4]) : 9,
+        m[5] ? Number(m[5]) : 0,
+      );
+      const leadMins =
+        note.reminder === '0m'
+          ? 0
+          : note.reminder === '10m'
+            ? 10
+            : note.reminder === '15m'
+              ? 15
+              : note.reminder === '30m'
+                ? 30
+                : note.reminder === '1d'
+                  ? 1440
+                  : 60;
+      const fireAt = due.getTime() - leadMins * 60_000;
+      if (fireAt <= nowMs - 60_000) continue;
+      const dueLabel = `${m[3]}.${m[2]}${m[4] ? ` ${m[4]}:${m[5]}` : ''}`;
+      upcoming.push({
+        id: note.id,
+        fireAt,
+        dueLabel,
+        subject: note.subject,
+        text: note.text,
+        isPairReminder: Boolean(note.pairId),
+      });
+    }
+
+    const sig = JSON.stringify(upcoming);
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      if (sig === lastTgRemindersSigRef.current && tgBotConnectedRef.current) return;
+      void fetchTelegramBotStatus().then((st) => {
+        if (!active) return;
+        tgBotConnectedRef.current = st.connected;
+        if (!st.connected) return;
+        if (sig === lastTgRemindersSigRef.current) return;
+        lastTgRemindersSigRef.current = sig;
+        void syncTelegramReminders(upcoming);
+      });
+    }, 900);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [authStatus, demoMode, localData.notes]);
+
   // Активный таймер напоминаний о дедлайнах дневника (аналог Reborn diary-reminders.js)
   useEffect(() => {
     if (!isAuth || !localData.settings.notifyReminders || !localData.settings.notificationsEnabled) {
@@ -1041,7 +1111,7 @@ export function App() {
           const sub = `${note.subject}: ${note.text}`;
           emitPush(pushTitle, sub, 'warning', {
             eyebrow: isPairReminder ? 'РАСПИСАНИЕ' : 'ДНЕВНИК',
-            system: true,
+            system: !tgBotConnectedRef.current,
             tag: `diary-${note.id}`,
           });
           setLocalData((cur) => ({
