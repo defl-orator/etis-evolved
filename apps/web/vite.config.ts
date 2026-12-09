@@ -67,6 +67,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: null,
       includeAssets: ['app-init.js', 'bear-logo.png', 'apple-touch-icon.png', 'pwa-icon-192.png', 'pwa-icon-512.png', 'icon.svg'],
       manifest: {
         name: 'ЕТИС EVOLVED',

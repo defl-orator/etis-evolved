@@ -50,8 +50,9 @@ function detectPlatformSummary(): string {
   return `${os} · ${browser}${w && h ? ` · ${w}×${h}` : ''}`;
 }
 
-function isBenignNoise(message: string): boolean {
+function isBenignNoise(message: string, stack?: string): boolean {
   const m = message.toLowerCase();
+  const s = (stack ?? '').toLowerCase();
   return (
     !m ||
     m.includes('resizeobserver loop') ||
@@ -60,7 +61,10 @@ function isBenignNoise(message: string): boolean {
     m.includes('loading chunk') ||
     m.includes('non-error promise rejection captured') ||
     m.includes('chrome-extension://') ||
-    m.includes('moz-extension://')
+    m.includes('moz-extension://') ||
+    s.includes('wrsparams') ||
+    s.includes('registersw.js') ||
+    s.includes('serviceworker.register')
   );
 }
 
@@ -74,9 +78,8 @@ export function reportCrash(payload: {
   if (!isCrashReportsEnabled()) return;
 
   const cleanMessage = sanitizeText(payload.message || 'Unknown error', 400);
-  if (isBenignNoise(cleanMessage)) return;
-
   const cleanStack = payload.stack ? sanitizeText(payload.stack, 2400) : undefined;
+  if (isBenignNoise(cleanMessage, cleanStack)) return;
   const cleanCompStack = payload.componentStack
     ? sanitizeText(payload.componentStack, 1200)
     : undefined;
