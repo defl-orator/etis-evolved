@@ -89,6 +89,12 @@
       }
     </script>
     <title>ЕТИС EVOLVED — Веб-клиент и PWA ЕТИС ПГНИУ</title>
+    <style>
+      html.js-loaded .etis-ssr-fallback { display: none !important; }
+      html[theme='light'], html[theme='light'] body { background: #F2F2F6; color: #1C1C1E; }
+      html[theme='dark'], html[theme='dark'] body { background: #16171B; color: #F2F2F7; }
+      html[theme='night'], html[theme='night'] body { background: #000000; color: #F2F2F7; }
+    </style>
   </head>
   <body>
     <div id="root"></div>

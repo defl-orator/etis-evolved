@@ -898,7 +898,7 @@ function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerB
         )
         .replace(
           '<div id="root"></div>',
-          `<div id="root"><main style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 16px"><h1>Поиск расписания ПГНИУ без входа</h1><p>${guestDesc}</p><p><a href="/">О проекте ЕТИС EVOLVED</a> · <a href="/app/">Войти в личный кабинет ЕТИС</a></p></main></div>`,
+          `<div id="root"><main class="etis-ssr-fallback" style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 16px"><h1>Поиск расписания ПГНИУ без входа</h1><p>${guestDesc}</p><p><a href="/">О проекте ЕТИС EVOLVED</a> · <a href="/app/">Войти в личный кабинет ЕТИС</a></p></main></div>`,
         );
     } else {
       const subMatched = resolveAppSubRouteFromPath(reqUrl.pathname);
@@ -918,7 +918,7 @@ function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerB
       } else {
         html = html.replace(
           '<div id="root"></div>',
-          '<div id="root"><main style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 16px"><h1>ЕТИС EVOLVED — личный кабинет ЕТИС ПГНИУ</h1><p>Современный веб-клиент и PWA для ЕТИС ПГНИУ: расписание, оценки, аналитика GPA, дневник, оффлайн-кэш и синхронизация без расширений.</p><p><a href="/">О проекте</a> · <a href="/app/guest">Гостевой поиск расписания ПГНИУ</a></p></main></div>',
+          '<div id="root"><main class="etis-ssr-fallback" style="font-family:system-ui,-apple-system,sans-serif;max-width:680px;margin:40px auto;padding:0 16px"><h1>ЕТИС EVOLVED — личный кабинет ЕТИС ПГНИУ</h1><p>Современный веб-клиент и PWA для ЕТИС ПГНИУ: расписание, оценки, аналитика GPA, дневник, оффлайн-кэш и синхронизация без расширений.</p><p><a href="/">О проекте</a> · <a href="/app/guest">Гостевой поиск расписания ПГНИУ</a></p></main></div>',
         );
       }
     }
