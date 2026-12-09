@@ -1543,9 +1543,29 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     }
     if (!/^[a-f0-9]{64}$/i.test(ref)) return null;
     const chatStr = await kvGet(c.env, `${TG_TOKEN_INDEX_PREFIX}${ref}`);
-    if (!chatStr) return null;
-    const chatId = Number(chatStr);
-    return Number.isFinite(chatId) ? chatId : null;
+    if (chatStr) {
+      const chatId = Number(chatStr);
+      return Number.isFinite(chatId) ? chatId : null;
+    }
+    // Авто-восстановление обратного индекса для чатов, привязанных до его появления
+    const chatKeys = await kvListKeys(c.env, TG_CHAT_PREFIX);
+    for (const k of chatKeys) {
+      const raw = await kvGet(c.env, k);
+      if (!raw) continue;
+      try {
+        const parsed = JSON.parse(raw) as TgChatBinding;
+        if (parsed.tokenHash === ref) {
+          const cid = Number(k.slice(TG_CHAT_PREFIX.length));
+          if (Number.isFinite(cid)) {
+            await kvPut(c.env, `${TG_TOKEN_INDEX_PREFIX}${ref}`, String(cid), { permanent: true }).catch(() => {});
+            return cid;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+    return null;
   };
 
   app.get('/api/tg/status', async (c) => {

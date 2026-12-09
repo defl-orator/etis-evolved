@@ -1070,9 +1070,8 @@ export function App() {
   useEffect(() => {
     if (authStatus !== 'authenticated' || demoMode) return;
     let active = true;
-    const hiddenTabs = new Set(localData.consultationTabsHidden ?? []);
     const payload: TelegramConsultationPayload[] = (localData.consultations ?? [])
-      .filter((c) => c.isActive !== false && !hiddenTabs.has(c.tabName?.trim() || 'Консультации'))
+      .filter((c) => Boolean(c.teacher?.trim() || c.schedule?.trim()))
       .map((c) => ({
         teacher: c.teacher,
         department: c.department,
@@ -1098,7 +1097,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [authStatus, demoMode, localData.consultations, localData.consultationTabsHidden]);
+  }, [authStatus, demoMode, localData.consultations]);
 
   // Активный таймер напоминаний о дедлайнах дневника (аналог Reborn diary-reminders.js)
   useEffect(() => {
