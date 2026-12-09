@@ -514,4 +514,40 @@ describe('@etis-pwa/core parsers & helpers', () => {
     assert.equal(info.extraNavLinks?.[0].href, 'stu.starosta');
     assert.equal(info.extraNavLinks?.[0].title, 'Журнал старосты');
   });
+
+  it('does not confuse entrance test (maxScore=0) with 1st checkpoint sharing the same theme', () => {
+    const makeSnap = (capturedAt: string) =>
+      buildEtisMcpSnapshot({
+        capturedAt,
+        marks: {
+          sessionName: '2 семестр',
+          currentSession: 2,
+          latestSession: 2,
+          subjects: [
+            {
+              id: 's-soc',
+              name: 'Методы социологических исследований',
+              totalPoints: 27,
+              maxPoints: 30,
+              currentGrade: '',
+              isCredit: false,
+              checkpoints: [
+                { theme: 'Фокус-группы: методология и техники', type: 'входной', points: 5, passScore: 0, maxScore: 0, isPassed: true },
+                { theme: 'Фокус-группы: методология и техники', type: 'текущий', points: 27, passScore: 15, maxScore: 30, isPassed: true },
+              ],
+            },
+          ],
+        },
+        timetable: { week: 15, dateRange: '07.12 - 13.12', weekInfo: { first: 1, last: 25, selected: 15 }, days: [] },
+        announces: [],
+        messages: [],
+      });
+
+    const diff = diffEtisMcpSnapshots(
+      makeSnap('2026-12-09T08:00:00.000Z'),
+      makeSnap('2026-12-09T20:00:00.000Z'),
+    );
+    assert.equal(diff.hasAnyChanges, false);
+    assert.equal(diff.marksChanges.length, 0);
+  });
 });

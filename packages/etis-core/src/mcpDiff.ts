@@ -172,16 +172,34 @@ export function diffEtisMcpSnapshots(
         continue;
       }
 
-      const oldCpMap = new Map(oldSub.checkpoints.map((cp) => [cp.theme, cp]));
+      // Ключ учитывает theme + maxScore + порядковый номер дубликата,
+      // чтобы входное тестирование (maxScore=0) с той же темой не перезаписывало 1-ю КТ (maxScore>0)
+      const makeCpKeyMap = (cps: McpSnapshotCheckpoint[]) => {
+        const map = new Map<string, McpSnapshotCheckpoint>();
+        const counts = new Map<string, number>();
+        for (const cp of cps) {
+          const base = `${cp.theme}|${cp.maxScore}`;
+          const idx = counts.get(base) ?? 0;
+          counts.set(base, idx + 1);
+          map.set(`${base}|${idx}`, cp);
+        }
+        return map;
+      };
+
+      const oldCpMap = makeCpKeyMap(oldSub.checkpoints);
+      const currCounts = new Map<string, number>();
       let cpDiffFound = false;
       for (const cp of sub.checkpoints) {
-        const oldCp = oldCpMap.get(cp.theme);
+        const base = `${cp.theme}|${cp.maxScore}`;
+        const idx = currCounts.get(base) ?? 0;
+        currCounts.set(base, idx + 1);
+        const oldCp = oldCpMap.get(`${base}|${idx}`);
         const oldPts = oldCp ? oldCp.points : 0;
         if (!oldCp || Math.abs(cp.points - oldPts) > 0.001) {
           cpDiffFound = true;
           marksChanges.push({
             subject: sub.name,
-            checkpoint: cp.theme,
+            checkpoint: cp.maxScore <= 0 ? `${cp.theme} (входн.)` : cp.theme,
             prevPoints: oldPts,
             currPoints: cp.points,
             delta: Number((cp.points - oldPts).toFixed(2)),
