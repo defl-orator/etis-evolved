@@ -8,9 +8,11 @@ const MCP_REF_COOKIE = 'etis_mcp_ref';
 const TG_CHAT_PREFIX = 'tg:chat:';
 const TG_TOKEN_INDEX_PREFIX = 'tg:token:';
 const TG_REMINDERS_PREFIX = 'tg:rem:';
+const TG_CONSULTATIONS_PREFIX = 'tg:cons:';
 const TG_CACHE_TTL_MS = 20_000;
 const PERM_TIMEZONE = 'Asia/Yekaterinburg';
 const ITEMS_PER_PAGE = 3;
+const CONS_PER_PAGE = 5;
 
 export type TgDigestMode = 'off' | 'morning' | 'evening' | 'both';
 
@@ -21,6 +23,15 @@ export interface TgReminderItem {
   subject: string;
   text: string;
   isPairReminder?: boolean;
+}
+
+export interface TgConsultationItem {
+  teacher: string;
+  department: string;
+  schedule: string;
+  room: string;
+  tabName?: string;
+  note?: string;
 }
 
 interface TgChatBinding {
@@ -241,38 +252,24 @@ function truncateLines(lines: string[], maxChars = 3850): string {
 function mainMenuKeyboard(): InlineButton[][] {
   return [
     [
-      { text: '📅 Сегодня', callback_data: 'tg:day:0' },
-      { text: '📆 Завтра', callback_data: 'tg:day:1' },
-      { text: '🗓 Неделя', callback_data: 'tg:week:0' },
-    ],
-    [
+      { text: '🗓 Расписание', callback_data: 'tg:week:0' },
       { text: '📊 Оценки', callback_data: 'tg:marks:current:0' },
-      { text: '🔔 Изменения', callback_data: 'tg:updates' },
     ],
     [
-      { text: '📢 Объявления', callback_data: 'tg:announces:1' },
       { text: '✉️ Сообщения', callback_data: 'tg:messages:1:1' },
+      { text: '🎧 Консультации', callback_data: 'tg:cons:etis:0' },
     ],
     [
-      { text: '⏰ Автосводка', callback_data: 'tg:digest' },
+      { text: '⏰ Сводка', callback_data: 'tg:digest' },
       { text: '📌 Напоминания', callback_data: 'tg:reminders' },
     ],
   ];
 }
 
-function dayScheduleKeyboard(offset: number): InlineButton[][] {
+function quickScheduleMenuKeyboard(): InlineButton[][] {
   return [
     [
-      { text: '◀ Пред.', callback_data: `tg:day:${offset - 1}` },
-      {
-        text: offset === 0 ? '🔄 Обновить' : '📅 Сегодня',
-        callback_data: offset === 0 ? 'tg:refresh:day:0' : 'tg:day:0',
-      },
-      { text: 'След. ▶', callback_data: `tg:day:${offset + 1}` },
-    ],
-    [
-      { text: '🔄 Обновить', callback_data: `tg:refresh:day:${offset}` },
-      { text: '🗓 Неделя', callback_data: 'tg:week:0' },
+      { text: '🗓 Расписание', callback_data: 'tg:week:0' },
       { text: '🏠 Меню', callback_data: 'tg:menu' },
     ],
   ];
@@ -283,7 +280,7 @@ function weekScheduleKeyboard(weekNum: number, minWeek: number, maxWeek: number)
   if (weekNum > minWeek) {
     navRow.push({ text: '◀ Пред. нед.', callback_data: `tg:week:${weekNum - 1}` });
   }
-  navRow.push({ text: '📅 Сегодня', callback_data: 'tg:day:0' });
+  navRow.push({ text: `${weekNum} нед.`, callback_data: `tg:refresh:week:${weekNum}` });
   if (weekNum < maxWeek) {
     navRow.push({ text: 'След. нед. ▶', callback_data: `tg:week:${weekNum + 1}` });
   }
@@ -303,8 +300,8 @@ function marksKeyboard(
 ): InlineButton[][] {
   const rows: InlineButton[][] = [
     [
-      { text: activeMode === 'current' ? '• Текущие' : 'Текущие', callback_data: 'tg:marks:current:0' },
-      { text: activeMode === 'history' ? '• История' : 'История', callback_data: 'tg:marks:history:0' },
+      { text: activeMode === 'current' ? '• Семестр' : 'Семестр', callback_data: 'tg:marks:current:0' },
+      { text: activeMode === 'history' ? '• Сессии' : 'Сессии', callback_data: 'tg:marks:history:0' },
       { text: activeMode === 'rating' ? '• Рейтинг' : 'Рейтинг', callback_data: 'tg:marks:rating:0' },
     ],
   ];
@@ -329,6 +326,10 @@ function marksKeyboard(
 }
 
 function announcesKeyboard(page: number, totalPages: number): InlineButton[][] {
+  const tabRow: InlineButton[] = [
+    { text: '• Объявления', callback_data: 'tg:announces:1' },
+    { text: 'Сообщения', callback_data: 'tg:messages:1:1' },
+  ];
   const navRow: InlineButton[] = [];
   if (page > 1) {
     navRow.push({ text: '◀ Пред.', callback_data: `tg:announces:${page - 1}` });
@@ -338,6 +339,7 @@ function announcesKeyboard(page: number, totalPages: number): InlineButton[][] {
     navRow.push({ text: 'След. ▶', callback_data: `tg:announces:${page + 1}` });
   }
   return [
+    tabRow,
     navRow,
     [
       { text: '🔄 Обновить', callback_data: `tg:refresh:announces:${page}` },
@@ -352,6 +354,10 @@ function messagesKeyboard(
   subPage: number,
   totalSubPages: number,
 ): InlineButton[][] {
+  const tabRow: InlineButton[] = [
+    { text: 'Объявления', callback_data: 'tg:announces:1' },
+    { text: '• Сообщения', callback_data: 'tg:messages:1:1' },
+  ];
   const navRow: InlineButton[] = [];
   if (subPage > 1) {
     navRow.push({ text: '◀ Пред.', callback_data: `tg:messages:${etisPage}:${subPage - 1}` });
@@ -371,12 +377,53 @@ function messagesKeyboard(
   }
 
   return [
+    tabRow,
     navRow,
     [
       { text: '🔄 Обновить', callback_data: `tg:refresh:messages:${etisPage}:${subPage}` },
       { text: '🏠 Меню', callback_data: 'tg:menu' },
     ],
   ];
+}
+
+function consultationsEtisKeyboard(weekNum: number, minWeek: number, maxWeek: number): InlineButton[][] {
+  const tabRow: InlineButton[] = [
+    { text: '• Из ЕТИС', callback_data: 'tg:cons:etis:0' },
+    { text: 'Из файла', callback_data: 'tg:cons:file:1' },
+  ];
+  const navRow: InlineButton[] = [];
+  if (weekNum > minWeek) {
+    navRow.push({ text: '◀ Пред. нед.', callback_data: `tg:cons:etis:${weekNum - 1}` });
+  }
+  navRow.push({ text: `${weekNum} нед.`, callback_data: `tg:refresh:cons:etis:${weekNum}` });
+  if (weekNum < maxWeek) {
+    navRow.push({ text: 'След. нед. ▶', callback_data: `tg:cons:etis:${weekNum + 1}` });
+  }
+  return [
+    tabRow,
+    navRow,
+    [
+      { text: '🔄 Обновить', callback_data: `tg:refresh:cons:etis:${weekNum}` },
+      { text: '🏠 Меню', callback_data: 'tg:menu' },
+    ],
+  ];
+}
+
+function consultationsFileKeyboard(page: number, totalPages: number): InlineButton[][] {
+  const tabRow: InlineButton[] = [
+    { text: 'Из ЕТИС', callback_data: 'tg:cons:etis:0' },
+    { text: '• Из файла', callback_data: 'tg:cons:file:1' },
+  ];
+  const rows: InlineButton[][] = [tabRow];
+  if (totalPages > 1) {
+    const navRow: InlineButton[] = [];
+    if (page > 1) navRow.push({ text: '◀ Пред.', callback_data: `tg:cons:file:${page - 1}` });
+    navRow.push({ text: `${page} / ${totalPages}`, callback_data: `tg:cons:file:${page}` });
+    if (page < totalPages) navRow.push({ text: 'След. ▶', callback_data: `tg:cons:file:${page + 1}` });
+    rows.push(navRow);
+  }
+  rows.push([{ text: '🏠 Меню', callback_data: 'tg:menu' }]);
+  return rows;
 }
 
 function digestKeyboard(mode: TgDigestMode): InlineButton[][] {
@@ -580,7 +627,7 @@ function formatMarksHtml(
     for (const s of subjects) {
       const pts = `<code>${s.totalPoints}/${s.scaleMax}</code>`;
       const status = s.hasPendingCheckpoints
-        ? `<i>(выст. ${s.gradedMaxPoints})</i>`
+        ? `<i>(макс. ${s.gradedMaxPoints})</i>`
         : s.currentGrade
           ? `· <b>${escapeHtml(s.currentGrade)}</b>`
           : '';
@@ -754,7 +801,7 @@ async function runActionForChat(
     }
     return {
       text:
-        `⏰ <b>Автоматическая сводка ЕТИС</b>\n\n` +
+        `⏰ <b>Сводка ЕТИС</b>\n\n` +
         `Текущий режим: <b>${digestLabel(mode)}</b>\n\n` +
         `Бот будет присылать расписание и новые изменения в оценках, расписании и объявлениях.`,
       keyboard: digestKeyboard(mode),
@@ -791,7 +838,12 @@ async function runActionForChat(
 
     if (upcoming.length === 0) {
       return {
-        text: '📌 <b>Напоминания о парах</b>\n\nАктивных напоминаний нет.\n\nДобавить напоминание можно на сайте ЕТИС EVOLVED — нажмите на пару → вкладка «Напоминание».',
+        text:
+          '📌 <b>Напоминания о парах</b>\n\n' +
+          'Активных напоминаний нет.\n\n' +
+          'Добавить напоминание можно на сайте ЕТИС EVOLVED:\n' +
+          '• <b>На телефоне:</b> свайпните по паре справа налево → вкладка «Напоминание»\n' +
+          '• <b>На ПК:</b> нажмите на значок карандаша ✎ справа от преподавателя → вкладка «Напоминание»',
         keyboard: backToMenuKeyboard(),
       };
     }
@@ -834,21 +886,8 @@ async function runActionForChat(
   };
 
   try {
-    if (action.startsWith('tg:day:')) {
-      const parsed = Number(action.slice('tg:day:'.length));
-      const offset = Number.isFinite(parsed) ? Math.max(-60, Math.min(60, Math.trunc(parsed))) : 0;
-      const out = await executeMcpToolForToken(
-        loaded.rawToken,
-        'get_today_schedule',
-        { dateOffsetDays: offset },
-        env,
-      );
-      const html = out.structuredContent ? formatDayHtml(out.structuredContent, out.text) : escapeHtml(out.text);
-      return saveCache({ text: html, keyboard: dayScheduleKeyboard(offset) });
-    }
-
-    if (action.startsWith('tg:week:')) {
-      const weekArg = Number(action.slice('tg:week:'.length));
+    if (action.startsWith('tg:week:') || action.startsWith('tg:day:')) {
+      const weekArg = action.startsWith('tg:week:') ? Number(action.slice('tg:week:'.length)) : 0;
       const args = Number.isFinite(weekArg) && weekArg > 0 ? { week: Math.trunc(weekArg) } : {};
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_schedule', args, env);
       const formatted = out.structuredContent
@@ -926,11 +965,143 @@ async function runActionForChat(
       });
     }
 
-    if (action === 'tg:updates') {
-      const out = await executeMcpToolForToken(loaded.rawToken, 'check_updates', {}, env);
+    if (action.startsWith('tg:cons:etis:')) {
+      const weekArg = Number(action.slice('tg:cons:etis:'.length));
+      const args: Record<string, unknown> = { showConsultations: true };
+      if (Number.isFinite(weekArg) && weekArg > 0) args.week = Math.trunc(weekArg);
+      const out = await executeMcpToolForToken(loaded.rawToken, 'get_schedule', args, env);
+      const tt =
+        out.structuredContent?.timetable && typeof out.structuredContent.timetable === 'object'
+          ? (out.structuredContent.timetable as {
+              week?: number;
+              dateRange?: string;
+              weekInfo?: { first?: number; last?: number };
+              days?: Array<{
+                weekday: string;
+                dateLabel: string;
+                pairs: Array<EtisPairShape & { typeLabel?: string }>;
+              }>;
+            })
+          : null;
+      const week = tt?.week ?? (weekArg > 0 ? Math.trunc(weekArg) : 1);
+      const minWeek = tt?.weekInfo?.first ?? 1;
+      const maxWeek = tt?.weekInfo?.last ?? Math.max(week + 1, 25);
+
+      const consItems: Array<{ day: string; time: string; subject: string; teacher: string; room: string }> = [];
+      for (const d of tt?.days ?? []) {
+        for (const p of d.pairs ?? []) {
+          const isCons =
+            Boolean(p.isConsultation) ||
+            (p.shortType ?? '').toLowerCase().includes('конс') ||
+            (p.typeLabel ?? '').toLowerCase().includes('консульт') ||
+            (p.subject ?? '').toLowerCase().includes('консультац');
+          if (!isCons) continue;
+          consItems.push({
+            day: `${d.weekday}, ${d.dateLabel}`,
+            time: p.timeStart && p.timeEnd ? `${p.timeStart}–${p.timeEnd}` : p.timeStart || '',
+            subject: p.subject || 'Консультация',
+            teacher: p.teacher || '',
+            room: p.isDistance ? 'Дистант' : p.audience || '',
+          });
+        }
+      }
+
+      const header = `🎧 <b>Консультации из ЕТИС</b> · ${week} нед.${tt?.dateRange ? ` (${escapeHtml(tt.dateRange)})` : ''}`;
+      if (consItems.length === 0) {
+        return saveCache({
+          text: `${header}\n\nНа этой неделе системных консультаций в ЕТИС нет.`,
+          keyboard: consultationsEtisKeyboard(week, minWeek, maxWeek),
+        });
+      }
+      const lines = [header, ''];
+      for (const cItem of consItems) {
+        lines.push(`<b>${escapeHtml(cItem.day)}</b>${cItem.time ? ` · <code>${escapeHtml(cItem.time)}</code>` : ''}`);
+        lines.push(escapeHtml(cItem.subject));
+        const meta = [
+          cItem.room ? `🏫 <code>${escapeHtml(cItem.room)}</code>` : '',
+          cItem.teacher ? `👤 ${escapeHtml(cItem.teacher)}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        if (meta) lines.push(meta);
+        lines.push('');
+      }
+      return saveCache({
+        text: truncateLines(lines),
+        keyboard: consultationsEtisKeyboard(week, minWeek, maxWeek),
+      });
+    }
+
+    if (action.startsWith('tg:cons:file:') || action.startsWith('tg:cons:search:')) {
+      const isSearch = action.startsWith('tg:cons:search:');
+      const searchQuery = isSearch ? action.slice('tg:cons:search:'.length).trim().toLowerCase() : '';
+      const pageArg = isSearch ? 1 : Number(action.slice('tg:cons:file:'.length));
+      const page = Number.isFinite(pageArg) && pageArg > 0 ? Math.trunc(pageArg) : 1;
+
+      const rawCons = await kvGet(env, `${TG_CONSULTATIONS_PREFIX}${chatId}`);
+      let allItems: TgConsultationItem[] = [];
+      if (rawCons) {
+        try {
+          allItems = JSON.parse(rawCons) as TgConsultationItem[];
+        } catch {
+          allItems = [];
+        }
+      }
+
+      const filtered = searchQuery
+        ? allItems.filter(
+            (cItem) =>
+              cItem.teacher.toLowerCase().includes(searchQuery) ||
+              cItem.department.toLowerCase().includes(searchQuery) ||
+              cItem.schedule.toLowerCase().includes(searchQuery) ||
+              cItem.room.toLowerCase().includes(searchQuery),
+          )
+        : allItems;
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / CONS_PER_PAGE));
+      const safePage = Math.max(1, Math.min(page, totalPages));
+      const slice = filtered.slice((safePage - 1) * CONS_PER_PAGE, safePage * CONS_PER_PAGE);
+
+      if (allItems.length === 0) {
+        return {
+          text:
+            '🎧 <b>Консультации из файла</b>\n\n' +
+            'Загруженных файлов консультаций пока нет.\n\n' +
+            'Загрузите DOCX-файл графика консультаций на сайте ЕТИС EVOLVED (Меню расписания «⋯» → Консультации) — он автоматически синхронизируется с ботом.',
+          keyboard: consultationsFileKeyboard(1, 1),
+        };
+      }
+
+      if (slice.length === 0) {
+        return {
+          text: `🎧 <b>Консультации из файла</b>\n\nПо запросу «${escapeHtml(searchQuery)}» ничего не найдено.`,
+          keyboard: consultationsFileKeyboard(1, 1),
+        };
+      }
+
+      const title = isSearch
+        ? `🎧 <b>Поиск консультаций:</b> «${escapeHtml(searchQuery)}» (${filtered.length})`
+        : `🎧 <b>Консультации из файла</b> (${safePage}/${totalPages})`;
+      const lines = [title, ''];
+      for (const cItem of slice) {
+        lines.push(`👤 <b>${escapeHtml(cItem.teacher)}</b>`);
+        if (cItem.department) lines.push(`<i>${escapeHtml(cItem.department)}</i>`);
+        const details = [
+          cItem.schedule ? `🕒 ${escapeHtml(cItem.schedule)}` : '',
+          cItem.room ? `🏫 <code>${escapeHtml(cItem.room)}</code>` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ');
+        if (details) lines.push(details);
+        if (cItem.note) lines.push(`📝 <i>${escapeHtml(cItem.note)}</i>`);
+        lines.push('');
+      }
+      if (!isSearch) {
+        lines.push('<i>Поиск: /consultations Фамилия</i>');
+      }
       return {
-        text: formatListHtml('🔔 Проверка обновлений ЕТИС', out.text),
-        keyboard: backToMenuKeyboard(),
+        text: truncateLines(lines),
+        keyboard: consultationsFileKeyboard(safePage, totalPages),
       };
     }
 
@@ -1016,7 +1187,7 @@ export async function runTelegramScheduledReminders(
         text,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
-        reply_markup: { inline_keyboard: dayScheduleKeyboard(0) },
+        reply_markup: { inline_keyboard: quickScheduleMenuKeyboard() },
       });
       if (res.ok) sent += 1;
     }
@@ -1093,7 +1264,7 @@ export async function runTelegramScheduledDigest(
         text: fullText,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
-        reply_markup: { inline_keyboard: dayScheduleKeyboard(dayOffset) },
+        reply_markup: { inline_keyboard: quickScheduleMenuKeyboard() },
       });
       if (res.ok) sent += 1;
     } catch (err) {
@@ -1267,6 +1438,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       }
       await kvDelete(c.env, `${TG_CHAT_PREFIX}${chatId}`);
       await kvDelete(c.env, `${TG_REMINDERS_PREFIX}${chatId}`).catch(() => {});
+      await kvDelete(c.env, `${TG_CONSULTATIONS_PREFIX}${chatId}`).catch(() => {});
       await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         parse_mode: 'HTML',
@@ -1304,7 +1476,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           `Студент: <b>${escapeHtml(verified.record.studentName)}</b>\n` +
           `Токен: <code>${escapeHtml(verified.record.maskedToken)}</code>\n` +
           `Автопродление 24/7: ${verified.record.encryptedCreds ? '✅ включено' : '❌ выключено'}\n` +
-          `Автосводка: <b>${digestLabel(mode)}</b>`,
+          `Сводка: <b>${digestLabel(mode)}</b>`,
         reply_markup: { inline_keyboard: mainMenuKeyboard() },
       });
       return c.json({ ok: true });
@@ -1318,14 +1490,11 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           '<b>Команды бота ЕТИС EVOLVED</b>\n\n' +
           '/start — главное меню\n' +
           '/connect <code>&lt;токен&gt;</code> — привязать токен (из раздела «Внешние сервисы»)\n' +
-          '/today — расписание на сегодня\n' +
-          '/tomorrow — расписание на завтра\n' +
-          '/week [N] — расписание на неделю\n' +
-          '/marks — оценки и баллы КТ\n' +
-          '/announces — объявления деканата\n' +
-          '/messages — сообщения преподавателей\n' +
-          '/updates — проверить изменения в ЕТИС\n' +
-          '/digest — настроить автосводку\n' +
+          '/schedule [N] — расписание на неделю\n' +
+          '/marks — оценки (семестр, сессии, рейтинг)\n' +
+          '/messages — объявления и сообщения\n' +
+          '/consultations [фамилия] — консультации (ЕТИС и из файла)\n' +
+          '/digest — настроить сводку\n' +
           '/reminders — запланированные напоминания\n' +
           '/status — статус подключения\n' +
           '/logout — отвязать аккаунт',
@@ -1335,16 +1504,16 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     }
 
     let action = 'tg:menu';
-    if (text.startsWith('/today')) action = 'tg:day:0';
-    else if (text.startsWith('/tomorrow')) action = 'tg:day:1';
-    else if (text.startsWith('/week')) {
-      const m = text.match(/^\/week(?:@\S+)?\s+(\d+)/);
+    if (text.startsWith('/schedule') || text.startsWith('/week')) {
+      const m = text.match(/^\/(?:schedule|week)(?:@\S+)?\s+(\d+)/);
       action = `tg:week:${m ? Number(m[1]) : 0}`;
     } else if (text.startsWith('/marks')) action = 'tg:marks:current:0';
     else if (text.startsWith('/announces')) action = 'tg:announces:1';
     else if (text.startsWith('/messages')) action = 'tg:messages:1:1';
-    else if (text.startsWith('/updates')) action = 'tg:updates';
-    else if (text.startsWith('/digest')) action = 'tg:digest';
+    else if (text.startsWith('/consultations')) {
+      const q = text.replace(/^\/consultations(?:@\S+)?\s*/i, '').trim();
+      action = q ? `tg:cons:search:${q.slice(0, 64)}` : 'tg:cons:etis:0';
+    } else if (text.startsWith('/digest')) action = 'tg:digest';
     else if (text.startsWith('/reminders')) action = 'tg:reminders';
 
     const result = await runActionForChat(c.env, chatId, action);
@@ -1451,6 +1620,49 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       if (prevRaw) await kvDelete(c.env, remKey);
     } else if (prevRaw !== serialized) {
       await kvPut(c.env, remKey, serialized, { expirationTtl: 60 * 60 * 24 * 60 });
+    }
+
+    return c.json({ ok: true, data: { connected: true, synced: cleaned.length } });
+  });
+
+  app.put('/api/tg/consultations', async (c) => {
+    const session = getCookie(c, SESSION_COOKIE);
+    if (!session) {
+      return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+    }
+    const chatId = await resolveBoundChatIdFromCookies(c);
+    if (!chatId) {
+      return c.json({ ok: true, data: { connected: false, synced: 0 } });
+    }
+
+    const body = await c.req
+      .json<{ consultations?: unknown }>()
+      .catch(() => ({} as { consultations?: unknown }));
+    const rawList = Array.isArray(body.consultations) ? body.consultations : [];
+    const cleaned: TgConsultationItem[] = [];
+
+    for (const entry of rawList) {
+      if (!entry || typeof entry !== 'object') continue;
+      const r = entry as Record<string, unknown>;
+      const teacher = typeof r.teacher === 'string' ? r.teacher.trim().slice(0, 120) : '';
+      const department = typeof r.department === 'string' ? r.department.trim().slice(0, 140) : '';
+      const schedule = typeof r.schedule === 'string' ? r.schedule.trim().slice(0, 180) : '';
+      const room = typeof r.room === 'string' ? r.room.trim().slice(0, 80) : '';
+      const tabName = typeof r.tabName === 'string' ? r.tabName.trim().slice(0, 80) : undefined;
+      const note = typeof r.note === 'string' ? r.note.trim().slice(0, 200) : undefined;
+      if (!teacher && !schedule) continue;
+      cleaned.push({ teacher, department, schedule, room, ...(tabName ? { tabName } : {}), ...(note ? { note } : {}) });
+      if (cleaned.length >= 200) break;
+    }
+
+    const consKey = `${TG_CONSULTATIONS_PREFIX}${chatId}`;
+    const serialized = JSON.stringify(cleaned);
+    const prevRaw = await kvGet(c.env, consKey);
+
+    if (cleaned.length === 0) {
+      if (prevRaw) await kvDelete(c.env, consKey);
+    } else if (prevRaw !== serialized) {
+      await kvPut(c.env, consKey, serialized, { permanent: true });
     }
 
     return c.json({ ok: true, data: { connected: true, synced: cleaned.length } });

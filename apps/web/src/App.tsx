@@ -45,7 +45,9 @@ import {
   keepAliveSession,
   login,
   logout,
+  syncTelegramConsultations,
   syncTelegramReminders,
+  type TelegramConsultationPayload,
   type TelegramReminderPayload,
   onUnauthorized,
   type AppPublicConfig,
@@ -1062,6 +1064,41 @@ export function App() {
       window.clearTimeout(timer);
     };
   }, [authStatus, demoMode, localData.notes]);
+
+  // Автоматическая синхронизация загруженных файлов консультаций с Telegram-ботом
+  const lastTgConsultationsSigRef = useRef<string>('');
+  useEffect(() => {
+    if (authStatus !== 'authenticated' || demoMode) return;
+    let active = true;
+    const hiddenTabs = new Set(localData.consultationTabsHidden ?? []);
+    const payload: TelegramConsultationPayload[] = (localData.consultations ?? [])
+      .filter((c) => c.isActive !== false && !hiddenTabs.has(c.tabName?.trim() || 'Консультации'))
+      .map((c) => ({
+        teacher: c.teacher,
+        department: c.department,
+        schedule: c.schedule,
+        room: c.room,
+        ...(c.tabName ? { tabName: c.tabName } : {}),
+        ...(c.note ? { note: c.note } : {}),
+      }));
+    const sig = JSON.stringify(payload);
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      if (sig === lastTgConsultationsSigRef.current && tgBotConnectedRef.current) return;
+      void fetchTelegramBotStatus().then((st) => {
+        if (!active) return;
+        tgBotConnectedRef.current = st.connected;
+        if (!st.connected) return;
+        if (sig === lastTgConsultationsSigRef.current) return;
+        lastTgConsultationsSigRef.current = sig;
+        void syncTelegramConsultations(payload);
+      });
+    }, 1200);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [authStatus, demoMode, localData.consultations, localData.consultationTabsHidden]);
 
   // Активный таймер напоминаний о дедлайнах дневника (аналог Reborn diary-reminders.js)
   useEffect(() => {

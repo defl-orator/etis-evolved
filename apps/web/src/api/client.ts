@@ -742,3 +742,29 @@ export async function syncTelegramReminders(
     return { connected: false, synced: 0 };
   }
 }
+
+export interface TelegramConsultationPayload {
+  teacher: string;
+  department: string;
+  schedule: string;
+  room: string;
+  tabName?: string;
+  note?: string;
+}
+
+export async function syncTelegramConsultations(
+  consultations: TelegramConsultationPayload[],
+): Promise<{ connected: boolean; synced: number }> {
+  try {
+    return await apiFetch<{ connected: boolean; synced: number }>(
+      '/api/tg/consultations',
+      {
+        method: 'PUT',
+        body: JSON.stringify({ consultations }),
+      },
+      { notifyOnUnauthorized: false },
+    );
+  } catch {
+    return { connected: false, synced: 0 };
+  }
+}
