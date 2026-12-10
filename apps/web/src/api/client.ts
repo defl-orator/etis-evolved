@@ -668,6 +668,71 @@ export function deleteAdminCrash(adminKey: string, id?: string): Promise<CrashRe
   );
 }
 
+export interface UnknownTabSubTab {
+  title: string;
+  href: string;
+}
+
+export interface UnknownTabEntry {
+  id: string;
+  href: string;
+  title: string;
+  sampleRawHrefs: string[];
+  count: number;
+  firstSeen: number;
+  lastSeen: number;
+  platforms: string[];
+  buildTime?: string;
+  hasHtml: boolean;
+  htmlSize?: number;
+  truncated?: boolean;
+  pageTitle?: string;
+  headings?: string[];
+  subTabs?: UnknownTabSubTab[];
+  tablesCount?: number;
+  formsCount?: number;
+  capturedAt?: number;
+  captureError?: string;
+}
+
+export interface UnknownTabHtmlResponse {
+  id: string;
+  href: string;
+  title: string;
+  html: string;
+  htmlSize: number;
+  truncated: boolean;
+  capturedAt: number | null;
+}
+
+export function fetchAdminUnknownTabs(adminKey: string): Promise<UnknownTabEntry[]> {
+  return apiFetch<UnknownTabEntry[]>(
+    '/api/admin/unknown-tabs',
+    { headers: { 'X-Admin-Key': adminKey } },
+    { notifyOnUnauthorized: false },
+  );
+}
+
+export function fetchAdminUnknownTabHtml(
+  adminKey: string,
+  id: string,
+): Promise<UnknownTabHtmlResponse> {
+  return apiFetch<UnknownTabHtmlResponse>(
+    `/api/admin/unknown-tabs/${encodeURIComponent(id)}/html`,
+    { headers: { 'X-Admin-Key': adminKey } },
+    { notifyOnUnauthorized: false },
+  );
+}
+
+export function deleteAdminUnknownTab(adminKey: string, id?: string): Promise<UnknownTabEntry[]> {
+  const path = id ? `/api/admin/unknown-tabs/${encodeURIComponent(id)}` : '/api/admin/unknown-tabs';
+  return apiFetch<UnknownTabEntry[]>(
+    path,
+    { method: 'DELETE', headers: { 'X-Admin-Key': adminKey } },
+    { notifyOnUnauthorized: false },
+  );
+}
+
 export interface AdminUsageStats {
   onlineNow: number;
   landingOpensTotal: number;

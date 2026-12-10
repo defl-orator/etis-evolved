@@ -193,6 +193,91 @@ export async function notifyAdminCrashInTelegram(
   return res.ok;
 }
 
+export async function notifyAdminUnknownTabInTelegram(
+  env: WorkerBindings | undefined,
+  tab: {
+    id: string;
+    title: string;
+    href: string;
+    rawHref?: string;
+    count: number;
+    hasHtml: boolean;
+    htmlSize?: number;
+    tablesCount?: number;
+    formsCount?: number;
+    subTabs?: Array<{ title: string; href: string }>;
+    captureError?: string;
+    platform?: string;
+    buildTime?: string;
+    isNew: boolean;
+    freshlyCaptured: boolean;
+  },
+): Promise<boolean> {
+  const botToken = env?.TELEGRAM_BOT_TOKEN;
+  if (!botToken) return false;
+
+  const adminChatRaw = await kvGet(env, ADMIN_TG_CHAT_KEY);
+  const adminChatId = adminChatRaw ? Number(adminChatRaw) : NaN;
+  if (!Number.isFinite(adminChatId)) return false;
+
+  const cooldownKey = `tab:${tab.id}`;
+  const now = Date.now();
+  const lastSent = adminCrashNotifCooldown.get(cooldownKey) ?? 0;
+  if (!tab.isNew && !tab.freshlyCaptured && now - lastSent < ADMIN_CRASH_COOLDOWN_MS) {
+    return false;
+  }
+  if (adminCrashNotifCooldown.size > 500) {
+    for (const [k, ts] of adminCrashNotifCooldown) {
+      if (now - ts >= ADMIN_CRASH_COOLDOWN_MS) adminCrashNotifCooldown.delete(k);
+    }
+  }
+  adminCrashNotifCooldown.set(cooldownKey, now);
+
+  const lines: string[] = [
+    `🆕 <b>Новая вкладка ЕТИС</b> [<code>×${tab.count}</code>]`,
+    '',
+    `<b>${escapeHtml(tab.title)}</b>`,
+    `🔗 Путь: <code>${escapeHtml(tab.href)}</code>`,
+  ];
+  if (tab.rawHref && tab.rawHref !== tab.href) {
+    lines.push(`📎 Raw: <code>${escapeHtml(tab.rawHref.slice(0, 180))}</code>`);
+  }
+  if (tab.hasHtml) {
+    const kb = tab.htmlSize ? `${(tab.htmlSize / 1024).toFixed(1)} КБ` : 'OK';
+    const metaParts: string[] = [];
+    if (typeof tab.tablesCount === 'number') metaParts.push(`таблиц: ${tab.tablesCount}`);
+    if (typeof tab.formsCount === 'number') metaParts.push(`форм: ${tab.formsCount}`);
+    if (tab.subTabs && tab.subTabs.length > 0) metaParts.push(`подвкладок: ${tab.subTabs.length}`);
+    lines.push(
+      `✅ HTML-снимок сохранён (${kb}${metaParts.length ? ` · ${metaParts.join(', ')}` : ''})`,
+    );
+  } else {
+    lines.push(
+      `⚠️ HTML не снят${tab.captureError ? `: ${escapeHtml(tab.captureError.slice(0, 120))}` : ''}`,
+    );
+  }
+  if (tab.subTabs && tab.subTabs.length > 0) {
+    lines.push(
+      '',
+      '<b>Подвкладки:</b>',
+      ...tab.subTabs
+        .slice(0, 6)
+        .map((st) => `• ${escapeHtml(st.title)} — <code>${escapeHtml(st.href)}</code>`),
+    );
+  }
+  if (tab.platform) lines.push('', `📱 Platform: <code>${escapeHtml(tab.platform)}</code>`);
+  if (tab.buildTime) lines.push(`🛠 Build: <code>${escapeHtml(tab.buildTime)}</code>`);
+  lines.push('', 'Откройте админ-панель → «Вкладки», чтобы посмотреть или скачать HTML.');
+
+  const res = await tgApiCall(botToken, 'sendMessage', {
+    chat_id: adminChatId,
+    text: truncateLines(lines),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  });
+  return res.ok;
+}
+
 /* ==================== КРИПТОГРАФИЯ ПРИВЯЗКИ ==================== */
 
 function bytesToBase64(bytes: Uint8Array): string {

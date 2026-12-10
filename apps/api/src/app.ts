@@ -164,8 +164,10 @@ app.use('/api/*', async (c, next) => {
     rule = { key: `sync-write:${ip}`, limit: 60, windowMs: 60_000 };
   } else if (method === 'GET' && path.startsWith('/api/sync/')) {
     rule = { key: `sync-read:${ip}`, limit: 60, windowMs: 60_000 };
+  } else if (path === '/api/admin/verify') {
+    rule = { key: `admin-verify:${ip}`, limit: 15, windowMs: 10 * 60_000 };
   } else if (path.startsWith('/api/admin/')) {
-    rule = { key: `admin:${ip}`, limit: 15, windowMs: 10 * 60_000 };
+    rule = { key: `admin:${ip}`, limit: 60, windowMs: 10 * 60_000 };
   } else if (method === 'POST' && path.startsWith('/api/telemetry/')) {
     rule = { key: `telemetry:${ip}`, limit: 30, windowMs: 60_000 };
   } else if (method === 'POST' && path === '/api/translate') {

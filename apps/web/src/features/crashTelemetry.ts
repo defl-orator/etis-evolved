@@ -232,12 +232,14 @@ export function initPresenceAndStats(): void {
   });
 }
 
-const REPORTED_NAV_KEY = 'etis_reported_nav_links_v1';
+const REPORTED_NAV_KEY = 'etis_reported_nav_links_v2';
 
 export function reportUnknownNavLinks(
   links: Array<{ title: string; href: string; rawHref?: string }>,
 ): void {
   if (typeof window === 'undefined' || !links.length) return;
+  if (!isCrashReportsEnabled()) return;
+
   let reported: string[] = [];
   try {
     const raw = localStorage.getItem(REPORTED_NAV_KEY);
@@ -250,9 +252,12 @@ export function reportUnknownNavLinks(
   }
   const reportedSet = new Set(reported);
   let changed = false;
+  const platform = detectPlatformSummary();
+  const buildTime = typeof __BUILD_TIME__ !== 'undefined' ? __BUILD_TIME__ : undefined;
 
   for (const link of links) {
     const cleanHref = link.href.split('?')[0].split('#')[0].trim();
+    const cleanRawHref = (link.rawHref || link.href).trim();
     const cleanTitle = link.title.trim();
     if (!cleanHref || !cleanTitle) continue;
     const key = cleanHref.toLowerCase();
@@ -261,11 +266,23 @@ export function reportUnknownNavLinks(
     reportedSet.add(key);
     changed = true;
 
-    reportCrash({
-      kind: 'nav',
-      message: `Новая вкладка ЕТИС: ${cleanTitle} (${cleanHref})`,
-      stack: `href: ${cleanHref}\ntitle: ${cleanTitle}`,
-    });
+    try {
+      void fetch(`${API_BASE}/api/telemetry/unknown-tab`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          title: cleanTitle,
+          href: cleanHref,
+          rawHref: cleanRawHref,
+          platform,
+          buildTime,
+        }),
+        keepalive: true,
+      }).catch(() => {});
+    } catch {
+      // never throw from telemetry
+    }
   }
 
   if (changed) {

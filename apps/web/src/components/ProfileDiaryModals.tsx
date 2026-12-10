@@ -47,8 +47,11 @@ import type { DiaryNote, StudentInfo } from '@etis-pwa/core';
 import {
   createMcpToken,
   deleteAdminCrash,
+  deleteAdminUnknownTab,
   fetchAdminCrashes,
   fetchAdminStats,
+  fetchAdminUnknownTabHtml,
+  fetchAdminUnknownTabs,
   fetchLiveMarks,
   fetchLiveMarksDiploma,
   fetchLiveMarksHistory,
@@ -66,6 +69,7 @@ import {
   type CrashReportEntry,
   type GlobalBroadcastNotification,
   type McpTokenStatus,
+  type UnknownTabEntry,
 } from '../api/client';
 import {
   DEFAULT_SYNC_PREFS,
@@ -425,7 +429,7 @@ export function ProfileModal({
 
   // Админ-панель (разблокируется автоматически по SHA-256 от ключа синхронизации администратора)
   const [isAdmin, setIsAdmin] = useState(false);
-  const [adminTab, setAdminTab] = useState<'versions' | 'notifications' | 'crashes'>('versions');
+  const [adminTab, setAdminTab] = useState<'versions' | 'notifications' | 'crashes' | 'tabs'>('versions');
   const [adminCfg, setAdminCfg] = useState<AppPublicConfig | null>(initialAppConfig ?? null);
   const [adminStats, setAdminStats] = useState<AdminUsageStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
@@ -433,6 +437,12 @@ export function ProfileModal({
   const [crashesLoading, setCrashesLoading] = useState(false);
   const [expandedCrashId, setExpandedCrashId] = useState<string | null>(null);
   const [copiedCrashId, setCopiedCrashId] = useState<string | null>(null);
+  const [adminUnknownTabs, setAdminUnknownTabs] = useState<UnknownTabEntry[]>([]);
+  const [unknownTabsLoading, setUnknownTabsLoading] = useState(false);
+  const [expandedTabId, setExpandedTabId] = useState<string | null>(null);
+  const [tabHtmlCache, setTabHtmlCache] = useState<Record<string, string>>({});
+  const [tabHtmlLoadingId, setTabHtmlLoadingId] = useState<string | null>(null);
+  const [copiedTabId, setCopiedTabId] = useState<string | null>(null);
   const [adminBusy, setAdminBusy] = useState(false);
   const [adminStatus, setAdminStatus] = useState<string | null>(null);
   const [adminError, setAdminError] = useState<string | null>(null);
@@ -486,6 +496,11 @@ export function ProfileModal({
         .then((st) => setAdminStats(st))
         .catch(() => {})
         .finally(() => setStatsLoading(false));
+      setUnknownTabsLoading(true);
+      fetchAdminUnknownTabs(localData.recoveryKey)
+        .then((list) => setAdminUnknownTabs(list))
+        .catch(() => {})
+        .finally(() => setUnknownTabsLoading(false));
     }
   }, [isAdmin, section, adminCfg, localData.recoveryKey]);
 
@@ -2351,6 +2366,16 @@ export function ProfileModal({
                 >
                   Краши{adminCrashes.length > 0 ? ` (${adminCrashes.length})` : ''}
                 </button>
+                {adminTab !== 'crashes' && adminTab !== 'tabs' && (
+                  <span className="tab-sep" />
+                )}
+                <button
+                  type="button"
+                  className={`segment-btn ${adminTab === 'tabs' ? 'active' : ''}`}
+                  onClick={() => setAdminTab('tabs')}
+                >
+                  Вкладки{adminUnknownTabs.length > 0 ? ` (${adminUnknownTabs.length})` : ''}
+                </button>
               </div>
 
               {adminStatus && (
@@ -2818,6 +2843,344 @@ export function ProfileModal({
                                     }}
                                   >
                                     {[cr.stack, cr.componentStack].filter(Boolean).join('\n\n')}
+                                  </pre>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+
+              {adminTab === 'tabs' && (
+                <>
+                  <div className="modal-group-card">
+                    <div className="modal-row">
+                      <div>
+                        <div className="modal-row-title">
+                          Неизвестные вкладки ЕТИС ({adminUnknownTabs.length})
+                        </div>
+                        <div className="modal-row-sub">
+                          Обезличенные HTML-снимки и структура вкладок, которых ещё нет в клиенте
+                        </div>
+                      </div>
+                      <div style={{ display: 'inline-flex', gap: 8, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="btn"
+                          disabled={unknownTabsLoading}
+                          onClick={() => {
+                            setUnknownTabsLoading(true);
+                            fetchAdminUnknownTabs(localData.recoveryKey)
+                              .then((list) => setAdminUnknownTabs(list))
+                              .catch(() => setAdminError('Не удалось обновить список вкладок'))
+                              .finally(() => setUnknownTabsLoading(false));
+                          }}
+                        >
+                          {unknownTabsLoading ? '…' : 'Обновить'}
+                        </button>
+                        {adminUnknownTabs.length > 0 && (
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ color: 'var(--color-red)' }}
+                            disabled={adminBusy}
+                            onClick={async () => {
+                              if (!window.confirm('Удалить все сохранённые неизвестные вкладки и их HTML?')) return;
+                              setAdminBusy(true);
+                              try {
+                                const next = await deleteAdminUnknownTab(localData.recoveryKey);
+                                setAdminUnknownTabs(next);
+                                setTabHtmlCache({});
+                                setExpandedTabId(null);
+                                setAdminStatus('Список вкладок очищен');
+                              } catch {
+                                setAdminError('Не удалось очистить список вкладок');
+                              } finally {
+                                setAdminBusy(false);
+                              }
+                            }}
+                          >
+                            Очистить
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+
+                  {adminUnknownTabs.length === 0 ? (
+                    <div className="modal-group-card">
+                      <div className="modal-row">
+                        <span className="muted" style={{ fontSize: '0.88rem' }}>
+                          {unknownTabsLoading
+                            ? 'Загружаем список вкладок…'
+                            : 'Неизвестных вкладок ЕТИС пока не обнаружено.'}
+                        </span>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="modal-group-card">
+                      {adminUnknownTabs.map((tab) => {
+                        const expanded = expandedTabId === tab.id;
+                        const cachedHtml = tabHtmlCache[tab.id];
+                        const isLoadingHtml = tabHtmlLoadingId === tab.id;
+
+                        const ensureHtml = async (): Promise<string | null> => {
+                          if (!tab.hasHtml) return null;
+                          if (tabHtmlCache[tab.id]) return tabHtmlCache[tab.id];
+                          setTabHtmlLoadingId(tab.id);
+                          try {
+                            const res = await fetchAdminUnknownTabHtml(localData.recoveryKey, tab.id);
+                            setTabHtmlCache((prev) => ({ ...prev, [tab.id]: res.html }));
+                            return res.html;
+                          } catch {
+                            setAdminError('Не удалось загрузить HTML-снимок вкладки');
+                            return null;
+                          } finally {
+                            setTabHtmlLoadingId(null);
+                          }
+                        };
+
+                        const formatDump = (html: string | null) =>
+                          [
+                            `=== Неизвестная вкладка ЕТИС ===`,
+                            `Title: ${tab.title}`,
+                            `Href: ${tab.href}`,
+                            tab.sampleRawHrefs?.length ? `RawHrefs: ${tab.sampleRawHrefs.join(', ')}` : '',
+                            `Count: ${tab.count}`,
+                            tab.pageTitle ? `PageTitle: ${tab.pageTitle}` : '',
+                            typeof tab.tablesCount === 'number' || typeof tab.formsCount === 'number'
+                              ? `Tables: ${tab.tablesCount ?? 0}, Forms: ${tab.formsCount ?? 0}`
+                              : '',
+                            tab.headings?.length ? `Headings: ${tab.headings.join(' | ')}` : '',
+                            tab.subTabs?.length
+                              ? `SubTabs:\n${tab.subTabs.map((s) => `  - ${s.title} (${s.href})`).join('\n')}`
+                              : '',
+                            html ? `\n--- HTML (${tab.htmlSize ?? html.length} chars) ---\n${html}` : '',
+                          ]
+                            .filter(Boolean)
+                            .join('\n');
+
+                        return (
+                          <div
+                            key={tab.id}
+                            className="modal-row"
+                            style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                alignItems: 'flex-start',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                              }}
+                            >
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', marginBottom: 4 }}>
+                                  <span
+                                    className="sync-device-badge"
+                                    style={{
+                                      background: tab.hasHtml
+                                        ? 'rgba(52, 199, 89, 0.14)'
+                                        : 'rgba(255, 149, 0, 0.14)',
+                                      color: tab.hasHtml ? 'var(--color-green)' : '#f59e0b',
+                                      fontSize: '0.72rem',
+                                    }}
+                                  >
+                                    {tab.hasHtml
+                                      ? `HTML · ${((tab.htmlSize ?? 0) / 1024).toFixed(1)} КБ${tab.truncated ? '+' : ''}`
+                                      : 'БЕЗ HTML'}
+                                  </span>
+                                  <span
+                                    className="sync-device-badge"
+                                    style={{
+                                      background: 'var(--color-accent-active)',
+                                      color: 'var(--color-accent-primary)',
+                                      fontSize: '0.72rem',
+                                    }}
+                                  >
+                                    ×{tab.count}
+                                  </span>
+                                  <span className="muted" style={{ fontSize: '0.76rem' }}>
+                                    {formatDeviceDate(tab.lastSeen)}
+                                  </span>
+                                </div>
+
+                                <div
+                                  className="modal-row-title"
+                                  style={{ wordBreak: 'break-word', fontSize: '0.9rem' }}
+                                >
+                                  {tab.title}
+                                </div>
+                                <div
+                                  className="modal-row-sub"
+                                  style={{
+                                    marginTop: 2,
+                                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+                                    fontSize: '0.76rem',
+                                    wordBreak: 'break-all',
+                                  }}
+                                >
+                                  {tab.sampleRawHrefs?.[0] || tab.href}
+                                </div>
+
+                                {(typeof tab.tablesCount === 'number' ||
+                                  typeof tab.formsCount === 'number' ||
+                                  (tab.subTabs && tab.subTabs.length > 0)) && (
+                                  <div className="modal-row-sub" style={{ marginTop: 4 }}>
+                                    {[
+                                      typeof tab.tablesCount === 'number' ? `Таблиц: ${tab.tablesCount}` : '',
+                                      typeof tab.formsCount === 'number' ? `Форм: ${tab.formsCount}` : '',
+                                      tab.subTabs && tab.subTabs.length > 0
+                                        ? `Подвкладок: ${tab.subTabs.length}`
+                                        : '',
+                                    ]
+                                      .filter(Boolean)
+                                      .join(' · ')}
+                                  </div>
+                                )}
+
+                                {tab.subTabs && tab.subTabs.length > 0 && (
+                                  <div
+                                    style={{
+                                      marginTop: 6,
+                                      display: 'flex',
+                                      flexWrap: 'wrap',
+                                      gap: 4,
+                                    }}
+                                  >
+                                    {tab.subTabs.slice(0, 8).map((st, stIdx) => (
+                                      <span
+                                        key={`${st.href}-${stIdx}`}
+                                        style={{
+                                          fontSize: '0.72rem',
+                                          padding: '2px 7px',
+                                          borderRadius: 8,
+                                          background: 'var(--color-highlight)',
+                                          color: 'var(--color-text-secondary)',
+                                        }}
+                                        title={st.href}
+                                      >
+                                        {st.title}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+
+                                {!tab.hasHtml && tab.captureError && (
+                                  <div
+                                    className="modal-row-sub"
+                                    style={{ marginTop: 4, color: 'var(--color-red)' }}
+                                  >
+                                    {tab.captureError}
+                                  </div>
+                                )}
+                              </div>
+
+                              <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                                <button
+                                  type="button"
+                                  className="diary-icon-btn"
+                                  title="Скопировать полный отчёт (метаданные + HTML)"
+                                  disabled={isLoadingHtml}
+                                  onClick={async () => {
+                                    const html = await ensureHtml();
+                                    void navigator.clipboard?.writeText(formatDump(html)).catch(() => {});
+                                    setCopiedTabId(tab.id);
+                                    window.setTimeout(() => setCopiedTabId(null), 1500);
+                                  }}
+                                >
+                                  {copiedTabId === tab.id ? <Check size={15} /> : <Copy size={15} />}
+                                </button>
+                                {tab.hasHtml && (
+                                  <button
+                                    type="button"
+                                    className="diary-icon-btn"
+                                    title="Скачать .html слепок"
+                                    disabled={isLoadingHtml}
+                                    onClick={async () => {
+                                      const html = await ensureHtml();
+                                      if (!html) return;
+                                      const safeName = tab.href.replace(/[^a-z0-9._-]+/gi, '_') || tab.id;
+                                      const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+                                      const url = URL.createObjectURL(blob);
+                                      const a = document.createElement('a');
+                                      a.href = url;
+                                      a.download = `etis-${safeName}.html`;
+                                      document.body.appendChild(a);
+                                      a.click();
+                                      a.remove();
+                                      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+                                    }}
+                                  >
+                                    <DownloadSimple size={15} />
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  className="diary-icon-btn danger"
+                                  title="Отметить поддержанной и удалить"
+                                  disabled={adminBusy}
+                                  onClick={async () => {
+                                    setAdminBusy(true);
+                                    try {
+                                      const next = await deleteAdminUnknownTab(localData.recoveryKey, tab.id);
+                                      setAdminUnknownTabs(next);
+                                      if (expandedTabId === tab.id) setExpandedTabId(null);
+                                    } catch {
+                                      setAdminError('Не удалось удалить вкладку');
+                                    } finally {
+                                      setAdminBusy(false);
+                                    }
+                                  }}
+                                >
+                                  <Trash size={15} />
+                                </button>
+                              </div>
+                            </div>
+
+                            {tab.hasHtml && (
+                              <div>
+                                <button
+                                  type="button"
+                                  className="btn-soft-accent"
+                                  style={{ padding: '4px 10px', fontSize: '0.76rem' }}
+                                  disabled={isLoadingHtml}
+                                  onClick={async () => {
+                                    if (expanded) {
+                                      setExpandedTabId(null);
+                                      return;
+                                    }
+                                    await ensureHtml();
+                                    setExpandedTabId(tab.id);
+                                  }}
+                                >
+                                  {isLoadingHtml
+                                    ? 'Загрузка HTML…'
+                                    : expanded
+                                      ? 'Скрыть HTML'
+                                      : 'Показать HTML-снимок'}
+                                </button>
+                                {expanded && cachedHtml && (
+                                  <pre
+                                    style={{
+                                      marginTop: 8,
+                                      padding: 10,
+                                      borderRadius: 12,
+                                      background: 'var(--color-highlight)',
+                                      fontSize: '0.7rem',
+                                      lineHeight: 1.45,
+                                      maxHeight: 360,
+                                      overflow: 'auto',
+                                      whiteSpace: 'pre-wrap',
+                                      wordBreak: 'break-word',
+                                      color: 'var(--color-text-secondary)',
+                                    }}
+                                  >
+                                    {cachedHtml}
                                   </pre>
                                 )}
                               </div>

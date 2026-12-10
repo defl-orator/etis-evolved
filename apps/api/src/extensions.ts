@@ -1,7 +1,8 @@
 import * as cheerio from 'cheerio';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie } from 'hono/cookie';
-import { notifyAdminCrashInTelegram } from './telegram.ts';
+import { notifyAdminCrashInTelegram, notifyAdminUnknownTabInTelegram } from './telegram.ts';
+import { sanitizeUnknownTabHtml, type UnknownTabEntry } from './unknown-tabs.ts';
 import {
   cutCertificateViewHtml,
   parseAboutPage,
@@ -34,7 +35,7 @@ import {
   type IPair,
   type ITimeTable,
 } from '@etis-pwa/core';
-import { fetchEtisPage, fetchPublicEtisPage, postEtisForm } from './etis-client.ts';
+import { fetchEtisPage, fetchPublicEtisPage, postEtisForm, resolveEtisUrl } from './etis-client.ts';
 import { kvDelete, kvGet, kvPut, sha256Hex, timingSafeEqualHex, type WorkerBindings } from './kv.ts';
 
 export type { WorkerBindings };
@@ -2123,5 +2124,257 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         updatedAt: stats.updatedAt,
       },
     });
+  });
+
+  /* ==================== 11. НЕИЗВЕСТНЫЕ ВКЛАДКИ ЕТИС (ПОЛНЫЙ ОБЕЗЛИЧЕННЫЙ HTML-СНИМОК) ==================== */
+  const UNKNOWN_TABS_KV_KEY = 'admin:unknown_tabs:v1';
+  const UNKNOWN_TAB_HTML_PREFIX = 'admin:unknown_tab_html:';
+  const UNKNOWN_TAB_HTML_REFRESH_MS = 30 * 24 * 60 * 60 * 1000;
+
+  async function readUnknownTabsList(env: WorkerBindings | undefined): Promise<UnknownTabEntry[]> {
+    try {
+      const raw = await kvGet(env, UNKNOWN_TABS_KV_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? (parsed as UnknownTabEntry[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  app.post('/api/telemetry/unknown-tab', async (c) => {
+    const rawText = await c.req.text().catch(() => '');
+    if (!rawText || rawText.length > 4096) {
+      return c.json({ ok: false, error: 'Некорректный размер отчёта' }, 400);
+    }
+
+    let body: Record<string, unknown>;
+    try {
+      body = JSON.parse(rawText) as Record<string, unknown>;
+    } catch {
+      return c.json({ ok: false, error: 'Некорректный JSON' }, 400);
+    }
+
+    const title = String(body.title ?? '').trim().slice(0, 160);
+    const rawHrefInput = String(body.rawHref ?? body.href ?? '').trim().slice(0, 300);
+    const hrefInput = String(body.href ?? rawHrefInput).trim().slice(0, 200);
+    if (!title || !hrefInput) {
+      return c.json({ ok: false, error: 'Не указаны title или href' }, 400);
+    }
+
+    // Жёсткая проверка через resolveEtisUrl — только student.psu.ru/pls/* (защита от SSRF)
+    let resolvedTarget: URL;
+    let resolvedBase: URL;
+    try {
+      resolvedTarget = resolveEtisUrl(rawHrefInput || hrefInput);
+      resolvedBase = resolveEtisUrl(hrefInput.split('?')[0].split('#')[0]);
+    } catch {
+      return c.json({ ok: false, error: 'Разрешены только пути ЕТИС (student.psu.ru/pls/*)' }, 400);
+    }
+
+    const normHref = resolvedBase.pathname
+      .replace(/^\/pls\/stu_cus_et\//i, '')
+      .replace(/^\/+/, '')
+      .trim();
+    if (!normHref || normHref.length > 160) {
+      return c.json({ ok: false, error: 'Некорректный путь вкладки' }, 400);
+    }
+
+    // Убираем чувствительные query-параметры при сохранении образца rawHref
+    const safeRawHref = `${normHref}${resolvedTarget.search}`
+      .replace(
+        /([?&](?:token|key|pass|password|session|cookie|sid|p_session|p_pass)=)[^&\s#]+/gi,
+        '$1[redacted]',
+      )
+      .slice(0, 260);
+
+    const platform = String(body.platform ?? 'Unknown').trim().slice(0, 80);
+    const buildTime = body.buildTime ? String(body.buildTime).trim().slice(0, 40) : undefined;
+    const id = (await sha256Hex(normHref.toLowerCase())).slice(0, 16);
+    const now = Date.now();
+
+    const list = await readUnknownTabsList(c.env);
+    const idx = list.findIndex((item) => item.id === id);
+    const prev = idx >= 0 ? list[idx] : undefined;
+
+    const needsHtmlCapture =
+      !prev ||
+      !prev.hasHtml ||
+      !prev.capturedAt ||
+      now - prev.capturedAt > UNKNOWN_TAB_HTML_REFRESH_MS;
+
+    let hasHtml = prev?.hasHtml ?? false;
+    let htmlSize = prev?.htmlSize;
+    let truncated = prev?.truncated;
+    let pageTitle = prev?.pageTitle;
+    let headings = prev?.headings;
+    let subTabs = prev?.subTabs;
+    let tablesCount = prev?.tablesCount;
+    let formsCount = prev?.formsCount;
+    let capturedAt = prev?.capturedAt;
+    let captureError = prev?.captureError;
+    let freshlyCaptured = false;
+
+    if (needsHtmlCapture) {
+      const session = readSession(c);
+      if (session) {
+        try {
+          const page = await fetchEtisPage(resolvedTarget.toString(), session);
+          if (page.unauthorized) {
+            if (!hasHtml) captureError = 'Сессия ЕТИС истекла при снятии HTML';
+          } else if (!page.html || !page.html.trim()) {
+            if (!hasHtml) captureError = 'ЕТИС вернул пустой ответ';
+          } else {
+            const snap = sanitizeUnknownTabHtml(page.html);
+            await kvPut(c.env, `${UNKNOWN_TAB_HTML_PREFIX}${id}`, snap.html, { permanent: true });
+            hasHtml = true;
+            htmlSize = snap.htmlSize;
+            truncated = snap.truncated;
+            pageTitle = snap.pageTitle;
+            headings = snap.headings;
+            subTabs = snap.subTabs;
+            tablesCount = snap.tablesCount;
+            formsCount = snap.formsCount;
+            capturedAt = now;
+            captureError = undefined;
+            freshlyCaptured = true;
+          }
+        } catch (err) {
+          if (!hasHtml) {
+            captureError =
+              err instanceof Error ? err.message.slice(0, 160) : 'Ошибка загрузки страницы ЕТИС';
+          }
+        }
+      } else if (!hasHtml) {
+        captureError = 'Нет активной cookie-сессии ЕТИС для снятия HTML';
+      }
+    }
+
+    const nextSampleRawHrefs = Array.from(
+      new Set([safeRawHref, ...(prev?.sampleRawHrefs ?? [])].filter(Boolean)),
+    ).slice(0, 5);
+    const nextPlatforms = Array.from(
+      new Set([platform, ...(prev?.platforms ?? [])].filter(Boolean)),
+    ).slice(0, 8);
+
+    const updatedEntry: UnknownTabEntry = {
+      id,
+      href: normHref,
+      title: title || prev?.title || normHref,
+      sampleRawHrefs: nextSampleRawHrefs,
+      count: (prev?.count ?? 0) + 1,
+      firstSeen: prev?.firstSeen ?? now,
+      lastSeen: now,
+      platforms: nextPlatforms,
+      buildTime: buildTime || prev?.buildTime,
+      hasHtml,
+      htmlSize,
+      truncated,
+      pageTitle,
+      headings,
+      subTabs,
+      tablesCount,
+      formsCount,
+      capturedAt,
+      captureError,
+    };
+
+    if (idx >= 0) {
+      list[idx] = updatedEntry;
+    } else {
+      list.unshift(updatedEntry);
+    }
+
+    list.sort((a, b) => b.lastSeen - a.lastSeen);
+    const trimmed = list.slice(0, 60);
+    await kvPut(c.env, UNKNOWN_TABS_KV_KEY, JSON.stringify(trimmed), { permanent: true });
+
+    const notifyPromise = notifyAdminUnknownTabInTelegram(c.env, {
+      id: updatedEntry.id,
+      title: updatedEntry.title,
+      href: updatedEntry.href,
+      rawHref: safeRawHref,
+      count: updatedEntry.count,
+      hasHtml: updatedEntry.hasHtml,
+      htmlSize: updatedEntry.htmlSize,
+      tablesCount: updatedEntry.tablesCount,
+      formsCount: updatedEntry.formsCount,
+      subTabs: updatedEntry.subTabs,
+      captureError: updatedEntry.captureError,
+      platform,
+      buildTime: updatedEntry.buildTime,
+      isNew: idx < 0,
+      freshlyCaptured,
+    }).catch(() => false);
+    try {
+      c.executionCtx.waitUntil(notifyPromise);
+    } catch {
+      await notifyPromise;
+    }
+
+    return c.json({ ok: true, data: { id: updatedEntry.id, hasHtml: updatedEntry.hasHtml } });
+  });
+
+  app.get('/api/admin/unknown-tabs', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    const list = await readUnknownTabsList(c.env);
+    return c.json({ ok: true, data: list });
+  });
+
+  app.get('/api/admin/unknown-tabs/:id/html', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    const id = c.req.param('id');
+    if (!/^[a-f0-9]{16}$/i.test(id)) {
+      return c.json({ ok: false, error: 'Некорректный ID вкладки' }, 400);
+    }
+    const list = await readUnknownTabsList(c.env);
+    const entry = list.find((item) => item.id === id);
+    const html = await kvGet(c.env, `${UNKNOWN_TAB_HTML_PREFIX}${id}`);
+    if (!html) {
+      return c.json({ ok: false, error: 'HTML-снимок для этой вкладки отсутствует' }, 404);
+    }
+    return c.json({
+      ok: true,
+      data: {
+        id,
+        href: entry?.href ?? id,
+        title: entry?.title ?? id,
+        html,
+        htmlSize: entry?.htmlSize ?? html.length,
+        truncated: entry?.truncated ?? false,
+        capturedAt: entry?.capturedAt ?? null,
+      },
+    });
+  });
+
+  app.delete('/api/admin/unknown-tabs', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    const list = await readUnknownTabsList(c.env);
+    await Promise.all(
+      list.map((item) => kvDelete(c.env, `${UNKNOWN_TAB_HTML_PREFIX}${item.id}`).catch(() => {})),
+    );
+    await kvPut(c.env, UNKNOWN_TABS_KV_KEY, '[]', { permanent: true });
+    return c.json({ ok: true, data: [] });
+  });
+
+  app.delete('/api/admin/unknown-tabs/:id', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+    const id = c.req.param('id');
+    if (!/^[a-f0-9]{16}$/i.test(id)) {
+      return c.json({ ok: false, error: 'Некорректный ID вкладки' }, 400);
+    }
+    const list = await readUnknownTabsList(c.env);
+    const next = list.filter((item) => item.id !== id);
+    await kvDelete(c.env, `${UNKNOWN_TAB_HTML_PREFIX}${id}`).catch(() => {});
+    await kvPut(c.env, UNKNOWN_TABS_KV_KEY, JSON.stringify(next), { permanent: true });
+    return c.json({ ok: true, data: next });
   });
 }
