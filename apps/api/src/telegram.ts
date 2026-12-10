@@ -329,7 +329,7 @@ function mainMenuKeyboard(): InlineButton[][] {
       { text: '📊 Оценки', callback_data: 'tg:marks:current:0' },
     ],
     [
-      { text: '✉️ Сообщения', callback_data: 'tg:messages:1:1' },
+      { text: '📢 Объявления', callback_data: 'tg:announces:1:0' },
       { text: '🎧 Консультации', callback_data: 'tg:cons:etis:0' },
     ],
     [
@@ -398,27 +398,40 @@ function marksKeyboard(
   return rows;
 }
 
-function announcesKeyboard(page: number, totalPages: number): InlineButton[][] {
-  const tabRow: InlineButton[] = [
-    { text: '• Объявления', callback_data: 'tg:announces:1' },
-    { text: 'Сообщения', callback_data: 'tg:messages:1:1' },
-  ];
-  const navRow: InlineButton[] = [];
-  if (page > 1) {
-    navRow.push({ text: '◀ Пред.', callback_data: `tg:announces:${page - 1}` });
-  }
-  navRow.push({ text: `${page} / ${totalPages}`, callback_data: `tg:refresh:announces:${page}` });
-  if (page < totalPages) {
-    navRow.push({ text: 'След. ▶', callback_data: `tg:announces:${page + 1}` });
-  }
-  return [
-    tabRow,
-    navRow,
+function announcesKeyboard(
+  page: number,
+  totalPages: number,
+  isTruncated: boolean,
+  expanded: boolean,
+): InlineButton[][] {
+  const rows: InlineButton[][] = [
     [
-      { text: '🔄 Обновить', callback_data: `tg:refresh:announces:${page}` },
-      { text: '🏠 Меню', callback_data: 'tg:menu' },
+      { text: '• Объявления', callback_data: 'tg:announces:1:0' },
+      { text: 'Сообщения', callback_data: 'tg:messages:1:1:0' },
     ],
   ];
+  if (isTruncated || expanded) {
+    rows.push([
+      {
+        text: expanded ? '🔼 Свернуть' : '📖 Показать полностью',
+        callback_data: `tg:announces:${page}:${expanded ? 0 : 1}`,
+      },
+    ]);
+  }
+  const navRow: InlineButton[] = [];
+  if (page > 1) {
+    navRow.push({ text: '◀ Пред.', callback_data: `tg:announces:${page - 1}:0` });
+  }
+  navRow.push({ text: `${page} / ${totalPages}`, callback_data: `tg:refresh:announces:${page}:${expanded ? 1 : 0}` });
+  if (page < totalPages) {
+    navRow.push({ text: 'След. ▶', callback_data: `tg:announces:${page + 1}:0` });
+  }
+  rows.push(navRow);
+  rows.push([
+    { text: '🔄 Обновить', callback_data: `tg:refresh:announces:${page}:${expanded ? 1 : 0}` },
+    { text: '🏠 Меню', callback_data: 'tg:menu' },
+  ]);
+  return rows;
 }
 
 function messagesKeyboard(
@@ -426,37 +439,47 @@ function messagesKeyboard(
   lastEtisPage: number,
   subPage: number,
   totalSubPages: number,
+  isTruncated: boolean,
+  expanded: boolean,
 ): InlineButton[][] {
-  const tabRow: InlineButton[] = [
-    { text: 'Объявления', callback_data: 'tg:announces:1' },
-    { text: '• Сообщения', callback_data: 'tg:messages:1:1' },
+  const rows: InlineButton[][] = [
+    [
+      { text: 'Объявления', callback_data: 'tg:announces:1:0' },
+      { text: '• Сообщения', callback_data: 'tg:messages:1:1:0' },
+    ],
   ];
+  if (isTruncated || expanded) {
+    rows.push([
+      {
+        text: expanded ? '🔼 Свернуть' : '📖 Показать полностью',
+        callback_data: `tg:messages:${etisPage}:${subPage}:${expanded ? 0 : 1}`,
+      },
+    ]);
+  }
   const navRow: InlineButton[] = [];
   if (subPage > 1) {
-    navRow.push({ text: '◀ Пред.', callback_data: `tg:messages:${etisPage}:${subPage - 1}` });
+    navRow.push({ text: '◀ Пред.', callback_data: `tg:messages:${etisPage}:${subPage - 1}:0` });
   } else if (etisPage > 1) {
-    navRow.push({ text: '◀ Пред.', callback_data: `tg:messages:${etisPage - 1}:last` });
+    navRow.push({ text: '◀ Пред.', callback_data: `tg:messages:${etisPage - 1}:last:0` });
   }
 
   navRow.push({
-    text: lastEtisPage > 1 ? `Стр. ${etisPage}.${subPage}` : `${subPage} / ${totalSubPages}`,
-    callback_data: `tg:refresh:messages:${etisPage}:${subPage}`,
+    text: lastEtisPage > 1 ? `Стр. ${etisPage} · ${subPage}/${totalSubPages}` : `${subPage} / ${totalSubPages}`,
+    callback_data: `tg:refresh:messages:${etisPage}:${subPage}:${expanded ? 1 : 0}`,
   });
 
   if (subPage < totalSubPages) {
-    navRow.push({ text: 'След. ▶', callback_data: `tg:messages:${etisPage}:${subPage + 1}` });
+    navRow.push({ text: 'След. ▶', callback_data: `tg:messages:${etisPage}:${subPage + 1}:0` });
   } else if (etisPage < lastEtisPage) {
-    navRow.push({ text: 'След. ▶', callback_data: `tg:messages:${etisPage + 1}:1` });
+    navRow.push({ text: 'След. ▶', callback_data: `tg:messages:${etisPage + 1}:1:0` });
   }
 
-  return [
-    tabRow,
-    navRow,
-    [
-      { text: '🔄 Обновить', callback_data: `tg:refresh:messages:${etisPage}:${subPage}` },
-      { text: '🏠 Меню', callback_data: 'tg:menu' },
-    ],
-  ];
+  rows.push(navRow);
+  rows.push([
+    { text: '🔄 Обновить', callback_data: `tg:refresh:messages:${etisPage}:${subPage}:${expanded ? 1 : 0}` },
+    { text: '🏠 Меню', callback_data: 'tg:menu' },
+  ]);
+  return rows;
 }
 
 function consultationsEtisKeyboard(weekNum: number, minWeek: number, maxWeek: number): InlineButton[][] {
@@ -743,27 +766,48 @@ function formatMarksHtml(
   };
 }
 
+const PREVIEW_TEXT_LIMIT = 260;
+
+function formatBodyPreview(raw: string, expanded: boolean): { body: string; isTruncated: boolean } {
+  const clean = raw.trim();
+  if (!clean) return { body: '', isTruncated: false };
+  if (expanded || clean.length <= PREVIEW_TEXT_LIMIT) {
+    return { body: clean, isTruncated: clean.length > PREVIEW_TEXT_LIMIT };
+  }
+  const cut = clean.slice(0, PREVIEW_TEXT_LIMIT);
+  const lastSpace = cut.lastIndexOf(' ');
+  const shortened = (lastSpace > 160 ? cut.slice(0, lastSpace) : cut).trimEnd();
+  return { body: `${shortened}…`, isTruncated: true };
+}
+
 function formatAnnouncesPageHtml(
   items: Array<{ date: string; subject: string; author?: string; text: string }>,
   page: number,
-): { html: string; page: number; totalPages: number } {
-  const totalPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
+  expanded: boolean,
+): { html: string; page: number; totalPages: number; isTruncated: boolean } {
+  const totalPages = Math.max(1, items.length);
   const safePage = Math.max(1, Math.min(page, totalPages));
-  const slice = items.slice((safePage - 1) * ITEMS_PER_PAGE, safePage * ITEMS_PER_PAGE);
+  const item = items[safePage - 1];
 
-  if (slice.length === 0) {
-    return { html: '📢 <b>Объявления ЕТИС</b>\n\nОбъявлений пока нет.', page: 1, totalPages: 1 };
+  if (!item) {
+    return {
+      html: '📢 <b>Объявления ЕТИС</b>\n\nОбъявлений пока нет.',
+      page: 1,
+      totalPages: 1,
+      isTruncated: false,
+    };
   }
 
-  const lines: string[] = [`📢 <b>Объявления ЕТИС</b> (${safePage}/${totalPages})`, ''];
-  for (const a of slice) {
-    const author = a.author ? ` · <i>${escapeHtml(a.author)}</i>` : '';
-    lines.push(`<b>${escapeHtml(a.subject)}</b>`);
-    lines.push(`<code>${escapeHtml(a.date)}</code>${author}`);
-    if (a.text) lines.push(escapeHtml(a.text));
-    lines.push('');
-  }
-  return { html: truncateLines(lines), page: safePage, totalPages };
+  const author = item.author ? ` · <i>${escapeHtml(item.author)}</i>` : '';
+  const { body, isTruncated } = formatBodyPreview(item.text || '', expanded);
+  const lines: string[] = [
+    `📢 <b>Объявления ЕТИС</b> (${safePage}/${totalPages})`,
+    '',
+    ...(item.subject ? [`<b>${escapeHtml(item.subject)}</b>`] : []),
+    `<code>${escapeHtml(item.date)}</code>${author}`,
+    ...(body ? ['', escapeHtml(body)] : []),
+  ];
+  return { html: truncateLines(lines), page: safePage, totalPages, isTruncated };
 }
 
 function formatMessagesPageHtml(
@@ -771,27 +815,35 @@ function formatMessagesPageHtml(
   etisPage: number,
   lastEtisPage: number,
   subPageRaw: number | 'last',
-): { html: string; subPage: number; totalSubPages: number } {
-  const totalSubPages = Math.max(1, Math.ceil(items.length / ITEMS_PER_PAGE));
+  expanded: boolean,
+): { html: string; subPage: number; totalSubPages: number; isTruncated: boolean } {
+  const totalSubPages = Math.max(1, items.length);
   const subPage =
     subPageRaw === 'last'
       ? totalSubPages
       : Math.max(1, Math.min(subPageRaw, totalSubPages));
-  const slice = items.slice((subPage - 1) * ITEMS_PER_PAGE, subPage * ITEMS_PER_PAGE);
+  const item = items[subPage - 1];
 
-  if (slice.length === 0) {
-    return { html: '✉️ <b>Сообщения от преподавателей</b>\n\nСообщений пока нет.', subPage: 1, totalSubPages: 1 };
+  if (!item) {
+    return {
+      html: '✉️ <b>Сообщения от преподавателей</b>\n\nСообщений пока нет.',
+      subPage: 1,
+      totalSubPages: 1,
+      isTruncated: false,
+    };
   }
 
-  const pageLabel = lastEtisPage > 1 ? `${etisPage}.${subPage}` : `${subPage}/${totalSubPages}`;
-  const lines: string[] = [`✉️ <b>Сообщения преподавателей</b> (${pageLabel})`, ''];
-  for (const m of slice) {
-    lines.push(`<b>${escapeHtml(m.subject)}</b>`);
-    lines.push(`<code>${escapeHtml(m.date)}</code> · 👤 <i>${escapeHtml(m.author)}</i>`);
-    if (m.text) lines.push(escapeHtml(m.text));
-    lines.push('');
-  }
-  return { html: truncateLines(lines), subPage, totalSubPages };
+  const pageLabel =
+    lastEtisPage > 1 ? `стр. ${etisPage}, ${subPage}/${totalSubPages}` : `${subPage}/${totalSubPages}`;
+  const { body, isTruncated } = formatBodyPreview(item.text || '', expanded);
+  const lines: string[] = [
+    `✉️ <b>Сообщения преподавателей</b> (${pageLabel})`,
+    '',
+    ...(item.subject ? [`<b>${escapeHtml(item.subject)}</b>`] : []),
+    `<code>${escapeHtml(item.date)}</code> · 👤 <i>${escapeHtml(item.author)}</i>`,
+    ...(body ? ['', escapeHtml(body)] : []),
+  ];
+  return { html: truncateLines(lines), subPage, totalSubPages, isTruncated };
 }
 
 function formatListHtml(title: string, fallbackText: string): string {
@@ -991,8 +1043,10 @@ async function runActionForChat(
     }
 
     if (action.startsWith('tg:announces:')) {
-      const pageArg = Number(action.slice('tg:announces:'.length));
+      const parts = action.split(':');
+      const pageArg = Number(parts[2] ?? 1);
       const page = Number.isFinite(pageArg) && pageArg > 0 ? Math.trunc(pageArg) : 1;
+      const expanded = parts[3] === '1';
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_announces', {}, env);
       const items = Array.isArray(out.structuredContent?.items)
         ? (out.structuredContent.items as Array<{
@@ -1002,10 +1056,10 @@ async function runActionForChat(
             text: string;
           }>)
         : [];
-      const formatted = formatAnnouncesPageHtml(items, page);
+      const formatted = formatAnnouncesPageHtml(items, page, expanded);
       return saveCache({
         text: formatted.html,
-        keyboard: announcesKeyboard(formatted.page, formatted.totalPages),
+        keyboard: announcesKeyboard(formatted.page, formatted.totalPages, formatted.isTruncated, expanded),
       });
     }
 
@@ -1019,6 +1073,7 @@ async function runActionForChat(
           : Number.isFinite(Number(parts[3])) && Number(parts[3]) > 0
             ? Math.trunc(Number(parts[3]))
             : 1;
+      const expanded = parts[4] === '1';
 
       const out = await executeMcpToolForToken(loaded.rawToken, 'get_messages', { page: etisPage }, env);
       const items = Array.isArray(out.structuredContent?.items)
@@ -1031,10 +1086,17 @@ async function runActionForChat(
         : [];
       const lastEtisPage =
         typeof out.structuredContent?.lastPage === 'number' ? out.structuredContent.lastPage : etisPage;
-      const formatted = formatMessagesPageHtml(items, etisPage, lastEtisPage, subPageRaw);
+      const formatted = formatMessagesPageHtml(items, etisPage, lastEtisPage, subPageRaw, expanded);
       return saveCache({
         text: formatted.html,
-        keyboard: messagesKeyboard(etisPage, lastEtisPage, formatted.subPage, formatted.totalSubPages),
+        keyboard: messagesKeyboard(
+          etisPage,
+          lastEtisPage,
+          formatted.subPage,
+          formatted.totalSubPages,
+          formatted.isTruncated,
+          expanded,
+        ),
       });
     }
 
@@ -1634,8 +1696,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       const m = text.match(/^\/(?:schedule|week)(?:@\S+)?\s+(\d+)/);
       action = `tg:week:${m ? Number(m[1]) : 0}`;
     } else if (text.startsWith('/marks')) action = 'tg:marks:current:0';
-    else if (text.startsWith('/announces')) action = 'tg:announces:1';
-    else if (text.startsWith('/messages')) action = 'tg:messages:1:1';
+    else if (text.startsWith('/announces') || text.startsWith('/messages')) action = 'tg:announces:1:0';
     else if (text.startsWith('/consultations')) {
       const q = text.replace(/^\/consultations(?:@\S+)?\s*/i, '').trim();
       action = q ? `tg:cons:search:${q.slice(0, 64)}` : 'tg:cons:etis:0';

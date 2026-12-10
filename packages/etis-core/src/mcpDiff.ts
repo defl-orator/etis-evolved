@@ -288,11 +288,20 @@ export function diffEtisMcpSnapshots(
     }
   }
 
-  const prevAnnIds = new Set(prev.announces.map((a) => a.id));
-  const newAnnounces = curr.announces.filter((a) => !prevAnnIds.has(a.id));
+  const msgSig = (m: McpSnapshotMessage) =>
+    `${m.date.trim()}|${m.author.trim()}|${m.subject.trim()}`.toLowerCase();
 
-  const prevMsgIds = new Set(prev.messages.map((m) => m.id));
-  const newMessages = curr.messages.filter((m) => !prevMsgIds.has(m.id));
+  const prevAnnSigs = new Set(prev.announces.map(msgSig));
+  const newAnnounces =
+    prev.announces.length === 0 && curr.announces.length > 5
+      ? []
+      : curr.announces.filter((a) => !prevAnnSigs.has(msgSig(a)));
+
+  const prevMsgSigs = new Set(prev.messages.map(msgSig));
+  const newMessages =
+    prev.messages.length === 0 && curr.messages.length > 5
+      ? []
+      : curr.messages.filter((m) => !prevMsgSigs.has(msgSig(m)));
 
   const hasAnyChanges =
     marksChanges.length > 0 ||

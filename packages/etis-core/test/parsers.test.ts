@@ -550,4 +550,33 @@ describe('@etis-pwa/core parsers & helpers', () => {
     assert.equal(diff.hasAnyChanges, false);
     assert.equal(diff.marksChanges.length, 0);
   });
+
+  it('matches announces by stable content signature when a new announce shifts ann-0..ann-N indices', () => {
+    const emptyMarks = { sessionName: '2 семестр', currentSession: 2, latestSession: 2, subjects: [] };
+    const emptyTt = { week: 15, dateRange: '07.12 - 13.12', weekInfo: { first: 1, last: 25, selected: 15 }, days: [] };
+    const prev = buildEtisMcpSnapshot({
+      capturedAt: '2026-12-09T08:00:00.000Z',
+      marks: emptyMarks,
+      timetable: emptyTt,
+      announces: [
+        { id: 'ann-0', date: '01.12.2026', author: 'Деканат', subject: 'Старое 1', text: 'Текст 1' },
+        { id: 'ann-1', date: '20.11.2026', author: 'Деканат', subject: 'Старое 2', text: 'Текст 2' },
+      ],
+      messages: [],
+    });
+    const curr = buildEtisMcpSnapshot({
+      capturedAt: '2026-12-10T08:00:00.000Z',
+      marks: emptyMarks,
+      timetable: emptyTt,
+      announces: [
+        { id: 'ann-0', date: '10.12.2026', author: 'Деканат', subject: 'Новое объявление', text: 'Новое' },
+        { id: 'ann-1', date: '01.12.2026', author: 'Деканат', subject: 'Старое 1', text: 'Текст 1' },
+        { id: 'ann-2', date: '20.11.2026', author: 'Деканат', subject: 'Старое 2', text: 'Текст 2' },
+      ],
+      messages: [],
+    });
+    const diff = diffEtisMcpSnapshots(prev, curr);
+    assert.equal(diff.newAnnounces.length, 1);
+    assert.equal(diff.newAnnounces[0]?.subject, 'Новое объявление');
+  });
 });
