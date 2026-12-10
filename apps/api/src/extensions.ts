@@ -1,6 +1,7 @@
 import * as cheerio from 'cheerio';
 import { Hono } from 'hono';
 import { deleteCookie, getCookie } from 'hono/cookie';
+import { notifyAdminCrashInTelegram } from './telegram.ts';
 import {
   cutCertificateViewHtml,
   parseAboutPage,
@@ -1924,9 +1925,30 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       });
     }
 
+    const savedEntry = idx >= 0 ? list[idx] : list[0];
     list.sort((a, b) => b.lastSeen - a.lastSeen);
     const trimmed = list.slice(0, 80);
     await kvPut(c.env, CRASHES_KV_KEY, JSON.stringify(trimmed), { permanent: true });
+
+    if (savedEntry) {
+      const notifyPromise = notifyAdminCrashInTelegram(c.env, {
+        id: savedEntry.id,
+        kind: savedEntry.kind,
+        message: savedEntry.message,
+        stack: savedEntry.stack,
+        route,
+        platform,
+        buildTime: savedEntry.buildTime,
+        count: savedEntry.count,
+        isNew: idx < 0,
+      }).catch(() => false);
+      try {
+        c.executionCtx.waitUntil(notifyPromise);
+      } catch {
+        await notifyPromise;
+      }
+    }
+
     return c.json({ ok: true });
   });
 

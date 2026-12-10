@@ -369,4 +369,82 @@ describe('Telegram bot webhook (/api/tg/webhook)', () => {
       clearTgSpamStateForTests();
     }
   });
+
+  it('binds admin chat via /admin <key> and sends crash alerts with cooldown', async () => {
+    clearTgSpamStateForTests();
+    const adminKey = 'ABCDE-12345-FGHIJ-67890-KLMNO';
+    const adminHash = await sha256Hex('ABCDE12345FGHIJ67890KLMNO');
+
+    const tgCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      const method = url.split('/').pop() ?? '';
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      tgCalls.push({ method, body });
+      return new Response(JSON.stringify({ ok: true, result: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    }) as typeof fetch;
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN',
+      TELEGRAM_WEBHOOK_SECRET: 'expected-secret',
+      ADMIN_KEY_HASH: adminHash,
+    };
+
+    try {
+      const bindRes = await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 401,
+            message: { message_id: 77, chat: { id: 111222, type: 'private' }, text: `/admin ${adminKey}` },
+          }),
+        },
+        env,
+      );
+      assert.equal(bindRes.status, 200);
+      assert.equal(tgCalls[0]?.method, 'deleteMessage');
+      assert.match(String(tgCalls[1]?.body.text), /Уведомления о крашах/);
+
+      const crashPayload = JSON.stringify({
+        kind: 'runtime',
+        message: 'TypeError: Cannot read properties of undefined',
+        stack: 'TypeError: boom\n    at TimetableView.tsx:42',
+        route: '/app/schedule',
+        platform: 'iOS · Safari · 390×844',
+      });
+
+      const r1 = await app.request(
+        'http://localhost/api/telemetry/crash',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: crashPayload },
+        env,
+      );
+      assert.equal(r1.status, 200);
+
+      // Повторный тот же краш в пределах 10 мин не должен дублировать алерт
+      const r2 = await app.request(
+        'http://localhost/api/telemetry/crash',
+        { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: crashPayload },
+        env,
+      );
+      assert.equal(r2.status, 200);
+
+      const crashAlerts = tgCalls.filter(
+        (c) => c.method === 'sendMessage' && String(c.body.text).includes('Краш ЕТИС EVOLVED'),
+      );
+      assert.equal(crashAlerts.length, 1);
+      assert.match(String(crashAlerts[0]?.body.text), /TimetableView\.tsx:42/);
+    } finally {
+      globalThis.fetch = origFetch;
+      clearTgSpamStateForTests();
+    }
+  });
 });

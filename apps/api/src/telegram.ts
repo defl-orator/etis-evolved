@@ -1,6 +1,14 @@
 import type { Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
-import { kvDelete, kvGet, kvListKeys, kvPut, type WorkerBindings } from './kv.ts';
+import {
+  kvDelete,
+  kvGet,
+  kvListKeys,
+  kvPut,
+  sha256Hex,
+  timingSafeEqualHex,
+  type WorkerBindings,
+} from './kv.ts';
 import { executeMcpToolForToken, verifyMcpToken } from './mcp.ts';
 
 const SESSION_COOKIE = 'etis_session';
@@ -9,6 +17,8 @@ const TG_CHAT_PREFIX = 'tg:chat:';
 const TG_TOKEN_INDEX_PREFIX = 'tg:token:';
 const TG_REMINDERS_PREFIX = 'tg:rem:';
 const TG_CONSULTATIONS_PREFIX = 'tg:cons:';
+const ADMIN_TG_CHAT_KEY = 'admin:tg_chat_id';
+const ADMIN_CRASH_COOLDOWN_MS = 10 * 60_000;
 const TG_CACHE_TTL_MS = 20_000;
 const PERM_TIMEZONE = 'Asia/Yekaterinburg';
 const ITEMS_PER_PAGE = 3;
@@ -83,6 +93,7 @@ interface InlineButton {
 const tgRateBuckets = new Map<string, { count: number; resetAt: number }>();
 const tgWarnCooldown = new Map<number, number>();
 const tgResponseCache = new Map<string, { text: string; keyboard: InlineButton[][]; expiresAt: number }>();
+const adminCrashNotifCooldown = new Map<string, number>();
 
 function checkTgRateLimit(bucketKey: string, limit: number, windowMs: number): boolean {
   const now = Date.now();
@@ -118,6 +129,68 @@ export function clearTgSpamStateForTests() {
   tgRateBuckets.clear();
   tgWarnCooldown.clear();
   tgResponseCache.clear();
+  adminCrashNotifCooldown.clear();
+}
+
+export async function notifyAdminCrashInTelegram(
+  env: WorkerBindings | undefined,
+  crash: {
+    id: string;
+    kind: 'react' | 'runtime' | 'promise' | 'nav';
+    message: string;
+    stack?: string;
+    route?: string;
+    platform?: string;
+    buildTime?: string;
+    count: number;
+    isNew: boolean;
+  },
+): Promise<boolean> {
+  const botToken = env?.TELEGRAM_BOT_TOKEN;
+  if (!botToken) return false;
+
+  const adminChatRaw = await kvGet(env, ADMIN_TG_CHAT_KEY);
+  const adminChatId = adminChatRaw ? Number(adminChatRaw) : NaN;
+  if (!Number.isFinite(adminChatId)) return false;
+
+  const now = Date.now();
+  const lastSent = adminCrashNotifCooldown.get(crash.id) ?? 0;
+  if (!crash.isNew && now - lastSent < ADMIN_CRASH_COOLDOWN_MS) {
+    return false;
+  }
+  if (adminCrashNotifCooldown.size > 500) {
+    for (const [k, ts] of adminCrashNotifCooldown) {
+      if (now - ts >= ADMIN_CRASH_COOLDOWN_MS) adminCrashNotifCooldown.delete(k);
+    }
+  }
+  adminCrashNotifCooldown.set(crash.id, now);
+
+  const kindTag = crash.kind.toUpperCase();
+  const title =
+    crash.kind === 'nav'
+      ? `🆕 <b>Новая вкладка ЕТИС</b> [<code>${kindTag} ×${crash.count}</code>]`
+      : `🚨 <b>Краш ЕТИС EVOLVED</b> [<code>${kindTag} ×${crash.count}</code>]`;
+
+  const lines: string[] = [
+    title,
+    '',
+    `<b>${escapeHtml(crash.message)}</b>`,
+  ];
+  if (crash.route) lines.push(`📍 Route: <code>${escapeHtml(crash.route)}</code>`);
+  if (crash.platform) lines.push(`📱 Platform: <code>${escapeHtml(crash.platform)}</code>`);
+  if (crash.buildTime) lines.push(`🛠 Build: <code>${escapeHtml(crash.buildTime)}</code>`);
+  if (crash.stack) {
+    const stackPreview = crash.stack.split('\n').slice(0, 8).join('\n').slice(0, 900);
+    lines.push('', `<pre>${escapeHtml(stackPreview)}</pre>`);
+  }
+
+  const res = await tgApiCall(botToken, 'sendMessage', {
+    chat_id: adminChatId,
+    text: truncateLines(lines),
+    parse_mode: 'HTML',
+    disable_web_page_preview: true,
+  });
+  return res.ok;
 }
 
 /* ==================== КРИПТОГРАФИЯ ПРИВЯЗКИ ==================== */
@@ -1427,6 +1500,59 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         chat_id: chatId,
         parse_mode: 'HTML',
         text: 'Укажите ваш токен доступа после команды:\n<code>/connect etis_mcp_...</code>\n\nСоздать токен можно в <b>ЕТИС EVOLVED → Профиль → Внешние сервисы</b>.',
+      });
+      return c.json({ ok: true });
+    }
+
+    if (text.startsWith('/admin')) {
+      const arg = text.replace(/^\/admin(?:@\S+)?\s*/i, '').trim();
+      if (arg && arg.toLowerCase() !== 'off') {
+        await tgApiCall(botToken, 'deleteMessage', {
+          chat_id: chatId,
+          message_id: msg.message_id,
+        });
+      }
+
+      if (!checkTgRateLimit(`tg:admin:${chatId}`, 5, 10 * 60_000)) {
+        return c.json({ ok: true });
+      }
+
+      if (arg.toLowerCase() === 'off') {
+        const curAdmin = await kvGet(c.env, ADMIN_TG_CHAT_KEY);
+        if (curAdmin && Number(curAdmin) === chatId) {
+          await kvDelete(c.env, ADMIN_TG_CHAT_KEY);
+          await tgApiCall(botToken, 'sendMessage', {
+            chat_id: chatId,
+            text: '🔕 Уведомления о крашах отключены.',
+          });
+        }
+        return c.json({ ok: true });
+      }
+
+      const expectedHash = c.env?.ADMIN_KEY_HASH?.trim();
+      const normKey = arg.replace(/[^A-Z0-9]/gi, '').toUpperCase();
+      if (!expectedHash || !normKey) {
+        await tgApiCall(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: '❌ Неверный админ-ключ.',
+        });
+        return c.json({ ok: true });
+      }
+
+      const incomingHash = await sha256Hex(normKey);
+      if (!timingSafeEqualHex(incomingHash, expectedHash)) {
+        await tgApiCall(botToken, 'sendMessage', {
+          chat_id: chatId,
+          text: '❌ Неверный админ-ключ.',
+        });
+        return c.json({ ok: true });
+      }
+
+      await kvPut(c.env, ADMIN_TG_CHAT_KEY, String(chatId), { permanent: true });
+      await tgApiCall(botToken, 'sendMessage', {
+        chat_id: chatId,
+        parse_mode: 'HTML',
+        text: '✅ <b>Уведомления о крашах и новых вкладках ЕТИС включены</b> для этого чата.\n\nСообщение с ключом удалено. Отключить: <code>/admin off</code>.',
       });
       return c.json({ ok: true });
     }
