@@ -1726,9 +1726,16 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   const getDefaultAppConfig = (): AppPublicConfig => ({
-    currentVersion: '1.0.1',
+    currentVersion: '1.0.2',
     updatedAt: Date.now(),
     versions: [
+      {
+        id: 'v-1-0-2',
+        version: '1.0.2',
+        date: '2026-12-12',
+        title: 'Консультации в Telegram и фиксы вкладок',
+        notes: 'В Telegram-бот добавлены консультации (из ЕТИС и загруженного файла) и динамические кнопки в сводках по реальным изменениям. Пофикшены вкладки, уведомления о новых объявлениях и снятие индикатора непрочитанных.',
+      },
       {
         id: 'v-1-0-1',
         version: '1.0.1',

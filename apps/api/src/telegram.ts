@@ -637,6 +637,53 @@ function backToMenuKeyboard(): InlineButton[][] {
   return [[{ text: '🏠 Меню', callback_data: 'tg:menu' }]];
 }
 
+export interface DigestDiffLike {
+  hasAnyChanges?: boolean;
+  isFirstBaseline?: boolean;
+  termChanged?: boolean;
+  marksChanges?: unknown[];
+  scheduleChanges?: unknown[];
+  newAnnounces?: unknown[];
+  newMessages?: unknown[];
+}
+
+export function buildDigestResultKeyboard(diff?: DigestDiffLike): InlineButton[][] {
+  const menuBtn: InlineButton = { text: '🏠 Меню', callback_data: 'tg:menu' };
+  if (!diff || !diff.hasAnyChanges || diff.isFirstBaseline) {
+    return [[menuBtn]];
+  }
+
+  const actionBtns: InlineButton[] = [];
+  if ((diff.marksChanges && diff.marksChanges.length > 0) || diff.termChanged) {
+    actionBtns.push({ text: '📊 Оценки', callback_data: 'tg:marks:current:0' });
+  }
+  if (diff.scheduleChanges && diff.scheduleChanges.length > 0) {
+    actionBtns.push({ text: '🗓 Расписание', callback_data: 'tg:week:0' });
+  }
+  if (diff.newAnnounces && diff.newAnnounces.length > 0) {
+    actionBtns.push({ text: '📢 Объявления', callback_data: 'tg:announces:1:0' });
+  }
+  if (diff.newMessages && diff.newMessages.length > 0) {
+    actionBtns.push({ text: '💬 Сообщения', callback_data: 'tg:messages:1:1:0' });
+  }
+
+  if (actionBtns.length === 0) {
+    return [[menuBtn]];
+  }
+
+  const rows: InlineButton[][] = [];
+  for (let i = 0; i < actionBtns.length; i += 2) {
+    rows.push(actionBtns.slice(i, i + 2));
+  }
+  const lastRow = rows[rows.length - 1];
+  if (lastRow && lastRow.length === 1) {
+    lastRow.push(menuBtn);
+  } else {
+    rows.push([menuBtn]);
+  }
+  return rows;
+}
+
 /* ==================== ФОРМАТИРОВАНИЕ ДАННЫХ ЕТИС ==================== */
 
 interface EtisPairShape {
@@ -1470,9 +1517,7 @@ export async function runTelegramScheduledDigest(
         ? formatDayHtml(dayOut.structuredContent, dayOut.text)
         : escapeHtml(dayOut.text);
 
-      const diff = updOut.structuredContent?.diff as
-        | { hasAnyChanges?: boolean; isFirstBaseline?: boolean }
-        | undefined;
+      const diff = updOut.structuredContent?.diff as DigestDiffLike | undefined;
       const updatesBlock =
         diff && diff.hasAnyChanges && !diff.isFirstBaseline
           ? `\n\n🔔 <b>Что изменилось:</b>\n${escapeHtml(updOut.text)}`
@@ -1484,7 +1529,7 @@ export async function runTelegramScheduledDigest(
         text: fullText,
         parse_mode: 'HTML',
         disable_web_page_preview: true,
-        reply_markup: { inline_keyboard: quickScheduleMenuKeyboard() },
+        reply_markup: { inline_keyboard: buildDigestResultKeyboard(diff) },
       });
       if (res.ok) sent += 1;
     } catch (err) {

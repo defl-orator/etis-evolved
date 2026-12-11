@@ -674,7 +674,7 @@ export function ProfileModal({
     e.preventDefault();
     if (!notifCategory.trim() || !notifBody.trim()) return;
     const base: AppPublicConfig = adminCfg ?? {
-      currentVersion: '1.0.1',
+      currentVersion: '1.0.2',
       updatedAt: Date.now(),
       versions: [],
       notifications: [],
@@ -2405,7 +2405,7 @@ export function ProfileModal({
                         </div>
                       </div>
                       <span className="sync-device-badge" style={{ fontSize: '0.82rem' }}>
-                        v{adminCfg?.currentVersion || '1.0.1'}
+                        v{adminCfg?.currentVersion || '1.0.2'}
                       </span>
                     </div>
                   </div>

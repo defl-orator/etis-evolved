@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { app } from '../src/app.ts';
 import { kvPut, sha256Hex } from '../src/kv.ts';
 import {
+  buildDigestResultKeyboard,
   clearTgSpamStateForTests,
   decryptTgToken,
   encryptTgToken,
@@ -446,5 +447,67 @@ describe('Telegram bot webhook (/api/tg/webhook)', () => {
       globalThis.fetch = origFetch;
       clearTgSpamStateForTests();
     }
+  });
+
+  it('builds dynamic digest keyboard based on detected changes with Menu always present', () => {
+    // Без изменений — только Меню
+    assert.deepEqual(buildDigestResultKeyboard({ hasAnyChanges: false }), [
+      [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
+    ]);
+    assert.deepEqual(buildDigestResultKeyboard({ hasAnyChanges: true, isFirstBaseline: true }), [
+      [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
+    ]);
+
+    // 1 изменение (оценки) — Оценки + Меню в одном ряду
+    assert.deepEqual(
+      buildDigestResultKeyboard({
+        hasAnyChanges: true,
+        marksChanges: [{ subject: 'Алгебра' }],
+      }),
+      [
+        [
+          { text: '📊 Оценки', callback_data: 'tg:marks:current:0' },
+          { text: '🏠 Меню', callback_data: 'tg:menu' },
+        ],
+      ],
+    );
+
+    // 2 изменения (расписание + объявления) — 2 кнопки в ряду, Меню снизу
+    assert.deepEqual(
+      buildDigestResultKeyboard({
+        hasAnyChanges: true,
+        scheduleChanges: [{ subject: 'Физика' }],
+        newAnnounces: [{ subject: 'Новость' }],
+      }),
+      [
+        [
+          { text: '🗓 Расписание', callback_data: 'tg:week:0' },
+          { text: '📢 Объявления', callback_data: 'tg:announces:1:0' },
+        ],
+        [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
+      ],
+    );
+
+    // Все 4 изменения — 2×2 + Меню снизу
+    assert.deepEqual(
+      buildDigestResultKeyboard({
+        hasAnyChanges: true,
+        marksChanges: [{}],
+        scheduleChanges: [{}],
+        newAnnounces: [{}],
+        newMessages: [{}],
+      }),
+      [
+        [
+          { text: '📊 Оценки', callback_data: 'tg:marks:current:0' },
+          { text: '🗓 Расписание', callback_data: 'tg:week:0' },
+        ],
+        [
+          { text: '📢 Объявления', callback_data: 'tg:announces:1:0' },
+          { text: '💬 Сообщения', callback_data: 'tg:messages:1:1:0' },
+        ],
+        [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
+      ],
+    );
   });
 });
