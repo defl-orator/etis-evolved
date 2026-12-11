@@ -350,6 +350,51 @@ export function SectionsView({
   const [showOriginalMap, setShowOriginalMap] = useState<Record<string, boolean>>({});
   const [query, setQuery] = useState('');
 
+  // Локально запоминаем просмотренные посты (объявления/сообщения), чтобы красная точка убиралась после просмотра
+  const SEEN_FEED_STORAGE_KEY = 'etis_seen_feed_items_v1';
+  const getFeedSig = (m: IMessage): string =>
+    `${(m.date || '').trim()}|${(m.author || '').trim()}|${(m.subject || '').trim()}|${(m.text || '').trim().slice(0, 100)}`.toLowerCase();
+
+  const [seenFeedSigs, setSeenFeedSigs] = useState<Set<string>>(() => {
+    if (typeof window === 'undefined') return new Set();
+    try {
+      const raw = localStorage.getItem(SEEN_FEED_STORAGE_KEY);
+      if (!raw) return new Set();
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed) ? new Set(parsed.map(String)) : new Set();
+    } catch {
+      return new Set();
+    }
+  });
+
+  useEffect(() => {
+    if (demoMode) return;
+    if (page !== 'announces' && page !== 'messages') return;
+    const list = page === 'announces' ? announces : (messagesPage?.items ?? []);
+    const unreadSigs = list.filter((m) => m.unread).map(getFeedSig);
+    if (unreadSigs.length === 0) return;
+
+    const markAllSeen = () => {
+      setSeenFeedSigs((prev) => {
+        const missing = unreadSigs.filter((s) => !prev.has(s));
+        if (missing.length === 0) return prev;
+        const nextArr = [...Array.from(prev), ...missing].slice(-250);
+        try {
+          localStorage.setItem(SEEN_FEED_STORAGE_KEY, JSON.stringify(nextArr));
+        } catch {
+          // ignore
+        }
+        return new Set(nextArr);
+      });
+    };
+
+    const timer = window.setTimeout(markAllSeen, 3000);
+    return () => {
+      window.clearTimeout(timer);
+      markAllSeen();
+    };
+  }, [page, announces, messagesPage, demoMode]);
+
   const translatableFeedTexts = useMemo(() => {
     const out: string[] = [];
     const list = page === 'announces' ? announces : page === 'messages' ? (messagesPage?.items ?? []) : [];
@@ -1610,7 +1655,7 @@ export function SectionsView({
                     </button>
                   )}
                   {m.date && <span className="announce-date">{m.date}</span>}
-                  {m.unread && <span className="msg-unread-dot" />}
+                  {m.unread && !seenFeedSigs.has(getFeedSig(m)) && <span className="msg-unread-dot" />}
                   <button
                     type="button"
                     className="announce-action-icon-btn"

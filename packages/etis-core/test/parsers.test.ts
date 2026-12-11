@@ -7,6 +7,7 @@ import {
   formatAppDocumentTitle,
   getAppRoutePath,
   inferActualWeekFromTimetable,
+  parseAnnounces,
   parseBlankFormsPage,
   parseEduStandardPage,
   parseFeedbackPage,
@@ -578,5 +579,50 @@ describe('@etis-pwa/core parsers & helpers', () => {
     const diff = diffEtisMcpSnapshots(prev, curr);
     assert.equal(diff.newAnnounces.length, 1);
     assert.equal(diff.newAnnounces[0]?.subject, 'Новое объявление');
+  });
+
+  it('keeps stable announce IDs when a new announce is prepended and does not treat .answ as unread', () => {
+    const oldHtml = `
+      <div class="span9">
+        <ul class="answ">
+          <li><font color="#808080">01.12.2026 10:00</font> <b>Старое объявление 1</b></li>
+          <li>Текст первого объявления</li>
+        </ul>
+        <ul class="unread">
+          <li><font color="#808080">20.11.2026 09:00</font> <b>Старое объявление 2</b></li>
+          <li>Текст второго объявления</li>
+        </ul>
+      </div>
+    `;
+    const newHtml = `
+      <div class="span9">
+        <ul class="unread">
+          <li><font color="#808080">11.12.2026 14:00</font> <b>Свежее объявление</b></li>
+          <li>Текст нового объявления</li>
+        </ul>
+        <ul class="answ">
+          <li><font color="#808080">01.12.2026 10:00</font> <b>Старое объявление 1</b></li>
+          <li>Текст первого объявления</li>
+        </ul>
+        <ul>
+          <li><font color="#808080">20.11.2026 09:00</font> <b>Старое объявление 2</b></li>
+          <li>Текст второго объявления</li>
+        </ul>
+      </div>
+    `;
+
+    const before = parseAnnounces(oldHtml);
+    const after = parseAnnounces(newHtml);
+
+    assert.equal(before.length, 2);
+    assert.equal(before[0]?.unread, false); // .answ не считается непрочитанным
+    assert.equal(before[1]?.unread, true);  // .unread считается непрочитанным
+
+    assert.equal(after.length, 3);
+    assert.equal(after[0]?.subject, 'Свежее объявление');
+    assert.equal(after[1]?.id, before[0]?.id);
+    assert.equal(after[2]?.id, before[1]?.id);
+    assert.notEqual(after[0]?.id, before[0]?.id);
+    assert.notEqual(after[0]?.id, before[1]?.id);
   });
 });

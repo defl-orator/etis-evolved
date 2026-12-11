@@ -931,25 +931,36 @@ export function App() {
   });
 
   // Детектор новых объявлений и сообщений от преподавателей (notifyAnnounces)
+  const feedMessageSig = (m: IMessage): string =>
+    `${(m.date || '').trim()}|${(m.author || '').trim()}|${(m.subject || '').trim()}|${(m.text || '').trim().slice(0, 100)}`.toLowerCase();
+
   useEffect(() => {
     if (!announcesQuery.data || demoMode) return;
-    const ids = new Set(announcesQuery.data.map((a) => a.id));
+    const sigs = new Set(announcesQuery.data.map(feedMessageSig));
     if (prevAnnounceIdsRef.current) {
-      const fresh = announcesQuery.data.filter((a) => !prevAnnounceIdsRef.current!.has(a.id));
+      const prev = prevAnnounceIdsRef.current;
+      const fresh =
+        prev.size === 0 && announcesQuery.data.length > 5
+          ? []
+          : announcesQuery.data.filter((a) => !prev.has(feedMessageSig(a)));
       if (fresh.length > 0 && localData.settings.notifyAnnounces) {
         const first = fresh[0];
         const title = fresh.length === 1 ? 'Новое объявление в ЕТИС' : `Новые объявления (${fresh.length})`;
-        const sub = first.subject || first.author;
-        emitPush(title, sub, 'info', { system: true, tag: `ann-${first.id}` });
+        const firstHeadline =
+          first.subject?.trim() ||
+          first.paragraphs?.[0]?.trim().slice(0, 90) ||
+          first.text?.trim().slice(0, 90) ||
+          first.author;
+        emitPush(title, firstHeadline, 'info', { system: true, tag: `ann-${first.id}` });
         setLocalData((cur) => ({
           ...cur,
           notificationsHistory: [
             {
               id: `ann-${Date.now()}`,
               title: 'Объявление',
-              subject: first.subject || title,
-              body: first.author ? `От: ${first.author}` : sub,
-              subtitle: sub,
+              subject: firstHeadline || title,
+              body: first.author ? `От: ${first.author}` : firstHeadline,
+              subtitle: firstHeadline,
               type: 'info' as const,
               icon: 'campaign',
               targetUrl: '#announces',
@@ -961,15 +972,19 @@ export function App() {
         }));
       }
     }
-    prevAnnounceIdsRef.current = ids;
+    prevAnnounceIdsRef.current = sigs;
   }, [announcesQuery.data, demoMode, localData.settings.notifyAnnounces]);
 
   useEffect(() => {
     if (!messagesQuery.data || demoMode || messagesPageNum !== 1) return;
     const msgs = messagesQuery.data.items;
-    const ids = new Set(msgs.map((m) => m.id));
+    const sigs = new Set(msgs.map(feedMessageSig));
     if (prevMessageIdsRef.current) {
-      const fresh = msgs.filter((m) => !prevMessageIdsRef.current!.has(m.id));
+      const prev = prevMessageIdsRef.current;
+      const fresh =
+        prev.size === 0 && msgs.length > 5
+          ? []
+          : msgs.filter((m) => !prev.has(feedMessageSig(m)));
       if (fresh.length > 0 && localData.settings.notifyAnnounces) {
         const first = fresh[0];
         const title = fresh.length === 1 ? `Новое сообщение от ${first.author}` : `Новые сообщения (${fresh.length})`;
@@ -995,7 +1010,7 @@ export function App() {
         }));
       }
     }
-    prevMessageIdsRef.current = ids;
+    prevMessageIdsRef.current = sigs;
   }, [messagesQuery.data, messagesPageNum, demoMode, localData.settings.notifyAnnounces]);
 
   // Автоматическая синхронизация напоминаний о парах/дедлайнах с Telegram-ботом

@@ -60,18 +60,35 @@ function extractParagraphs($: cheerio.CheerioAPI, el: cheerio.Cheerio<any>): str
     .filter((p) => p.length > 0);
 }
 
+function stableShortHash(input: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i += 1) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function makeUniqueStableId(prefix: string, seed: string, used: Map<string, number>): string {
+  const base = `${prefix}-${stableShortHash(seed.toLowerCase())}`;
+  const seen = used.get(base) ?? 0;
+  used.set(base, seen + 1);
+  return seen === 0 ? base : `${base}-${seen + 1}`;
+}
+
 /**
  * Парсер объявлений (/pls/stu_cus_et/stu.announce и stu_ann.announces) — точно как в ETIS Reborn announce.js.
  */
 export function parseAnnounces(html: string): IMessage[] {
   const $ = cheerio.load(html);
   const announces: IMessage[] = [];
+  const usedIds = new Map<string, number>();
   const root = $('.span9').last().length ? $('.span9').last() : $('body');
 
   const items = root.children('ul');
   const targets = items.length ? items : root.find('.msg, .announce');
 
-  targets.each((idx, el) => {
+  targets.each((_, el) => {
     const box = $(el);
     const attachments: IAttachment[] = [];
     box.find('a').each((_, aEl) => {
@@ -156,16 +173,25 @@ export function parseAnnounces(html: string): IMessage[] {
       }
     }
 
+    const finalAuthor = author || 'Администрация / Деканат';
+    const finalSubject = subject || '';
+    const finalText = paragraphs.join('\n\n') || rawAllText;
+    const stableId = makeUniqueStableId(
+      'ann',
+      `${formattedDate}|${finalAuthor}|${finalSubject}|${finalText.slice(0, 140)}`,
+      usedIds,
+    );
+
     announces.push({
-      id: `ann-${idx}`,
-      author: author || 'Администрация / Деканат',
+      id: stableId,
+      author: finalAuthor,
       role: 'Деканат / Администрация',
       date: formattedDate,
-      subject: subject || '',
+      subject: finalSubject,
       paragraphs: paragraphs.length > 0 ? paragraphs : [rawAllText],
-      text: paragraphs.join('\n\n') || rawAllText,
+      text: finalText,
       attachments: attachments.length > 0 ? attachments : undefined,
-      unread: box.hasClass('answ') || box.hasClass('unread'),
+      unread: box.hasClass('unread'),
     });
   });
 
@@ -183,6 +209,7 @@ export function parseMessagesPage(html: string): IMessagesPage {
 
   const navMsgs = $('.nav.msg');
   const items: IMessage[] = [];
+  const usedMsgIds = new Map<string, number>();
 
   if (navMsgs.length > 0) {
     navMsgs.each((idx, el) => {
@@ -248,17 +275,26 @@ export function parseMessagesPage(html: string): IMessagesPage {
         .filter(Boolean);
 
       const text = paragraphs.join('\n\n');
+      const finalAuthor = author || 'Преподаватель';
+      const finalSubject = subject || (author ? `Сообщение от ${author}` : 'Сообщение');
+      const stableMsgId = messageID
+        ? `msg-${messageID}`
+        : makeUniqueStableId(
+            'msg',
+            `${date}|${finalAuthor}|${finalSubject}|${text.slice(0, 140)}`,
+            usedMsgIds,
+          );
       items.push({
-        id: messageID ? `msg-${messageID}` : `msg-${idx}`,
-        author: author || 'Преподаватель',
+        id: stableMsgId,
+        author: finalAuthor,
         role: 'Сообщение преподавателя',
         date,
-        subject: subject || (author ? `Сообщение от ${author}` : 'Сообщение'),
+        subject: finalSubject,
         theme,
         paragraphs: paragraphs.length > 0 ? paragraphs : [text],
         text,
         attachments: attachments.length > 0 ? attachments : undefined,
-        unread: box.hasClass('unread') || box.hasClass('answ'),
+        unread: box.hasClass('unread'),
         answerID,
         messageID,
         replies: [],
@@ -273,7 +309,7 @@ export function parseMessagesPage(html: string): IMessagesPage {
   const blocks = root.find('.msg, .message, ul');
   const targets = blocks.length ? blocks : root.find('table.common tr');
 
-  targets.each((idx, el) => {
+  targets.each((_, el) => {
     const row = $(el);
     if (row.find('th').length > 0) return;
 
@@ -297,16 +333,26 @@ export function parseMessagesPage(html: string): IMessagesPage {
     const text = paragraphs.join('\n\n');
     if (!text && !author) return;
 
+    const finalAuthor = author || 'Преподаватель';
+    const finalSubject =
+      clean(row.find('h4, .theme').first().text()) ||
+      (author ? `Сообщение от ${author}` : 'Сообщение');
+    const stableMsgId = makeUniqueStableId(
+      'msg',
+      `${date}|${finalAuthor}|${finalSubject}|${text.slice(0, 140)}`,
+      usedMsgIds,
+    );
+
     items.push({
-      id: `msg-${idx}`,
-      author: author || 'Преподаватель',
+      id: stableMsgId,
+      author: finalAuthor,
       role: 'Сообщение преподавателя',
       date,
-      subject: clean(row.find('h4, .theme').first().text()) || (author ? `Сообщение от ${author}` : 'Сообщение'),
+      subject: finalSubject,
       paragraphs: paragraphs.length > 0 ? paragraphs : [text],
       text,
       attachments: attachments.length > 0 ? attachments : undefined,
-      unread: row.hasClass('unread') || row.hasClass('answ'),
+      unread: row.hasClass('unread'),
     });
   });
 
