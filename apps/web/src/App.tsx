@@ -2053,10 +2053,7 @@ export function App() {
     );
   }
 
-  const dedupedNotificationsHistory = useMemo(
-    () => dedupeNotifications(localData.notificationsHistory ?? []),
-    [localData.notificationsHistory],
-  );
+  const dedupedNotificationsHistory = dedupeNotifications(localData.notificationsHistory ?? []);
   // Красная точка у колокольчика НЕ должна загораться от новых объявлений и оценок
   const unreadHistoryCount = dedupedNotificationsHistory.filter((n) => {
     if (n.read) return false;
