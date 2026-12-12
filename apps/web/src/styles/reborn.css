@@ -1257,6 +1257,13 @@ textarea {
   gap: 6px;
 }
 
+.modal-sidebar-divider {
+  height: 1px;
+  background: var(--color-divider);
+  margin: 8px 10px;
+  flex-shrink: 0;
+}
+
 .modal-sidebar-title {
   font-size: 1.52rem;
   font-weight: 800;
@@ -2957,6 +2964,11 @@ textarea {
     overflow: hidden;
     gap: 0;
     box-shadow: var(--shadow-main);
+    flex-shrink: 0;
+  }
+
+  .modal-sidebar-divider {
+    display: none;
   }
 
   .modal-nav-btn,

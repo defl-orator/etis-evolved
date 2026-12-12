@@ -924,12 +924,33 @@ export function App() {
     },
     initialData: () => {
       if (demoMode) return buildDemoTimetable(selectedWeek ?? 12);
-      const cached =
-        selectedWeek !== undefined
-          ? readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>(`week:${selectedWeek}`)
-          : (readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>('week:current') ??
-            readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>('week:latest'));
-      return cached?.data;
+      if (selectedWeek !== undefined) {
+        return readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>(`week:${selectedWeek}`)?.data;
+      }
+      const cachedCur =
+        readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>('week:current') ??
+        readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>('week:latest');
+      if (!cachedCur?.data?.timetable) return undefined;
+
+      // Проверяем, не устарел ли кэш week:current (например, началась новая неделя) —
+      // иначе в первую секунду мигнут пары и консультации с прошлой недели
+      const inferredWeek = inferActualWeekFromTimetable(cachedCur.data.timetable);
+      if (inferredWeek !== undefined && inferredWeek !== cachedCur.data.timetable.week) {
+        const actualCached = readOfflineCache<{ timetable: ITimeTable; student: StudentInfo }>(
+          `week:${inferredWeek}`,
+        );
+        if (actualCached?.data) return actualCached.data;
+        if (typeof navigator !== 'undefined' && navigator.onLine) return undefined;
+      }
+      if (
+        inferredWeek === undefined &&
+        Date.now() - cachedCur.updatedAt > 6 * 24 * 60 * 60 * 1000 &&
+        typeof navigator !== 'undefined' &&
+        navigator.onLine
+      ) {
+        return undefined;
+      }
+      return cachedCur.data;
     },
     initialDataUpdatedAt: () => {
       if (demoMode) return Date.now();

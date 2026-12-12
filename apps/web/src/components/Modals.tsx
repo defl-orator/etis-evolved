@@ -377,25 +377,29 @@ export function SettingsModal({
               <X size={21} />
             </button>
           </div>
+          {profileNavItems.length > 0 && (
+            <>
+              <div className="modal-sidebar-list">
+                {profileNavItems.map((item) => {
+                  const active = section === item.id && !subView;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className={`modal-nav-btn ${active ? 'active' : ''}`}
+                      onClick={() => selectSection(item.id)}
+                    >
+                      <span className="modal-nav-icon">{item.icon(active && !mobileAtRoot)}</span>
+                      <span className="modal-nav-label">{item.label}</span>
+                      <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="modal-sidebar-divider" />
+            </>
+          )}
           <div className="modal-sidebar-list">
-            {profileNavItems.map((item) => {
-              const active = section === item.id && !subView;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={`modal-nav-btn ${active ? 'active' : ''}`}
-                  onClick={() => selectSection(item.id)}
-                >
-                  <span className="modal-nav-icon">{item.icon(active && !mobileAtRoot)}</span>
-                  <span className="modal-nav-label">{item.label}</span>
-                  <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
-                </button>
-              );
-            })}
-            {profileNavItems.length > 0 && (
-              <div className="sidebar-divider" style={{ margin: '6px 10px' }} />
-            )}
             {navItems.map((item) => {
               const active = section === item.id && !subView;
               return (
