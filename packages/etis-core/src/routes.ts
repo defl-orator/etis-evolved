@@ -146,6 +146,10 @@ export const APP_ROUTES: AppRouteMeta[] = [
     title: 'Настройки',
     kind: 'modal',
     subRoutes: [
+      { id: 'profile', slug: 'profile', title: 'Мой профиль — Настройки', aliases: ['me'] },
+      { id: 'data', slug: 'data', title: 'Мои данные — Настройки' },
+      { id: 'mcp', slug: 'mcp', title: 'Внешние сервисы — Настройки' },
+      { id: 'admin', slug: 'admin', title: 'Админ-панель — Настройки' },
       { id: 'general', slug: 'general', title: 'Общие — Настройки' },
       { id: 'timetable', slug: 'timetable', title: 'Расписание — Настройки', aliases: ['schedule'] },
       { id: 'marks', slug: 'marks', title: 'Оценки — Настройки' },

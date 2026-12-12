@@ -85,7 +85,13 @@ import {
 } from './features/demoData';
 import { emitPush, subscribePush, type PushToast } from './features/push';
 import { reportUnknownNavLinks } from './features/crashTelemetry';
-import { getLastCloudSyncTs, pullCloudSync, pushCloudSync } from './features/cloudSync';
+import {
+  dedupeNotifications,
+  getLastCloudSyncTs,
+  mergeNotifications,
+  pullCloudSync,
+  pushCloudSync,
+} from './features/cloudSync';
 import { LoginPage } from './components/LoginPage';
 import type { GlobalSearchItem } from './components/GlobalSearchModal';
 import { Sidebar, type PageId } from './components/Sidebar';
@@ -155,9 +161,6 @@ const AudienceTimetableModal = lazy(() =>
 );
 const DiaryModal = lazy(() =>
   import('./components/ProfileDiaryModals').then((m) => ({ default: m.DiaryModal })),
-);
-const ProfileModal = lazy(() =>
-  import('./components/ProfileDiaryModals').then((m) => ({ default: m.ProfileModal })),
 );
 const ReauthModal = lazy(() =>
   import('./components/ReauthModal').then((m) => ({ default: m.ReauthModal })),
@@ -271,15 +274,15 @@ export function App() {
       ? (resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null)
       : null,
   );
-  const [settingsOpen, setSettingsOpen] = useState(() => initialRoute?.id === 'settings');
-  const [profileOpen, setProfileOpen] = useState(() => initialRoute?.id === 'profile');
+  const [settingsOpen, setSettingsOpen] = useState(
+    () => initialRoute?.id === 'settings' || initialRoute?.id === 'profile',
+  );
   const [diaryOpen, setDiaryOpen] = useState(() => initialRoute?.id === 'diary');
   const [modalSubTab, setModalSubTab] = useState<string | null>(() => {
-    if (
-      initialRoute?.id === 'settings' ||
-      initialRoute?.id === 'profile' ||
-      initialRoute?.id === 'diary'
-    ) {
+    if (initialRoute?.id === 'profile') {
+      return resolveAppSubRouteFromPath(window.location.pathname)?.id ?? 'profile';
+    }
+    if (initialRoute?.id === 'settings' || initialRoute?.id === 'diary') {
       return resolveAppSubRouteFromPath(window.location.pathname)?.id ?? null;
     }
     return null;
@@ -347,10 +350,6 @@ export function App() {
       const subMeta = getAppSubRouteMeta('settings', modalSubTab);
       nextPath = getAppRoutePath('settings', subMeta?.id ?? null);
       titleSection = subMeta?.title ?? 'Настройки';
-    } else if (profileOpen) {
-      const subMeta = getAppSubRouteMeta('profile', modalSubTab);
-      nextPath = getAppRoutePath('profile', subMeta?.id ?? null);
-      titleSection = subMeta?.title ?? 'Профиль';
     } else if (diaryOpen) {
       const subMeta = getAppSubRouteMeta('diary', modalSubTab);
       nextPath = getAppRoutePath('diary', subMeta?.id ?? null);
@@ -420,7 +419,6 @@ export function App() {
     loadingPhrase,
     guestSearchOpen,
     settingsOpen,
-    profileOpen,
     diaryOpen,
     modalSubTab,
     notificationsOpen,
@@ -458,8 +456,7 @@ export function App() {
         return;
       }
 
-      setSettingsOpen(route?.id === 'settings');
-      setProfileOpen(route?.id === 'profile');
+      setSettingsOpen(route?.id === 'settings' || route?.id === 'profile');
       setDiaryOpen(route?.id === 'diary');
       setNotificationsOpen(route?.id === 'notifications');
       setSearchOpen(route?.id === 'search');
@@ -470,7 +467,9 @@ export function App() {
         setMobileDrawerOpen(false);
         setMobileFolderId(null);
       }
-      if (route?.id === 'settings' || route?.id === 'profile' || route?.id === 'diary') {
+      if (route?.id === 'profile') {
+        setModalSubTab(subRoute?.id ?? 'profile');
+      } else if (route?.id === 'settings' || route?.id === 'diary') {
         setModalSubTab(subRoute?.id ?? null);
       } else {
         setModalSubTab(null);
@@ -592,7 +591,10 @@ export function App() {
             if (additions.length === 0) return cur;
             return {
               ...cur,
-              notificationsHistory: [...additions, ...(cur.notificationsHistory ?? [])].slice(0, 40),
+              notificationsHistory: dedupeNotifications([
+                ...additions,
+                ...(cur.notificationsHistory ?? []),
+              ]),
             };
           });
           // Показываем верхнюю всплывающую карточку для последнего глобального уведомления
@@ -699,10 +701,24 @@ export function App() {
           setLocalData((prev) => ({
             ...prev,
             ...res.payload!,
+            notificationsHistory: mergeNotifications(
+              prev.notificationsHistory ?? [],
+              res.payload!.notificationsHistory ?? [],
+            ),
             usedEncryption: true,
           }));
         } else if (lastLocalMutTs > (res.updatedAt ?? 0) && navigator.onLine) {
-          void pushCloudSync(localData)
+          const mergedLocal =
+            res.exists && res.payload?.notificationsHistory
+              ? {
+                  ...localData,
+                  notificationsHistory: mergeNotifications(
+                    localData.notificationsHistory ?? [],
+                    res.payload.notificationsHistory,
+                  ),
+                }
+              : localData;
+          void pushCloudSync(mergedLocal)
             .then((pushRes) => {
               try {
                 localStorage.removeItem(LOCAL_MUT_KEY);
@@ -714,9 +730,23 @@ export function App() {
                 ...prev,
                 syncMeta: pushRes.syncMeta,
                 cloudCounts: pushRes.cloudCounts,
+                notificationsHistory: mergeNotifications(
+                  prev.notificationsHistory ?? [],
+                  pushRes.notificationsHistory ?? [],
+                ),
               }));
             })
             .catch(() => {});
+        } else if (res.exists && res.payload?.notificationsHistory?.length) {
+          // Даже если timestamp облака не новее, всё равно сливаем историю уведомлений и статусы прочтения
+          skipNextAutoPushRef.current = true;
+          setLocalData((prev) => ({
+            ...prev,
+            notificationsHistory: mergeNotifications(
+              prev.notificationsHistory ?? [],
+              res.payload!.notificationsHistory ?? [],
+            ),
+          }));
         }
       })
       .catch(() => {
@@ -757,12 +787,50 @@ export function App() {
             ...prev,
             syncMeta: res.syncMeta,
             cloudCounts: res.cloudCounts,
+            notificationsHistory: mergeNotifications(
+              prev.notificationsHistory ?? [],
+              res.notificationsHistory ?? [],
+            ),
           }));
         })
         .catch(() => {});
     }, 900);
     return () => window.clearTimeout(timer);
   }, [authStatus, demoMode, localData]);
+
+  // Тихая подтяжка уведомлений из облака при возвращении на вкладку (не чаще раза в 60 сек)
+  const lastNotifPullAtRef = useRef(0);
+  useEffect(() => {
+    if (
+      authStatus !== 'authenticated' ||
+      demoMode ||
+      !localData.syncEnabled ||
+      !localData.recoveryKey.trim()
+    ) {
+      return;
+    }
+    const syncNotifsFromCloud = () => {
+      if (document.visibilityState !== 'visible' || !navigator.onLine) return;
+      const now = Date.now();
+      if (now - lastNotifPullAtRef.current < 60_000) return;
+      lastNotifPullAtRef.current = now;
+      void pullCloudSync(localData.recoveryKey, localData)
+        .then((res) => {
+          if (!res.exists || !res.payload?.notificationsHistory?.length) return;
+          skipNextAutoPushRef.current = true;
+          setLocalData((prev) => ({
+            ...prev,
+            notificationsHistory: mergeNotifications(
+              prev.notificationsHistory ?? [],
+              res.payload!.notificationsHistory ?? [],
+            ),
+          }));
+        })
+        .catch(() => {});
+    };
+    document.addEventListener('visibilitychange', syncNotifsFromCloud);
+    return () => document.removeEventListener('visibilitychange', syncNotifsFromCloud);
+  }, [authStatus, demoMode, localData.syncEnabled, localData.recoveryKey]);
 
   // Трекер времени использования (1-в-1 с Reborn time_spent)
   useEffect(() => {
@@ -801,7 +869,8 @@ export function App() {
           setTimetableModal((prev) => (prev === 'consultations' ? null : 'consultations'));
         } else if (code === 'Digit6' || (e.shiftKey && code === 'KeyP')) {
           e.preventDefault();
-          setProfileOpen((prev) => !prev);
+          setModalSubTab('profile');
+          setSettingsOpen(true);
         } else if (code === 'Digit7' || (e.shiftKey && code === 'KeyN')) {
           e.preventDefault();
           setNotificationsOpen((prev) => !prev);
@@ -814,7 +883,6 @@ export function App() {
         setReauthOpen(false);
         setSearchOpen(false);
         setSettingsOpen(false);
-        setProfileOpen(false);
         setDiaryOpen(false);
         setNotificationsOpen(false);
         setGuestSearchOpen(false);
@@ -899,7 +967,7 @@ export function App() {
     },
     initialData: () =>
       demoMode ? DEMO_HISTORY : readOfflineCache<ISemesterHistory[]>('marks-history')?.data,
-    enabled: isAuth && (activePage === 'marks' || profileOpen || searchOpen),
+    enabled: isAuth && (activePage === 'marks' || settingsOpen || searchOpen),
   });
 
   const messagesQuery = useQuery({
@@ -954,9 +1022,9 @@ export function App() {
         emitPush(title, firstHeadline, 'info', { system: true, tag: `ann-${first.id}` });
         setLocalData((cur) => ({
           ...cur,
-          notificationsHistory: [
+          notificationsHistory: dedupeNotifications([
             {
-              id: `ann-${Date.now()}`,
+              id: `ann-${first.id}`,
               title: 'Объявление',
               subject: firstHeadline || title,
               body: first.author ? `От: ${first.author}` : firstHeadline,
@@ -968,7 +1036,7 @@ export function App() {
               read: false,
             },
             ...(cur.notificationsHistory ?? []),
-          ].slice(0, 40),
+          ]),
         }));
       }
     }
@@ -992,9 +1060,9 @@ export function App() {
         emitPush(title, sub, 'info', { system: true, tag: `msg-${first.id}` });
         setLocalData((cur) => ({
           ...cur,
-          notificationsHistory: [
+          notificationsHistory: dedupeNotifications([
             {
-              id: `msg-${Date.now()}`,
+              id: `msg-${first.id}`,
               title: 'Сообщение',
               subject: first.author,
               body: sub,
@@ -1006,7 +1074,7 @@ export function App() {
               read: false,
             },
             ...(cur.notificationsHistory ?? []),
-          ].slice(0, 40),
+          ]),
         }));
       }
     }
@@ -1167,9 +1235,9 @@ export function App() {
           });
           setLocalData((cur) => ({
             ...cur,
-            notificationsHistory: [
+            notificationsHistory: dedupeNotifications([
               {
-                id: `rem-${note.id}-${Date.now()}`,
+                id: `rem-${note.id}`,
                 title: pushTitle,
                 subject: note.subject,
                 body: note.text,
@@ -1181,7 +1249,7 @@ export function App() {
                 read: false,
               },
               ...(cur.notificationsHistory ?? []),
-            ].slice(0, 40),
+            ]),
           }));
         }
       }
@@ -1215,22 +1283,29 @@ export function App() {
     const prev = prevMarksSignatureRef.current.get(semKey);
     if (prev !== undefined && prev !== sig) {
       if (localData.settings.notifyMarks) {
+        let sigHash = 0x811c9dc5;
+        for (let i = 0; i < sig.length; i += 1) {
+          sigHash ^= sig.charCodeAt(i);
+          sigHash = Math.imul(sigHash, 0x01000193);
+        }
+        const marksNotifId = `marks-${semKey}-${(sigHash >>> 0).toString(36)}`;
         emitPush('Обновились баллы в семестре', 'Проверьте вкладку «Мои оценки»', 'info', {
           system: true,
           tag: `marks-${semKey}`,
         });
         setLocalData((cur) => ({
           ...cur,
-          notificationsHistory: [
+          notificationsHistory: dedupeNotifications([
             {
-              id: `marks-${Date.now()}`,
+              id: marksNotifId,
               title: 'Обновились баллы в семестре',
               subtitle: `Семестр ${semKey}`,
+              targetUrl: '#marks',
               timestamp: Date.now(),
               read: false,
             },
             ...(cur.notificationsHistory ?? []),
-          ].slice(0, 40),
+          ]),
         }));
       }
     }
@@ -1978,7 +2053,22 @@ export function App() {
     );
   }
 
-  const unreadHistoryCount = (localData.notificationsHistory ?? []).filter((n) => !n.read).length;
+  const dedupedNotificationsHistory = useMemo(
+    () => dedupeNotifications(localData.notificationsHistory ?? []),
+    [localData.notificationsHistory],
+  );
+  // Красная точка у колокольчика НЕ должна загораться от новых объявлений и оценок
+  const unreadHistoryCount = dedupedNotificationsHistory.filter((n) => {
+    if (n.read) return false;
+    const isAnnounceOrMarks =
+      n.id.startsWith('ann-') ||
+      n.id.startsWith('marks-') ||
+      n.targetUrl === '#announces' ||
+      n.targetUrl === '#marks' ||
+      n.title === 'Объявление' ||
+      n.title === 'Обновились баллы в семестре';
+    return !isAnnounceOrMarks;
+  }).length;
   const unreadCount = unreadHistoryCount;
 
   const activePairNote = activePair
@@ -2021,22 +2111,19 @@ export function App() {
         onOpenSettings={(fromDrawer) => {
           setModalFromDrawer(Boolean(fromDrawer));
           setModalSubTab(null);
-          setProfileOpen(false);
           setDiaryOpen(false);
           setSettingsOpen(true);
         }}
         onOpenProfile={(fromDrawer) => {
           setModalFromDrawer(Boolean(fromDrawer));
-          setModalSubTab(null);
-          setSettingsOpen(false);
+          setModalSubTab('profile');
           setDiaryOpen(false);
-          setProfileOpen(true);
+          setSettingsOpen(true);
         }}
         onOpenDiary={(fromDrawer) => {
           setModalFromDrawer(Boolean(fromDrawer));
           setModalSubTab(null);
           setSettingsOpen(false);
-          setProfileOpen(false);
           setDiaryOpen(true);
         }}
         onOpenLogin={() => {
@@ -2055,11 +2142,10 @@ export function App() {
         mobileFolderId={mobileFolderId}
         onChangeMobileFolder={setMobileFolderId}
         activeModal={
-          settingsOpen ? 'settings' : profileOpen ? 'profile' : diaryOpen ? 'diary' : null
+          settingsOpen ? 'settings' : diaryOpen ? 'diary' : null
         }
         onCloseActiveModal={() => {
           setSettingsOpen(false);
-          setProfileOpen(false);
           setDiaryOpen(false);
           setModalSubTab(null);
           setModalFromDrawer(false);
@@ -2329,6 +2415,33 @@ export function App() {
         <SettingsModal
           localData={localData}
           appConfig={appConfig}
+          profileProps={{
+            student,
+            localData,
+            marksCount: (historyQuery.data ?? []).reduce((acc, s) => acc + s.grades.length, 0),
+            overallGpa,
+            appConfig,
+            demoMode,
+            weekRange: timetable
+              ? { first: timetable.weekInfo.first, last: timetable.weekInfo.last }
+              : undefined,
+            onAppConfigUpdated: setAppConfig,
+            onClearNotes: () => setLocalData((prev) => ({ ...prev, notes: [] })),
+            onClearCustomPairs: () => setLocalData((prev) => ({ ...prev, customPairs: [] })),
+            onToggleSync: (enabled) =>
+              setLocalData((prev) => ({
+                ...prev,
+                syncEnabled: enabled,
+                recoveryKey: enabled ? prev.recoveryKey || generateRecoveryKey() : '',
+                cloudCounts: enabled ? prev.cloudCounts : {},
+              })),
+            onUpdateSyncPrefs: updateSyncPrefs,
+            onRegenerateKey: () =>
+              setLocalData((prev) => ({ ...prev, recoveryKey: generateRecoveryKey() })),
+            onMarkEncrypted: () =>
+              setLocalData((prev) => ({ ...prev, usedEncryption: true })),
+            onRestoreData: (restored) => setLocalData(restored),
+          }}
           initialSection={
             activePage === 'timetable'
               ? 'timetable'
@@ -2355,56 +2468,6 @@ export function App() {
           }
           onClose={() => {
             setSettingsOpen(false);
-            setModalFromDrawer(false);
-          }}
-        />
-      )}
-
-      {profileOpen && (
-        <ProfileModal
-          student={student}
-          localData={localData}
-          marksCount={(historyQuery.data ?? []).reduce((acc, s) => acc + s.grades.length, 0)}
-          overallGpa={overallGpa}
-          appConfig={appConfig}
-          demoMode={demoMode}
-          weekRange={
-            timetable
-              ? { first: timetable.weekInfo.first, last: timetable.weekInfo.last }
-              : undefined
-          }
-          onAppConfigUpdated={setAppConfig}
-          onClearNotes={() => setLocalData((prev) => ({ ...prev, notes: [] }))}
-          onClearCustomPairs={() => setLocalData((prev) => ({ ...prev, customPairs: [] }))}
-          onToggleSync={(enabled) =>
-            setLocalData((prev) => ({
-              ...prev,
-              syncEnabled: enabled,
-              recoveryKey: enabled ? prev.recoveryKey || generateRecoveryKey() : '',
-              cloudCounts: enabled ? prev.cloudCounts : {},
-            }))
-          }
-          onUpdateSyncPrefs={updateSyncPrefs}
-          onRegenerateKey={() =>
-            setLocalData((prev) => ({ ...prev, recoveryKey: generateRecoveryKey() }))
-          }
-          onMarkEncrypted={() =>
-            setLocalData((prev) => ({ ...prev, usedEncryption: true }))
-          }
-          onRestoreData={(restored) => setLocalData(restored)}
-          activeSubTab={modalSubTab}
-          onSubTabChange={setModalSubTab}
-          onBackToDrawer={
-            modalFromDrawer
-              ? () => {
-                  setProfileOpen(false);
-                  setModalFromDrawer(false);
-                  setMobileDrawerOpen(true);
-                }
-              : undefined
-          }
-          onClose={() => {
-            setProfileOpen(false);
             setModalFromDrawer(false);
           }}
         />
@@ -2468,11 +2531,11 @@ export function App() {
 
       {notificationsOpen && (
         <NotificationsModal
-          notifications={localData.notificationsHistory ?? []}
+          notifications={dedupedNotificationsHistory}
           onMarkAllRead={() =>
             setLocalData((cur) => ({
               ...cur,
-              notificationsHistory: (cur.notificationsHistory ?? []).map((n) => ({
+              notificationsHistory: dedupeNotifications(cur.notificationsHistory ?? []).map((n) => ({
                 ...n,
                 read: true,
               })),

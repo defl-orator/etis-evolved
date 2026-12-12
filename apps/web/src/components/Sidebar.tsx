@@ -343,7 +343,7 @@ export function Sidebar({
     }
   }, [mobileDrawerOpen]);
 
-  const { t, formatPersonName } = useI18n();
+  const { lang, t, formatPersonName } = useI18n();
   const hasMenuInfo =
     !demoMode && Array.isArray(student?.availablePages) && student.availablePages.length > 0;
   const hasPeSlots = !hasMenuInfo || student!.availablePages!.includes('pe-slots');
@@ -413,8 +413,8 @@ export function Sidebar({
       icon: <IdentificationBadge size={20} weight="regular" />,
       showStudentCard: true,
       items: [
-        { id: 'change-password', label: 'Password', icon: (a) => <Key size={21} weight={a ? 'fill' : 'regular'} /> },
-        { id: 'change-email', label: 'Email', icon: (a) => <At size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'change-password', label: lang === 'ru' ? 'Пароль' : 'Password', icon: (a) => <Key size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'change-email', label: lang === 'ru' ? 'Почта' : 'Email', icon: (a) => <At size={21} weight={a ? 'fill' : 'regular'} /> },
         { id: 'personal-records', label: t('nav.personalRecords'), icon: (a) => <IdentificationCard size={21} weight={a ? 'fill' : 'regular'} /> },
       ],
     },
@@ -626,12 +626,6 @@ export function Sidebar({
         </span>
         <span>Настройки</span>
       </button>
-      <button className="sidebar-nav-item" onClick={() => onOpenProfile(false)}>
-        <span className="sidebar-nav-icon">
-          <UserCircle size={22} weight="regular" />
-        </span>
-        <span>Профиль</span>
-      </button>
       <button className="sidebar-nav-item" onClick={() => onOpenDiary(false)}>
         <span className="sidebar-nav-icon">
           <BookOpenText size={22} weight="regular" />
@@ -811,7 +805,7 @@ export function Sidebar({
           })}
         </div>
 
-        {/* Группа 3: Настройки, Профиль, Дневник */}
+        {/* Группа 3: Настройки и Дневник (Профиль встроен в Настройки) */}
         <div className="mobile-sheet-group">
           <button
             type="button"
@@ -822,17 +816,6 @@ export function Sidebar({
           >
             <Gear size={22} />
             <span>Настройки</span>
-            <CaretRight size={16} color="var(--color-text-muted)" />
-          </button>
-          <button
-            type="button"
-            className="mobile-sheet-row"
-            onClick={() => {
-              onOpenProfile(true);
-            }}
-          >
-            <UserCircle size={22} />
-            <span>Профиль</span>
             <CaretRight size={16} color="var(--color-text-muted)" />
           </button>
           <button

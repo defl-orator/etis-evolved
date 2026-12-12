@@ -332,26 +332,71 @@ function safeJson<T>(raw: string | undefined, fallback: T): T {
   }
 }
 
-function mergeNotifications(
+const NOTIF_DEDUP_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+
+function notifContentKey(n: NotificationHistoryItem): string {
+  const title = (n.title || '').trim().toLowerCase();
+  const subject = (n.subject || '').trim().toLowerCase();
+  const body = (n.body || n.subtitle || '').trim().toLowerCase();
+  const target = (n.targetUrl || '').trim().toLowerCase();
+  return `${title}|${subject}|${body}|${target}`;
+}
+
+export function dedupeNotifications(
+  list: NotificationHistoryItem[] = [],
+): NotificationHistoryItem[] {
+  const sorted = [...list]
+    .filter((n): n is NotificationHistoryItem => Boolean(n && n.id))
+    .sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+
+  const result: NotificationHistoryItem[] = [];
+  const byId = new Map<string, number>();
+
+  for (const item of sorted) {
+    const idIdx = byId.get(item.id);
+    if (idIdx !== undefined) {
+      const prev = result[idIdx];
+      result[idIdx] = {
+        ...prev,
+        read: Boolean(prev.read || item.read),
+        timestamp: Math.max(prev.timestamp || 0, item.timestamp || 0),
+      };
+      continue;
+    }
+
+    const key = notifContentKey(item);
+    const contentIdx =
+      key !== '|||'
+        ? result.findIndex(
+            (existing) =>
+              notifContentKey(existing) === key &&
+              Math.abs((existing.timestamp || 0) - (item.timestamp || 0)) <= NOTIF_DEDUP_WINDOW_MS,
+          )
+        : -1;
+
+    if (contentIdx >= 0) {
+      const prev = result[contentIdx];
+      result[contentIdx] = {
+        ...prev,
+        read: Boolean(prev.read || item.read),
+        timestamp: Math.max(prev.timestamp || 0, item.timestamp || 0),
+      };
+      byId.set(item.id, contentIdx);
+      continue;
+    }
+
+    byId.set(item.id, result.length);
+    result.push(item);
+  }
+
+  return result.slice(0, 40);
+}
+
+export function mergeNotifications(
   localList: NotificationHistoryItem[] = [],
   cloudList: NotificationHistoryItem[] = [],
 ): NotificationHistoryItem[] {
-  const localMap = new Map(localList.map((n) => [n.id, n]));
-  const seen = new Set<string>();
-  const merged: NotificationHistoryItem[] = [];
-  for (const c of cloudList) {
-    if (!c?.id) continue;
-    const l = localMap.get(c.id);
-    merged.push({ ...c, read: Boolean(c.read || l?.read) });
-    seen.add(c.id);
-  }
-  for (const l of localList) {
-    if (!l?.id || seen.has(l.id)) continue;
-    merged.push(l);
-    seen.add(l.id);
-  }
-  merged.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
-  return merged.slice(0, 40);
+  return dedupeNotifications([...cloudList, ...localList]);
 }
 
 function formatGpaDisplay(raw?: string | null): string {
@@ -1064,6 +1109,7 @@ export async function pushCloudSync(
   provider: 'reborn' | 'evolved';
   syncMeta: SyncMeta;
   cloudCounts: CloudSyncCounts;
+  notificationsHistory: NotificationHistoryItem[];
 }> {
   if (isRebornMasterKey(data.recoveryKey)) {
     const vaultId = await rebornVaultId(data.recoveryKey);
@@ -1122,13 +1168,24 @@ export async function pushCloudSync(
     setLastCloudSyncTs(ts);
     const syncMeta = safeJson<SyncMeta>(mergedPlain.sync_meta, registerDeviceInMeta(data.syncMeta));
     const cloudCounts = computeCloudCountsFromRebornPlain(mergedPlain, data.settings);
-    return { updatedAt: ts, provider: 'reborn', syncMeta, cloudCounts };
+    const mergedNotifs = safeJson<NotificationHistoryItem[]>(
+      mergedPlain.notifications_history,
+      dedupeNotifications(data.notificationsHistory ?? []),
+    );
+    return {
+      updatedAt: ts,
+      provider: 'reborn',
+      syncMeta,
+      cloudCounts,
+      notificationsHistory: mergedNotifs,
+    };
   }
 
   // Cloudflare KV E2EE vault (legacy EVLD-...)
   const vaultId = await deriveVaultId(data.recoveryKey);
   const writeToken = await deriveWriteToken(data.recoveryKey);
   const syncMeta = registerDeviceInMeta(data.syncMeta);
+  const dedupedNotifs = dedupeNotifications(data.notificationsHistory ?? []);
   const consTabs = new Set(data.consultations.map((c) => c.tabName?.trim() || 'Консультации'));
   const cloudCounts: CloudSyncCounts = {
     cp: data.customPairs.length,
@@ -1140,7 +1197,7 @@ export async function pushCloudSync(
     timeSpentMin: Math.round((data.timeSpentSec ?? 0) / 60),
     cals: (data.externalCalendars ?? []).length,
     gpa: formatGpaDisplay(data.diplomaGpa),
-    notifs: (data.notificationsHistory ?? []).length,
+    notifs: dedupedNotifs.length,
   };
 
   const payload: SyncPayload = {
@@ -1159,7 +1216,7 @@ export async function pushCloudSync(
     gradesSnapshot: data.gradesSnapshot,
     weeklyPairsHistory: data.weeklyPairsHistory,
     diplomaGpa: data.diplomaGpa,
-    notificationsHistory: data.notificationsHistory,
+    notificationsHistory: dedupedNotifs,
     timeSpentSec: data.timeSpentSec,
   };
 
@@ -1189,7 +1246,13 @@ export async function pushCloudSync(
 
   const finalTs = json.data?.updatedAt ?? updatedAt;
   setLastCloudSyncTs(finalTs);
-  return { updatedAt: finalTs, provider: 'evolved', syncMeta, cloudCounts };
+  return {
+    updatedAt: finalTs,
+    provider: 'evolved',
+    syncMeta,
+    cloudCounts,
+    notificationsHistory: dedupedNotifs,
+  };
 }
 
 /**

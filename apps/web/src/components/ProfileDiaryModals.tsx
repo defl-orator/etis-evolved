@@ -139,7 +139,7 @@ function formatShortDate(isoOrTs: string | number): string {
 }
 
 /* ==================== ОКНО ПРОФИЛЯ (Reborn: Достижения + E2EE + Настройки синхронизации + Админ-панель) ==================== */
-interface ProfileModalProps {
+export interface ProfileModalProps {
   student: StudentInfo;
   localData: RebornLocalData;
   marksCount: number;
@@ -159,6 +159,9 @@ interface ProfileModalProps {
   onSubTabChange?: (sub: string | null) => void;
   onBackToDrawer?: () => void;
   onClose: () => void;
+  embedded?: boolean;
+  embeddedSection?: 'profile' | 'data' | 'mcp' | 'admin';
+  onEmbeddedBackToRoot?: () => void;
 }
 
 interface AchievementItem {
@@ -204,6 +207,9 @@ export function ProfileModal({
   onSubTabChange,
   onBackToDrawer,
   onClose,
+  embedded = false,
+  embeddedSection,
+  onEmbeddedBackToRoot,
 }: ProfileModalProps) {
   const queryClient = useQueryClient();
   const prefetchAbortRef = useRef(false);
@@ -389,16 +395,29 @@ export function ProfileModal({
     Boolean(v && (validProfileSections as readonly string[]).includes(v));
 
   const [section, setSection] = useState<'profile' | 'data' | 'mcp' | 'admin'>(() =>
-    isValidProfileSec(activeSubTab) ? activeSubTab : 'profile',
+    embedded && embeddedSection
+      ? embeddedSection
+      : isValidProfileSec(activeSubTab)
+        ? activeSubTab
+        : 'profile',
   );
   const [subView, setSubView] = useState<'none' | 'achievements' | 'sync' | 'enter_key'>('none');
   const [mobileAtRoot, setMobileAtRoot] = useState(() => {
+    if (embedded) return false;
     if (isValidProfileSec(activeSubTab)) return false;
     return typeof window !== 'undefined' ? window.innerWidth <= 960 : false;
   });
 
   useEffect(() => {
-    if (activeSubTab === undefined) return;
+    if (embedded && embeddedSection) {
+      setSection(embeddedSection);
+      setSubView('none');
+      setMobileAtRoot(false);
+    }
+  }, [embedded, embeddedSection]);
+
+  useEffect(() => {
+    if (embedded || activeSubTab === undefined) return;
     if (isValidProfileSec(activeSubTab)) {
       setSection(activeSubTab);
       setSubView('none');
@@ -407,7 +426,7 @@ export function ProfileModal({
       setSubView('none');
       setMobileAtRoot(true);
     }
-  }, [activeSubTab]);
+  }, [embedded, activeSubTab]);
   const [copiedKey, setCopiedKey] = useState(false);
   const [revealKey, setRevealKey] = useState(false);
 
@@ -1353,14 +1372,7 @@ export function ProfileModal({
     );
   };
 
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <div
-        className={`evolved-modal-shell mobile-fullpage-modal ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="drawer-handle modal-sheet-handle" />
-
+  const sidebarEl = (
         <aside className="modal-sidebar">
           <div className="modal-sidebar-head-row">
             <div className="modal-pane-title-wrap">
@@ -1452,7 +1464,9 @@ export function ProfileModal({
             )}
           </div>
         </aside>
+  );
 
+  const contentPane = (
         <section className="modal-content-pane">
           <div className="modal-pane-header">
             <div className="modal-pane-title-wrap">
@@ -1470,8 +1484,12 @@ export function ProfileModal({
                   type="button"
                   className="modal-subview-back modal-mobile-only"
                   onClick={() => {
-                    setMobileAtRoot(true);
-                    onSubTabChange?.(null);
+                    if (embedded && onEmbeddedBackToRoot) {
+                      onEmbeddedBackToRoot();
+                    } else {
+                      setMobileAtRoot(true);
+                      onSubTabChange?.(null);
+                    }
                   }}
                   title="Назад к разделам"
                 >
@@ -3503,6 +3521,21 @@ export function ProfileModal({
             </>
           )}
         </section>
+  );
+
+  if (embedded) {
+    return contentPane;
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div
+        className={`evolved-modal-shell mobile-fullpage-modal ${mobileAtRoot ? 'mobile-at-root' : 'mobile-in-detail'}`}
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="drawer-handle modal-sheet-handle" />
+        {sidebarEl}
+        {contentPane}
       </div>
     </div>
   );

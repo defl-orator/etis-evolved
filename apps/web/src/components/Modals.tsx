@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import {
   Alarm,
   ArrowCounterClockwise,
@@ -18,6 +18,7 @@ import {
   CircleHalf,
   Clock,
   Columns,
+  Database,
   DiceFive,
   Export,
   Flag,
@@ -31,8 +32,10 @@ import {
   NotePencil,
   Palette,
   PencilSimple,
+  PlugsConnected,
   Prohibit,
   Repeat,
+  ShieldCheck,
   SignIn,
   Sparkle,
   SquaresFour,
@@ -44,7 +47,17 @@ import {
   X,
 } from '@phosphor-icons/react';
 import type { DiaryNote, IPair } from '@etis-pwa/core';
-import { fetchTelegramBotStatus, type AppPublicConfig, type TelegramBotStatus } from '../api/client';
+import {
+  fetchTelegramBotStatus,
+  verifyAdminAccess,
+  type AppPublicConfig,
+  type TelegramBotStatus,
+} from '../api/client';
+import type { ProfileModalProps } from './ProfileDiaryModals';
+
+const LazyProfileModal = lazy(() =>
+  import('./ProfileDiaryModals').then((m) => ({ default: m.ProfileModal })),
+);
 import {
   emitPush,
   getSystemNotificationPermission,
@@ -85,9 +98,21 @@ function IosToggle({ checked, onChange }: { checked: boolean; onChange: (val: bo
 }
 
 /* ==================== SETTINGS MODAL ==================== */
+export type SettingsProfileProps = Omit<
+  ProfileModalProps,
+  | 'embedded'
+  | 'embeddedSection'
+  | 'onEmbeddedBackToRoot'
+  | 'onClose'
+  | 'onBackToDrawer'
+  | 'activeSubTab'
+  | 'onSubTabChange'
+>;
+
 interface SettingsModalProps {
   localData: RebornLocalData;
   appConfig?: AppPublicConfig | null;
+  profileProps?: SettingsProfileProps;
   initialSection?: SettingsSection;
   activeSubTab?: string | null;
   onSubTabChange?: (sub: string | null) => void;
@@ -99,6 +124,10 @@ interface SettingsModalProps {
 }
 
 type SettingsSection =
+  | 'profile'
+  | 'data'
+  | 'mcp'
+  | 'admin'
   | 'general'
   | 'timetable'
   | 'marks'
@@ -143,6 +172,7 @@ function formatBuildDate(): string {
 export function SettingsModal({
   localData,
   appConfig,
+  profileProps,
   initialSection,
   activeSubTab,
   onSubTabChange,
@@ -151,9 +181,40 @@ export function SettingsModal({
   onBackToDrawer,
   onClose,
 }: SettingsModalProps) {
-  const validSections: SettingsSection[] = ['general', 'timetable', 'marks', 'appearance', 'study', 'version'];
+  const validSections: SettingsSection[] = [
+    'profile',
+    'data',
+    'mcp',
+    'admin',
+    'general',
+    'timetable',
+    'marks',
+    'appearance',
+    'study',
+    'version',
+  ];
   const isValidSection = (v: string | null | undefined): v is SettingsSection =>
     Boolean(v && validSections.includes(v as SettingsSection));
+
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    let active = true;
+    const normKey = (localData.recoveryKey || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (!normKey || profileProps?.demoMode || !profileProps) {
+      setIsAdmin(false);
+      return;
+    }
+    verifyAdminAccess(normKey)
+      .then((ok) => {
+        if (active) setIsAdmin(ok);
+      })
+      .catch(() => {
+        if (active) setIsAdmin(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [localData.recoveryKey, profileProps?.demoMode, profileProps]);
 
   const [section, setSection] = useState<SettingsSection>(() =>
     isValidSection(activeSubTab) ? activeSubTab : (initialSection ?? 'general'),
@@ -248,6 +309,17 @@ export function SettingsModal({
   const { t, lang } = useI18n();
   const [trCacheCleared, setTrCacheCleared] = useState(false);
 
+  const profileNavItems: { id: 'profile' | 'data' | 'mcp' | 'admin'; label: string; icon: (active: boolean) => React.ReactNode }[] = profileProps
+    ? [
+        { id: 'profile', label: 'Мой профиль', icon: (a) => <UserCircle size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'data', label: 'Мои данные', icon: (a) => <Database size={21} weight={a ? 'fill' : 'regular'} /> },
+        { id: 'mcp', label: 'Внешние сервисы', icon: (a) => <PlugsConnected size={21} weight={a ? 'fill' : 'regular'} /> },
+        ...(isAdmin
+          ? [{ id: 'admin' as const, label: 'Админ-панель', icon: (a: boolean) => <ShieldCheck size={21} weight={a ? 'fill' : 'regular'} /> }]
+          : []),
+      ]
+    : [];
+
   const navItems: { id: SettingsSection; label: string; icon: (active: boolean) => React.ReactNode }[] = [
     { id: 'general', label: t('settings.tab.general'), icon: (a) => <Gear size={21} weight={a ? 'fill' : 'regular'} /> },
     { id: 'timetable', label: t('settings.tab.timetable'), icon: (a) => <CalendarBlank size={21} weight={a ? 'fill' : 'regular'} /> },
@@ -256,6 +328,9 @@ export function SettingsModal({
     { id: 'study', label: lang === 'ru' ? 'Обучение' : t('nav.group.study'), icon: (a) => <Books size={21} weight={a ? 'fill' : 'regular'} /> },
     { id: 'version', label: lang === 'ru' ? 'Версия' : 'Version', icon: (a) => <Info size={21} weight={a ? 'fill' : 'regular'} /> },
   ];
+
+  const isProfileSection =
+    section === 'profile' || section === 'data' || section === 'mcp' || section === 'admin';
 
   const subViewTitles: Record<Exclude<SubView, null>, string> = {
     theme: 'Тема интерфейса',
@@ -303,6 +378,24 @@ export function SettingsModal({
             </button>
           </div>
           <div className="modal-sidebar-list">
+            {profileNavItems.map((item) => {
+              const active = section === item.id && !subView;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  className={`modal-nav-btn ${active ? 'active' : ''}`}
+                  onClick={() => selectSection(item.id)}
+                >
+                  <span className="modal-nav-icon">{item.icon(active && !mobileAtRoot)}</span>
+                  <span className="modal-nav-label">{item.label}</span>
+                  <CaretRight size={16} className="modal-nav-caret modal-mobile-only" />
+                </button>
+              );
+            })}
+            {profileNavItems.length > 0 && (
+              <div className="sidebar-divider" style={{ margin: '6px 10px' }} />
+            )}
             {navItems.map((item) => {
               const active = section === item.id && !subView;
               return (
@@ -321,6 +414,30 @@ export function SettingsModal({
           </div>
         </aside>
 
+        {isProfileSection && profileProps ? (
+          <Suspense
+            fallback={
+              <section className="modal-content-pane">
+                <div className="modal-pane-header">
+                  <div className="modal-pane-title-wrap">
+                    <h3 className="modal-pane-title">Загрузка…</h3>
+                  </div>
+                </div>
+              </section>
+            }
+          >
+            <LazyProfileModal
+              {...profileProps}
+              embedded
+              embeddedSection={section}
+              onEmbeddedBackToRoot={() => {
+                setMobileAtRoot(true);
+                onSubTabChange?.(null);
+              }}
+              onClose={onClose}
+            />
+          </Suspense>
+        ) : (
         <section className="modal-content-pane">
           <div className="modal-pane-header">
             <div className="modal-pane-title-wrap">
@@ -1310,6 +1427,7 @@ export function SettingsModal({
             </>
           )}
         </section>
+        )}
       </div>
     </div>
   );
