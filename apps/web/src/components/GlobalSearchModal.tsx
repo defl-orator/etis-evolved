@@ -391,7 +391,7 @@ export function GlobalSearchModal({
   useEffect(() => {
     if (mainTab !== 'schedule') return;
     const gq = guestQuery.trim();
-    if (guestTab === 'group' && !gq && !facultyId) {
+    if (guestTab === 'group' && !gq) {
       setGroups([]);
       return;
     }
@@ -399,7 +399,7 @@ export function GlobalSearchModal({
       setTeachers([]);
       return;
     }
-    if (guestTab === 'audience' && !gq && !building) {
+    if (guestTab === 'audience' && !gq) {
       setAudiences([]);
       return;
     }
@@ -799,9 +799,9 @@ export function GlobalSearchModal({
                 </div>
 
                 {!searchingGuest &&
-                  (guestQuery.trim().length >= 2 ||
-                    (guestTab === 'group' && Boolean(facultyId)) ||
-                    (guestTab === 'audience' && Boolean(building))) &&
+                  (guestTab === 'teacher'
+                    ? guestQuery.trim().length >= 2
+                    : guestQuery.trim().length >= 1) &&
                   ((guestTab === 'group' && groups.length === 0) ||
                     (guestTab === 'teacher' && teachers.length === 0) ||
                     (guestTab === 'audience' && audiences.length === 0)) && (

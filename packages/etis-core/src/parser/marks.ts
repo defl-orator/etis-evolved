@@ -185,24 +185,39 @@ export function parsePointUpdates(html: string): IPointUpdate[] {
 
   const decoded = cheerio.load(`<div>${withBreaks}</div>`)('div').text();
 
-  // Иногда ЕТИС склеивает несколько записей без пробелов: `...14:33:09"5"(21.11.2026)...`
-  const rawChunks = decoded
-    .replace(/(?<=[^\n])(?="[^"\n]{1,16}"\s*\()/g, '\n')
+  // Иногда ЕТИС склеивает несколько записей без пробелов: `...14:33:09" 5 "(21.11.2026)...`
+  const splitLines = decoded
+    .replace(/(?<=[^\n])(?="\s*[^"\n]{1,16}\s*"\s*\()/g, '\n')
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+/g, ' ').trim())
     .filter(Boolean);
 
+  // Склеиваем оторванную строку с датой/временем (`21.11.2026 14:33:48`) с предыдущей строкой записи
+  const rawChunks: string[] = [];
+  const standaloneTsRe = /^\d{2}\.\d{2}\.\d{4}(?:\s+\d{2}:\d{2}(?::\d{2})?)?$|^\d{2}:\d{2}(?::\d{2})?$/;
+  for (const line of splitLines) {
+    if (rawChunks.length > 0 && standaloneTsRe.test(line)) {
+      rawChunks[rawChunks.length - 1] = `${rawChunks[rawChunks.length - 1]} ${line}`;
+    } else {
+      rawChunks.push(line);
+    }
+  }
+
   for (const chunk of rawChunks) {
-    // Формат: "21"(21.11.2026) поставил(а): Назукина М.В. 21.11.2026 14:33:09
+    // Формат ЕТИС: `" 22 "(21.11.2026) поставил(а): Назукина М.В. 21.11.2026 14:33:48`
+    // или `" н "(07.11.2026) поставил(а): Назукина М.В. 15.11.2026 16:39:16`
     const m = chunk.match(
-      /^"?([^"()\s]{1,16})"?\s*(?:\((\d{2}\.\d{2}\.\d{4})\))?\s*([а-яёa-z()]+(?:\s+[а-яёa-z()]+)?)?\s*:?\s*(.*)$/i,
+      /^(?:"\s*([^"()]{1,16}?)\s*"|([^\s"()]{1,10}))\s*(?:\((\d{2}\.\d{2}\.\d{4})\))?\s*([а-яёa-z()]+(?:\s+[а-яёa-z()]+)?)?\s*:?\s*(.*)$/i,
     );
 
-    if (m && /^[\d.,+\-нн/]+$/i.test(m[1])) {
-      const score = m[1].trim();
-      const parenDate = m[2]?.trim() || '';
-      const actionRaw = m[3]?.trim() || '';
-      let rest = m[4]?.trim() || '';
+    const rawScore = (m?.[1] ?? m?.[2] ?? '').trim();
+    const isDateLike = /^\d{2}\.\d{2}\.\d{4}$/.test(rawScore) || /^\d{2}:\d{2}/.test(rawScore);
+
+    if (m && rawScore && !isDateLike && /^[\d.,+\-н/]+$/i.test(rawScore)) {
+      const score = rawScore;
+      const parenDate = m[3]?.trim() || '';
+      const actionRaw = m[4]?.trim() || '';
+      let rest = m[5]?.trim() || '';
 
       // Вытаскиваем точную дату и время в конце строки (даже если приклеена к фамилии без пробела!)
       let timestamp = '';
@@ -221,7 +236,7 @@ export function parsePointUpdates(html: string): IPointUpdate[] {
       updates.push({
         date: dateStr,
         points: score,
-        teacher: actionLabel && teacher ? `${actionLabel}: ${teacher}` : teacher || actionLabel,
+        teacher: teacher || actionLabel,
         comment: parenDate && timestamp && !timestamp.startsWith(parenDate) ? `За ${parenDate}` : undefined,
       });
     } else {

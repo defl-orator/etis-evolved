@@ -14,6 +14,7 @@ import {
   parseMarksDiplomaPage,
   parseMarksRatingPage,
   parseMenu,
+  parsePointUpdates,
   parsePortfolioPage,
   parsePublicTimetableHtml,
   parseSessionHistory,
@@ -624,5 +625,33 @@ describe('@etis-pwa/core parsers & helpers', () => {
     assert.equal(after[2]?.id, before[1]?.id);
     assert.notEqual(after[0]?.id, before[0]?.id);
     assert.notEqual(after[0]?.id, before[1]?.id);
+  });
+
+  it('parses ETIS point updates with spaces inside quotes and split timestamp lines', () => {
+    const html = `
+      <div>" 22 "(21.11.2026) поставил(а): Назукина М.В.<br>21.11.2026 14:33:48</div>
+      <div>" н "(21.11.2026) поставил(а): Назукина М.В.<br>21.11.2026 14:33:44</div>
+      <div>" н "(07.11.2026) поставил(а): Назукина М.В.<br>15.11.2026 16:39:16</div>
+    `;
+    const list = parsePointUpdates(html);
+    assert.equal(list.length, 3);
+    assert.deepEqual(list[0], {
+      date: '21.11.2026 14:33:48',
+      points: '22',
+      teacher: 'Назукина М.В.',
+      comment: undefined,
+    });
+    assert.deepEqual(list[1], {
+      date: '21.11.2026 14:33:44',
+      points: 'н',
+      teacher: 'Назукина М.В.',
+      comment: undefined,
+    });
+    assert.deepEqual(list[2], {
+      date: '15.11.2026 16:39:16',
+      points: 'н',
+      teacher: 'Назукина М.В.',
+      comment: 'За 07.11.2026',
+    });
   });
 });

@@ -1394,8 +1394,16 @@ export function MarksView({
                 <div className="modal-row muted">Записей об изменении балла не найдено</div>
               )}
               {updatesModal.items.map((u, idx) => {
-                const isShortScore = Boolean(u.points && u.points.length <= 12);
-                const mainText = u.teacher || u.comment || (!isShortScore ? u.points : '') || u.date;
+                const rawScore = (u.points || '').trim();
+                const isShortScore = Boolean(rawScore && rawScore.length <= 12);
+                const isAbsent = /^н$/i.test(rawScore);
+                const numericVal = Number.parseFloat(rawScore.replace(',', '.'));
+                const badgeClass = isAbsent
+                  ? 'grade-badge g2'
+                  : Number.isFinite(numericVal) && numericVal <= 0
+                    ? 'grade-badge g3'
+                    : 'grade-badge g5';
+                const mainText = u.teacher || u.comment || (!isShortScore ? rawScore : '') || u.date;
                 const subParts = [
                   u.date && u.date !== mainText ? u.date : '',
                   u.teacher && u.comment ? u.comment : '',
@@ -1410,7 +1418,13 @@ export function MarksView({
                       )}
                     </div>
                     {isShortScore && (
-                      <span className="grade-badge g5">{u.points}</span>
+                      <span
+                        className={badgeClass}
+                        style={{ minWidth: 40, textAlign: 'center', fontWeight: 700 }}
+                        title={isAbsent ? 'Неявка' : undefined}
+                      >
+                        {isAbsent ? 'н' : rawScore}
+                      </span>
                     )}
                   </div>
                 );
