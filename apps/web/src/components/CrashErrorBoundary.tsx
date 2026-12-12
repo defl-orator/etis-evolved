@@ -1,5 +1,9 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { reportCrash } from '../features/crashTelemetry';
+import {
+  isChunkLoadError,
+  reportCrash,
+  tryRecoverFromChunkError,
+} from '../features/crashTelemetry';
 
 interface Props {
   children: ReactNode;
@@ -8,19 +12,26 @@ interface Props {
 interface State {
   hasError: boolean;
   errorMessage: string;
+  isStaleChunk: boolean;
 }
 
 export class CrashErrorBoundary extends Component<Props, State> {
-  state: State = { hasError: false, errorMessage: '' };
+  state: State = { hasError: false, errorMessage: '', isStaleChunk: false };
 
   static getDerivedStateFromError(error: Error): State {
+    const stale = isChunkLoadError(error);
     return {
       hasError: true,
       errorMessage: error?.message || 'Непредвиденная ошибка интерфейса',
+      isStaleChunk: stale,
     };
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
+    if (isChunkLoadError(error)) {
+      tryRecoverFromChunkError();
+      return;
+    }
     reportCrash({
       kind: 'react',
       message: error?.message || 'React render crash',
@@ -58,9 +69,13 @@ export class CrashErrorBoundary extends Component<Props, State> {
             textAlign: 'center',
           }}
         >
-          <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>Что-то пошло не так</div>
+          <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>
+            {this.state.isStaleChunk ? 'Вышло обновление ЕТИС EVOLVED' : 'Что-то пошло не так'}
+          </div>
           <div className="muted" style={{ fontSize: '0.88rem', lineHeight: 1.45 }}>
-            Произошла непредвиденная ошибка интерфейса. Попробуйте перезагрузить страницу.
+            {this.state.isStaleChunk
+              ? 'Эта вкладка была открыта на старой версии сайта. Обновите страницу, чтобы загрузить свежую версию.'
+              : 'Произошла непредвиденная ошибка интерфейса. Попробуйте перезагрузить страницу.'}
           </div>
           {this.state.errorMessage && (
             <div

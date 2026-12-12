@@ -6,10 +6,22 @@ import './styles/reborn.css';
 import { App } from './App';
 import { UnauthorizedError } from './api/client';
 import { CrashErrorBoundary } from './components/CrashErrorBoundary';
-import { initGlobalCrashListeners, initPresenceAndStats } from './features/crashTelemetry';
+import {
+  initGlobalCrashListeners,
+  initPresenceAndStats,
+  tryRecoverFromChunkError,
+} from './features/crashTelemetry';
 
 initGlobalCrashListeners();
 initPresenceAndStats();
+
+// Автоматическое восстановление, если открытая вкладка пытается подгрузить устаревший JS-чанк после деплоя
+if (typeof window !== 'undefined') {
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault();
+    tryRecoverFromChunkError();
+  });
+}
 
 // Запрет pinch-to-zoom и double-tap zoom на iOS Safari/PWA для нативного ощущения
 if (typeof window !== 'undefined') {

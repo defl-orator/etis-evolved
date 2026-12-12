@@ -50,6 +50,45 @@ function detectPlatformSummary(): string {
   return `${os} · ${browser}${w && h ? ` · ${w}×${h}` : ''}`;
 }
 
+const CHUNK_RELOAD_KEY = 'etis_chunk_reload_at_v1';
+
+export function isChunkLoadError(err: unknown): boolean {
+  const msg =
+    err instanceof Error
+      ? err.message
+      : typeof err === 'string'
+        ? err
+        : err && typeof err === 'object' && 'message' in err
+          ? String((err as { message?: unknown }).message ?? '')
+          : '';
+  const m = msg.toLowerCase();
+  return (
+    m.includes('importing a module script failed') ||
+    m.includes('failed to fetch dynamically imported module') ||
+    m.includes('error loading dynamically imported module') ||
+    m.includes('loading chunk') ||
+    m.includes('chunkloaderror')
+  );
+}
+
+/**
+ * Автоматически перезагружает вкладку один раз (не чаще раза в 15 сек),
+ * если после нового деплоя браузер попытался загрузить удалённый старый JS-чанк.
+ */
+export function tryRecoverFromChunkError(): boolean {
+  if (typeof window === 'undefined' || !navigator.onLine) return false;
+  try {
+    const prev = Number(sessionStorage.getItem(CHUNK_RELOAD_KEY) || '0') || 0;
+    const now = Date.now();
+    if (now - prev < 15_000) return false;
+    sessionStorage.setItem(CHUNK_RELOAD_KEY, String(now));
+    window.location.reload();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function isBenignNoise(message: string, stack?: string): boolean {
   const m = message.toLowerCase();
   const s = (stack ?? '').toLowerCase();
@@ -59,6 +98,10 @@ function isBenignNoise(message: string, stack?: string): boolean {
     m.includes('script error.') ||
     m.includes('aborterror') ||
     m.includes('loading chunk') ||
+    m.includes('importing a module script failed') ||
+    m.includes('failed to fetch dynamically imported module') ||
+    m.includes('error loading dynamically imported module') ||
+    m.includes('chunkloaderror') ||
     m.includes('non-error promise rejection captured') ||
     m.includes('chrome-extension://') ||
     m.includes('moz-extension://') ||
