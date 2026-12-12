@@ -1726,9 +1726,16 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   const getDefaultAppConfig = (): AppPublicConfig => ({
-    currentVersion: '1.0.2',
+    currentVersion: '1.0.3',
     updatedAt: Date.now(),
     versions: [
+      {
+        id: 'v-1-0-3',
+        version: '1.0.3',
+        date: '2026-12-12',
+        title: 'Объединение настроек с профилем и фиксы',
+        notes: 'Объединены настройки и профиль в единое окно. Пофикшены синхронизация и дублирование уведомлений, отображение истории изменений баллов в оценках, а также загрузка расписания без мигания устаревшего кэша.',
+      },
       {
         id: 'v-1-0-2',
         version: '1.0.2',
