@@ -17,6 +17,8 @@ const TG_CHAT_PREFIX = 'tg:chat:';
 const TG_TOKEN_INDEX_PREFIX = 'tg:token:';
 const TG_REMINDERS_PREFIX = 'tg:rem:';
 const TG_CONSULTATIONS_PREFIX = 'tg:cons:';
+const TG_INSTANT_INDEX_KEY = 'tg:instant_chats_v1';
+const TG_INSTANT_BATCH_SIZE = 6;
 const ADMIN_TG_CHAT_KEY = 'admin:tg_chat_id';
 const ADMIN_CRASH_COOLDOWN_MS = 10 * 60_000;
 const TG_CACHE_TTL_MS = 20_000;
@@ -1036,6 +1038,33 @@ async function loadChatBinding(
   }
 }
 
+async function readInstantChatIds(env: WorkerBindings | undefined): Promise<number[]> {
+  const raw = await kvGet(env, TG_INSTANT_INDEX_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(parsed.map((v) => Number(v)).filter((n) => Number.isFinite(n))),
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function setInstantChatMembership(
+  env: WorkerBindings | undefined,
+  chatId: number,
+  enabled: boolean,
+): Promise<void> {
+  const current = await readInstantChatIds(env);
+  const has = current.includes(chatId);
+  if (enabled && has) return;
+  if (!enabled && !has) return;
+  const next = enabled ? [...current, chatId] : current.filter((id) => id !== chatId);
+  await kvPut(env, TG_INSTANT_INDEX_KEY, JSON.stringify(next), { permanent: true });
+}
+
 async function runActionForChat(
   env: WorkerBindings | undefined,
   chatId: number,
@@ -1074,6 +1103,7 @@ async function runActionForChat(
       instantAlerts = !instantAlerts;
       const updated: TgChatBinding = { ...loaded.binding, instantAlerts };
       await kvPut(env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(updated), { permanent: true });
+      await setInstantChatMembership(env, chatId, instantAlerts).catch(() => {});
     }
     const mode: TgDigestMode = loaded.binding.digestMode ?? 'off';
     const skipWeekends = Boolean(loaded.binding.digestSkipWeekends);
@@ -1084,7 +1114,7 @@ async function runActionForChat(
     return {
       text:
         `🔔 <b>Уведомления ЕТИС</b>\n\n` +
-        `⚡ <b>Мгновенно:</b> ${instantAlerts ? '✅ Включено (проверка каждые 5 мин)' : '❌ Выключено'}\n` +
+        `⚡ <b>Мгновенно:</b> ${instantAlerts ? '✅ Включено (каждые 5 мин, 07:00–00:00)' : '❌ Выключено'}\n` +
         `⏰ <b>Сводка:</b> ${digestSummary}\n\n` +
         `<i>В режиме «Мгновенно» бот почти сразу присылает любые изменения в оценках, расписании, объявлениях и сообщениях.</i>`,
       keyboard: notificationsMenuKeyboard(instantAlerts),
@@ -1553,25 +1583,46 @@ export async function runTelegramCronTick(
   if ((hour === 8 || hour === 20) && minute < 5) {
     await runTelegramScheduledDigest(env, scheduledTime);
   }
-  await runTelegramInstantAlerts(env);
+  await runTelegramInstantAlerts(env, scheduledTime);
 }
 
 export async function runTelegramInstantAlerts(
   env: WorkerBindings | undefined,
+  scheduledTime = Date.now(),
 ): Promise<{ checked: number; sent: number }> {
   const botToken = env?.TELEGRAM_BOT_TOKEN;
   if (!botToken) return { checked: 0, sent: 0 };
 
-  const keys = await kvListKeys(env, TG_CHAT_PREFIX);
+  // Не дёргаем ЕТИС и не тратим лимиты глубокой ночью (00:00–06:59 по Перми)
+  const { hour: permHour } = getPermClock(scheduledTime);
+  if (permHour < 7) return { checked: 0, sent: 0 };
+
+  // Один kvGet вместо KV.list на каждом 5-минутном тике
+  const allChatIds = await readInstantChatIds(env);
+  if (allChatIds.length === 0) return { checked: 0, sent: 0 };
+
+  // Если пользователей > 6, проверяем батчами по кругу, чтобы всегда укладываться в 50 subrequests
+  let batch: number[];
+  if (allChatIds.length <= TG_INSTANT_BATCH_SIZE) {
+    batch = allChatIds;
+  } else {
+    const slot = Math.floor(scheduledTime / (5 * 60_000));
+    const start = (slot * TG_INSTANT_BATCH_SIZE) % allChatIds.length;
+    batch = [];
+    for (let i = 0; i < TG_INSTANT_BATCH_SIZE; i += 1) {
+      batch.push(allChatIds[(start + i) % allChatIds.length]);
+    }
+  }
+
   let checked = 0;
   let sent = 0;
 
-  for (const key of keys) {
-    const chatId = Number(key.slice(TG_CHAT_PREFIX.length));
-    if (!Number.isFinite(chatId)) continue;
-
+  for (const chatId of batch) {
     const loaded = await loadChatBinding(env, chatId);
-    if (!loaded || !loaded.binding.instantAlerts) continue;
+    if (!loaded || !loaded.binding.instantAlerts) {
+      await setInstantChatMembership(env, chatId, false).catch(() => {});
+      continue;
+    }
 
     checked += 1;
     try {
@@ -1593,7 +1644,8 @@ export async function runTelegramInstantAlerts(
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.includes('отозван') || msg.includes('не найден')) {
-        await kvDelete(env, key).catch(() => {});
+        await kvDelete(env, `${TG_CHAT_PREFIX}${chatId}`).catch(() => {});
+        await setInstantChatMembership(env, chatId, false).catch(() => {});
       }
     }
   }
@@ -1881,6 +1933,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       await kvDelete(c.env, `${TG_CHAT_PREFIX}${chatId}`);
       await kvDelete(c.env, `${TG_REMINDERS_PREFIX}${chatId}`).catch(() => {});
       await kvDelete(c.env, `${TG_CONSULTATIONS_PREFIX}${chatId}`).catch(() => {});
+      await setInstantChatMembership(c.env, chatId, false).catch(() => {});
       await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         parse_mode: 'HTML',

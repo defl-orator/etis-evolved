@@ -713,7 +713,7 @@ async function runMcpTool(
     }
 
     const diff = diffEtisMcpSnapshots(prev, curr);
-    if (saveSnapshot) {
+    if (saveSnapshot && (diff.isFirstBaseline || diff.hasAnyChanges || diff.weekChanged)) {
       await kvPut(env, snapKey, JSON.stringify(curr));
     }
 
