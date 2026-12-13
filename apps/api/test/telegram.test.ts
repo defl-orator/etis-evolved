@@ -7,6 +7,7 @@ import {
   clearTgSpamStateForTests,
   decryptTgToken,
   encryptTgToken,
+  runTelegramScheduledDigest,
   runTelegramScheduledReminders,
 } from '../src/telegram.ts';
 
@@ -509,5 +510,105 @@ describe('Telegram bot webhook (/api/tg/webhook)', () => {
         [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
       ],
     );
+  });
+
+  it('handles notifications menu (instant toggle, digest weekend skip) and skips digest on weekends', async () => {
+    clearTgSpamStateForTests();
+    const origFetch = globalThis.fetch;
+    const tgCalls: Array<{ method: string; body: Record<string, unknown> }> = [];
+
+    globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.startsWith('https://api.telegram.org/bot')) {
+        const method = url.split('/').pop() ?? '';
+        const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+        tgCalls.push({ method, body });
+        return new Response(JSON.stringify({ ok: true, result: { message_id: 99 } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('unexpected', { status: 500 });
+    }) as typeof fetch;
+
+    const mcpToken = 'etis_mcp_notif_test_token_1234567890';
+    const hash = await sha256Hex(mcpToken);
+    await kvPut(undefined, `mcp:token:${hash}`, JSON.stringify({
+      cookieHeader: 'session_id=dummy',
+      studentName: 'Тестов Студент',
+      maskedToken: 'etis_mcp_not…7890',
+      createdAt: Date.now(),
+    }));
+
+    const env = {
+      TELEGRAM_BOT_TOKEN: '123456:TEST_TOKEN',
+      TELEGRAM_WEBHOOK_SECRET: 'expected-secret',
+    };
+
+    const sendCb = async (updateId: number, data: string) =>
+      app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: updateId,
+            callback_query: {
+              id: `cb-${updateId}`,
+              from: { id: 555099 },
+              message: { message_id: 10, chat: { id: 555099, type: 'private' } },
+              data,
+            },
+          }),
+        },
+        env,
+      );
+
+    try {
+      await app.request(
+        'http://localhost/api/tg/webhook',
+        {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Telegram-Bot-Api-Secret-Token': 'expected-secret',
+          },
+          body: JSON.stringify({
+            update_id: 900,
+            message: { message_id: 1, chat: { id: 555099, type: 'private' }, text: `/connect ${mcpToken}` },
+          }),
+        },
+        env,
+      );
+
+      // 1. Открываем меню Уведомлений и включаем «Мгновенно»
+      await sendCb(901, 'tg:notif');
+      await sendCb(902, 'tg:notif:instant:toggle');
+      const instantEdit = tgCalls.filter((c) => c.method === 'editMessageText').pop();
+      assert.match(String(instantEdit?.body.text), /Мгновенно.*Включено/);
+
+      // 2. Включаем утреннюю сводку и «Без выходных (Сб–Вс)»
+      await sendCb(903, 'tg:digest:set:morning');
+      await sendCb(904, 'tg:digest:weekends:toggle');
+      const digestEdit = tgCalls.filter((c) => c.method === 'editMessageText').pop();
+      assert.match(String(digestEdit?.body.text), /Не присылать/);
+
+      // 3. Проверяем, что в субботу 08:00 по Перми (2026-12-12 03:00 UTC) сводка для чата 555099 пропускается
+      const satMorningPerm = Date.parse('2026-12-12T03:00:00.000Z');
+      await runTelegramScheduledDigest(env, satMorningPerm);
+      const sentToSkippedChat = tgCalls.filter(
+        (c) =>
+          c.method === 'sendMessage' &&
+          c.body.chat_id === 555099 &&
+          String(c.body.text).includes('Утренняя сводка'),
+      );
+      assert.equal(sentToSkippedChat.length, 0);
+    } finally {
+      globalThis.fetch = origFetch;
+      clearTgSpamStateForTests();
+    }
   });
 });

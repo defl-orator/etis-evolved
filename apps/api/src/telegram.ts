@@ -50,6 +50,8 @@ interface TgChatBinding {
   studentName: string;
   linkedAt: number;
   digestMode?: TgDigestMode;
+  digestSkipWeekends?: boolean;
+  instantAlerts?: boolean;
 }
 
 interface TgUser {
@@ -418,8 +420,7 @@ function mainMenuKeyboard(): InlineButton[][] {
       { text: '🎧 Консультации', callback_data: 'tg:cons:etis:0' },
     ],
     [
-      { text: '⏰ Сводка', callback_data: 'tg:digest' },
-      { text: '📌 Напоминания', callback_data: 'tg:reminders' },
+      { text: '🔔 Уведомления', callback_data: 'tg:notif' },
     ],
   ];
 }
@@ -607,7 +608,21 @@ function consultationsFileKeyboard(page: number, totalPages: number): InlineButt
   return rows;
 }
 
-function digestKeyboard(mode: TgDigestMode): InlineButton[][] {
+function notificationsMenuKeyboard(instantAlerts: boolean): InlineButton[][] {
+  return [
+    [
+      {
+        text: instantAlerts ? '• ⚡ Мгновенно (Вкл)' : '⚡ Мгновенно',
+        callback_data: 'tg:notif:instant:toggle',
+      },
+      { text: '⏰ Сводка', callback_data: 'tg:digest' },
+    ],
+    [{ text: '📌 Напоминания', callback_data: 'tg:reminders' }],
+    [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
+  ];
+}
+
+function digestKeyboard(mode: TgDigestMode, skipWeekends = false): InlineButton[][] {
   return [
     [
       {
@@ -629,7 +644,16 @@ function digestKeyboard(mode: TgDigestMode): InlineButton[][] {
         callback_data: 'tg:digest:set:off',
       },
     ],
-    [{ text: '🏠 Меню', callback_data: 'tg:menu' }],
+    [
+      {
+        text: skipWeekends ? '• 🚫 Без выходных (Сб–Вс)' : '📅 Включая выходные (Сб–Вс)',
+        callback_data: 'tg:digest:weekends:toggle',
+      },
+    ],
+    [
+      { text: '◀ Уведомления', callback_data: 'tg:notif' },
+      { text: '🏠 Меню', callback_data: 'tg:menu' },
+    ],
   ];
 }
 
@@ -1044,24 +1068,64 @@ async function runActionForChat(
     };
   }
 
-  if (action === 'tg:digest' || action.startsWith('tg:digest:set:')) {
+  if (action === 'tg:notif' || action === 'tg:notif:instant:toggle') {
+    let instantAlerts = Boolean(loaded.binding.instantAlerts);
+    if (action === 'tg:notif:instant:toggle') {
+      instantAlerts = !instantAlerts;
+      const updated: TgChatBinding = { ...loaded.binding, instantAlerts };
+      await kvPut(env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(updated), { permanent: true });
+    }
+    const mode: TgDigestMode = loaded.binding.digestMode ?? 'off';
+    const skipWeekends = Boolean(loaded.binding.digestSkipWeekends);
+    const digestSummary =
+      mode === 'off'
+        ? digestLabel(mode)
+        : `${digestLabel(mode)}${skipWeekends ? ' (кроме выходных)' : ''}`;
+    return {
+      text:
+        `🔔 <b>Уведомления ЕТИС</b>\n\n` +
+        `⚡ <b>Мгновенно:</b> ${instantAlerts ? '✅ Включено (проверка каждые 5 мин)' : '❌ Выключено'}\n` +
+        `⏰ <b>Сводка:</b> ${digestSummary}\n\n` +
+        `<i>В режиме «Мгновенно» бот почти сразу присылает любые изменения в оценках, расписании, объявлениях и сообщениях.</i>`,
+      keyboard: notificationsMenuKeyboard(instantAlerts),
+    };
+  }
+
+  if (
+    action === 'tg:digest' ||
+    action.startsWith('tg:digest:set:') ||
+    action === 'tg:digest:weekends:toggle'
+  ) {
     let mode: TgDigestMode = loaded.binding.digestMode ?? 'off';
+    let skipWeekends = Boolean(loaded.binding.digestSkipWeekends);
+    let changed = false;
     if (action.startsWith('tg:digest:set:')) {
       const next = action.slice('tg:digest:set:'.length) as TgDigestMode;
       if (next === 'off' || next === 'morning' || next === 'evening' || next === 'both') {
         if (next !== mode) {
           mode = next;
-          const updated: TgChatBinding = { ...loaded.binding, digestMode: mode };
-          await kvPut(env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(updated), { permanent: true });
+          changed = true;
         }
       }
+    } else if (action === 'tg:digest:weekends:toggle') {
+      skipWeekends = !skipWeekends;
+      changed = true;
+    }
+    if (changed) {
+      const updated: TgChatBinding = {
+        ...loaded.binding,
+        digestMode: mode,
+        digestSkipWeekends: skipWeekends,
+      };
+      await kvPut(env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(updated), { permanent: true });
     }
     return {
       text:
         `⏰ <b>Сводка ЕТИС</b>\n\n` +
-        `Текущий режим: <b>${digestLabel(mode)}</b>\n\n` +
+        `Текущий режим: <b>${digestLabel(mode)}</b>\n` +
+        `Выходные (Сб–Вс): <b>${skipWeekends ? '🚫 Не присылать' : '📅 Присылать'}</b>\n\n` +
         `Бот будет присылать расписание и новые изменения в оценках, расписании и объявлениях.`,
-      keyboard: digestKeyboard(mode),
+      keyboard: digestKeyboard(mode, skipWeekends),
     };
   }
 
@@ -1101,7 +1165,12 @@ async function runActionForChat(
           'Добавить напоминание можно на сайте ЕТИС EVOLVED:\n' +
           '• <b>На телефоне:</b> свайпните по паре справа налево → вкладка «Напоминание»\n' +
           '• <b>На ПК:</b> нажмите на значок карандаша ✎ справа от преподавателя → вкладка «Напоминание»',
-        keyboard: backToMenuKeyboard(),
+        keyboard: [
+          [
+            { text: '◀ Уведомления', callback_data: 'tg:notif' },
+            { text: '🏠 Меню', callback_data: 'tg:menu' },
+          ],
+        ],
       };
     }
 
@@ -1117,7 +1186,10 @@ async function runActionForChat(
         },
       ]);
     }
-    kb.push([{ text: '🏠 Меню', callback_data: 'tg:menu' }]);
+    kb.push([
+      { text: '◀ Уведомления', callback_data: 'tg:notif' },
+      { text: '🏠 Меню', callback_data: 'tg:menu' },
+    ]);
     return { text: truncateLines(lines), keyboard: kb };
   }
 
@@ -1390,18 +1462,21 @@ async function runActionForChat(
 
 /* ==================== АВТОМАТИЧЕСКАЯ СВОДКА И НАПОМИНАНИЯ (CRON) ==================== */
 
-function getPermClock(ts: number): { hour: number; minute: number } {
+function getPermClock(ts: number): { hour: number; minute: number; isWeekend: boolean } {
   const parts = new Intl.DateTimeFormat('en-US', {
     timeZone: PERM_TIMEZONE,
+    weekday: 'short',
     hour: '2-digit',
     minute: '2-digit',
     hour12: false,
   }).formatToParts(new Date(ts));
   const hour = Number(parts.find((p) => p.type === 'hour')?.value ?? '8');
   const minute = Number(parts.find((p) => p.type === 'minute')?.value ?? '0');
+  const weekday = (parts.find((p) => p.type === 'weekday')?.value ?? '').toLowerCase();
   return {
     hour: Number.isFinite(hour) ? hour : 8,
     minute: Number.isFinite(minute) ? minute : 0,
+    isWeekend: weekday.startsWith('sat') || weekday.startsWith('sun'),
   };
 }
 
@@ -1478,6 +1553,52 @@ export async function runTelegramCronTick(
   if ((hour === 8 || hour === 20) && minute < 5) {
     await runTelegramScheduledDigest(env, scheduledTime);
   }
+  await runTelegramInstantAlerts(env);
+}
+
+export async function runTelegramInstantAlerts(
+  env: WorkerBindings | undefined,
+): Promise<{ checked: number; sent: number }> {
+  const botToken = env?.TELEGRAM_BOT_TOKEN;
+  if (!botToken) return { checked: 0, sent: 0 };
+
+  const keys = await kvListKeys(env, TG_CHAT_PREFIX);
+  let checked = 0;
+  let sent = 0;
+
+  for (const key of keys) {
+    const chatId = Number(key.slice(TG_CHAT_PREFIX.length));
+    if (!Number.isFinite(chatId)) continue;
+
+    const loaded = await loadChatBinding(env, chatId);
+    if (!loaded || !loaded.binding.instantAlerts) continue;
+
+    checked += 1;
+    try {
+      const updOut = await executeMcpToolForToken(loaded.rawToken, 'check_updates', {}, env);
+      const diff = updOut.structuredContent?.diff as DigestDiffLike | undefined;
+      if (!diff || !diff.hasAnyChanges || diff.isFirstBaseline) continue;
+
+      const fullText = truncateLines(
+        `⚡ <b>Новые изменения в ЕТИС</b>\n\n${escapeHtml(updOut.text)}`.split('\n'),
+      );
+      const res = await tgApiCall(botToken, 'sendMessage', {
+        chat_id: chatId,
+        text: fullText,
+        parse_mode: 'HTML',
+        disable_web_page_preview: true,
+        reply_markup: { inline_keyboard: buildDigestResultKeyboard(diff) },
+      });
+      if (res.ok) sent += 1;
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('отозван') || msg.includes('не найден')) {
+        await kvDelete(env, key).catch(() => {});
+      }
+    }
+  }
+
+  return { checked, sent };
 }
 
 export async function runTelegramScheduledDigest(
@@ -1487,7 +1608,7 @@ export async function runTelegramScheduledDigest(
   const botToken = env?.TELEGRAM_BOT_TOKEN;
   if (!botToken) return { checked: 0, sent: 0 };
 
-  const permHour = getPermClock(scheduledTime).hour;
+  const { hour: permHour, isWeekend } = getPermClock(scheduledTime);
   const slot: 'morning' | 'evening' = permHour < 14 ? 'morning' : 'evening';
   const dayOffset = slot === 'morning' ? 0 : 1;
 
@@ -1503,6 +1624,7 @@ export async function runTelegramScheduledDigest(
     if (!loaded) continue;
     const mode = loaded.binding.digestMode ?? 'off';
     if (mode !== 'both' && mode !== slot) continue;
+    if (loaded.binding.digestSkipWeekends && isWeekend) continue;
 
     checked += 1;
     try {
@@ -1667,6 +1789,8 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           studentName: verified.record.studentName,
           linkedAt: Date.now(),
           digestMode: existing?.binding.digestMode ?? 'off',
+          digestSkipWeekends: existing?.binding.digestSkipWeekends ?? false,
+          instantAlerts: existing?.binding.instantAlerts ?? false,
         };
         await kvPut(c.env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(binding), { permanent: true });
       }
@@ -1786,6 +1910,8 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         return c.json({ ok: true });
       }
       const mode = loaded.binding.digestMode ?? 'off';
+      const skipWeekends = Boolean(loaded.binding.digestSkipWeekends);
+      const instantAlerts = Boolean(loaded.binding.instantAlerts);
       await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         parse_mode: 'HTML',
@@ -1794,7 +1920,8 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           `Студент: <b>${escapeHtml(verified.record.studentName)}</b>\n` +
           `Токен: <code>${escapeHtml(verified.record.maskedToken)}</code>\n` +
           `Автопродление 24/7: ${verified.record.encryptedCreds ? '✅ включено' : '❌ выключено'}\n` +
-          `Сводка: <b>${digestLabel(mode)}</b>`,
+          `Мгновенные уведомления: ${instantAlerts ? '⚡ включены' : '❌ выключены'}\n` +
+          `Сводка: <b>${digestLabel(mode)}${mode !== 'off' && skipWeekends ? ' (кроме выходных)' : ''}</b>`,
         reply_markup: { inline_keyboard: mainMenuKeyboard() },
       });
       return c.json({ ok: true });
@@ -1807,11 +1934,12 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
         text:
           '<b>Команды бота ЕТИС EVOLVED</b>\n\n' +
           '/start — главное меню\n' +
-          '/connect <code>&lt;токен&gt;</code> — привязать токен (из раздела «Внешние сервисы»)\n' +
+          '/connect <code>&lt;токен&gt;</code> — привязать токен (из раздела «Настройки → Внешние сервисы»)\n' +
           '/schedule [N] — расписание на неделю\n' +
           '/marks — оценки (семестр, сессии, рейтинг)\n' +
           '/messages — объявления и сообщения\n' +
           '/consultations [фамилия] — консультации (ЕТИС и из файла)\n' +
+          '/notifications — уведомления (мгновенно, сводка, напоминания)\n' +
           '/digest — настроить сводку\n' +
           '/reminders — запланированные напоминания\n' +
           '/status — статус подключения\n' +
@@ -1830,7 +1958,8 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
     else if (text.startsWith('/consultations')) {
       const q = text.replace(/^\/consultations(?:@\S+)?\s*/i, '').trim();
       action = q ? `tg:cons:search:${q.slice(0, 64)}` : 'tg:cons:etis:0';
-    } else if (text.startsWith('/digest')) action = 'tg:digest';
+    } else if (text.startsWith('/notifications') || text.startsWith('/notif')) action = 'tg:notif';
+    else if (text.startsWith('/digest')) action = 'tg:digest';
     else if (text.startsWith('/reminders')) action = 'tg:reminders';
 
     const result = await runActionForChat(c.env, chatId, action);
