@@ -755,15 +755,23 @@ export async function translateTextsBatch(
   texts: string[],
 ): Promise<Record<string, string>> {
   if (texts.length === 0) return {};
-  const data = await apiFetch<{ translations: Record<string, string> }>(
-    '/api/translate',
-    {
-      method: 'POST',
-      body: JSON.stringify({ targetLang, texts }),
-    },
-    { notifyOnUnauthorized: false },
-  );
-  return data.translations ?? {};
+  const CHUNK_SIZE = 15;
+  const merged: Record<string, string> = {};
+  for (let i = 0; i < texts.length; i += CHUNK_SIZE) {
+    const chunk = texts.slice(i, i + CHUNK_SIZE);
+    const data = await apiFetch<{ translations: Record<string, string> }>(
+      '/api/translate',
+      {
+        method: 'POST',
+        body: JSON.stringify({ targetLang, texts: chunk }),
+      },
+      { notifyOnUnauthorized: false },
+    );
+    if (data.translations) {
+      Object.assign(merged, data.translations);
+    }
+  }
+  return merged;
 }
 
 export interface TelegramBotStatus {

@@ -832,18 +832,38 @@ export function App() {
     return () => document.removeEventListener('visibilitychange', syncNotifsFromCloud);
   }, [authStatus, demoMode, localData.syncEnabled, localData.recoveryKey]);
 
-  // Трекер времени использования (1-в-1 с Reborn time_spent)
+  // Трекер времени использования (копим в ref, сбрасываем в state/storage раз в 5 мин или при скрытии вкладки)
   useEffect(() => {
     if (authStatus !== 'authenticated' || demoMode) return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState !== 'visible') return;
+    let pendingSec = 0;
+    const flushTimeSpent = () => {
+      if (pendingSec <= 0) return;
+      const delta = pendingSec;
+      pendingSec = 0;
       skipNextAutoPushRef.current = true;
       setLocalData((prev) => ({
         ...prev,
-        timeSpentSec: (prev.timeSpentSec ?? 0) + 30,
+        timeSpentSec: (prev.timeSpentSec ?? 0) + delta,
       }));
+    };
+    const tickId = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      pendingSec += 30;
+      if (pendingSec >= 300) {
+        flushTimeSpent();
+      }
     }, 30_000);
-    return () => window.clearInterval(id);
+    const onHide = () => {
+      if (document.visibilityState === 'hidden') flushTimeSpent();
+    };
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', flushTimeSpent);
+    return () => {
+      window.clearInterval(tickId);
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', flushTimeSpent);
+      flushTimeSpent();
+    };
   }, [authStatus, demoMode]);
 
   useEffect(() => {

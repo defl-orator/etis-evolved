@@ -26,6 +26,7 @@ const SESSION_COOKIE = 'etis_session';
 const MCP_REF_COOKIE = 'etis_mcp_ref';
 const MCP_TOKEN_PREFIX = 'mcp:token:';
 const MCP_SNAP_PREFIX = 'mcp:snap:';
+const MCP_LAST_USED_TOUCH_MS = 6 * 60 * 60 * 1000; // Обновляем lastUsedAt не чаще раза в 6 часов (экономия KV writes)
 const PERM_TIMEZONE = 'Asia/Yekaterinburg';
 
 interface McpTokenRecord {
@@ -72,6 +73,73 @@ async function deriveMcpCredKey(rawToken: string, salt: Uint8Array): Promise<Cry
     false,
     ['encrypt', 'decrypt'],
   );
+}
+
+async function deriveMcpCookieKey(secret: string, salt: Uint8Array): Promise<CryptoKey> {
+  const enc = new TextEncoder();
+  const baseKey = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(secret),
+    { name: 'HKDF' },
+    false,
+    ['deriveKey'],
+  );
+  return crypto.subtle.deriveKey(
+    {
+      name: 'HKDF',
+      hash: 'SHA-256',
+      salt: salt as BufferSource,
+      info: enc.encode('etis-evolved-mcp-cookie-v1'),
+    },
+    baseKey,
+    { name: 'AES-GCM', length: 256 },
+    false,
+    ['encrypt', 'decrypt'],
+  );
+}
+
+async function encodeStoredCookieHeader(
+  env: WorkerBindings | undefined,
+  cookieHeader: string,
+): Promise<string> {
+  const secret = env?.MCP_COOKIE_SECRET?.trim();
+  if (!secret || !cookieHeader || cookieHeader.startsWith('enc:v1.')) return cookieHeader;
+  const salt = new Uint8Array(16);
+  const iv = new Uint8Array(12);
+  crypto.getRandomValues(salt);
+  crypto.getRandomValues(iv);
+  const key = await deriveMcpCookieKey(secret, salt);
+  const cipherBuf = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    new TextEncoder().encode(cookieHeader),
+  );
+  return `enc:v1.${bytesToBase64(salt)}.${bytesToBase64(iv)}.${bytesToBase64(new Uint8Array(cipherBuf))}`;
+}
+
+async function decodeStoredCookieHeader(
+  env: WorkerBindings | undefined,
+  stored: string,
+): Promise<string> {
+  if (!stored.startsWith('enc:v1.')) return stored;
+  const secret = env?.MCP_COOKIE_SECRET?.trim();
+  if (!secret) return '';
+  try {
+    const parts = stored.slice(4).split('.');
+    if (parts.length !== 4 || parts[0] !== 'v1') return '';
+    const salt = base64ToBytes(parts[1]);
+    const iv = base64ToBytes(parts[2]);
+    const cipher = base64ToBytes(parts[3]);
+    const key = await deriveMcpCookieKey(secret, salt);
+    const plainBuf = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: iv as BufferSource },
+      key,
+      cipher as BufferSource,
+    );
+    return new TextDecoder().decode(plainBuf);
+  } catch {
+    return '';
+  }
 }
 
 export async function encryptMcpCredentials(
@@ -824,10 +892,11 @@ export async function syncMcpTokenCookieIfPresent(
   try {
     const record = JSON.parse(raw) as McpTokenRecord;
     const nextName = studentName || record.studentName;
-    if (record.cookieHeader === newCookieHeader && record.studentName === nextName) {
+    const currentPlainCookie = await decodeStoredCookieHeader(c.env, record.cookieHeader);
+    if (currentPlainCookie === newCookieHeader && record.studentName === nextName) {
       return;
     }
-    record.cookieHeader = newCookieHeader;
+    record.cookieHeader = await encodeStoredCookieHeader(c.env, newCookieHeader);
     record.studentName = nextName;
     await kvPut(c.env, key, JSON.stringify(record)).catch(() => {});
   } catch {
@@ -854,6 +923,7 @@ export async function verifyMcpToken(
   }
   try {
     const record = JSON.parse(rawRecord) as McpTokenRecord;
+    record.cookieHeader = await decodeStoredCookieHeader(env, record.cookieHeader);
     return { ok: true, tokenHash, tokenKey, record };
   } catch {
     return { ok: false, reason: 'corrupted' };
@@ -865,6 +935,7 @@ export async function executeMcpToolForToken(
   toolName: string,
   toolArgs: Record<string, unknown>,
   env: WorkerBindings | undefined,
+  options?: { skipTouchLastUsed?: boolean },
 ): Promise<{
   text: string;
   structuredContent?: Record<string, unknown>;
@@ -902,14 +973,22 @@ export async function executeMcpToolForToken(
       );
     }
     record.cookieHeader = relogin.cookieHeader;
-    await kvPut(env, tokenKey, JSON.stringify(record));
+    const toStore: McpTokenRecord = {
+      ...record,
+      cookieHeader: await encodeStoredCookieHeader(env, relogin.cookieHeader),
+    };
+    await kvPut(env, tokenKey, JSON.stringify(toStore));
     out = await runMcpTool(toolName, toolArgs, tokenHash, record, env);
   }
 
   const now = Date.now();
-  if (now - (record.lastUsedAt ?? 0) > 15 * 60 * 1000) {
+  if (!options?.skipTouchLastUsed && now - (record.lastUsedAt ?? 0) > MCP_LAST_USED_TOUCH_MS) {
     record.lastUsedAt = now;
-    await kvPut(env, tokenKey, JSON.stringify(record)).catch(() => {});
+    const toStore: McpTokenRecord = {
+      ...record,
+      cookieHeader: await encodeStoredCookieHeader(env, record.cookieHeader),
+    };
+    await kvPut(env, tokenKey, JSON.stringify(toStore)).catch(() => {});
   }
 
   return {
@@ -1007,7 +1086,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
         : undefined;
 
       const record: McpTokenRecord = {
-        cookieHeader: activeCookie,
+        cookieHeader: await encodeStoredCookieHeader(c.env, activeCookie),
         studentName: student.name || 'Студент ПГНИУ',
         maskedToken,
         createdAt: now,
@@ -1060,7 +1139,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
     if (!raw) return c.json({ ok: false, error: 'Токен был отозван или истёк' }, 404);
 
     const record = JSON.parse(raw) as McpTokenRecord;
-    record.cookieHeader = ping.updatedCookie ?? session;
+    record.cookieHeader = await encodeStoredCookieHeader(c.env, ping.updatedCookie ?? session);
     await kvPut(c.env, key, JSON.stringify(record));
     return c.json({ ok: true, data: { synced: true, updatedAt: Date.now() } });
   });
@@ -1154,6 +1233,7 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
     let record: McpTokenRecord;
     try {
       record = JSON.parse(rawRecord) as McpTokenRecord;
+      record.cookieHeader = await decodeStoredCookieHeader(c.env, record.cookieHeader);
     } catch {
       return c.json({ jsonrpc: '2.0', id: null, error: { code: -32603, message: 'Corrupted token state' } }, 500);
     }
@@ -1186,7 +1266,11 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
           );
         }
         record.cookieHeader = relogin.cookieHeader;
-        await kvPut(c.env, tokenKey, JSON.stringify(record));
+        const toStore: McpTokenRecord = {
+          ...record,
+          cookieHeader: await encodeStoredCookieHeader(c.env, relogin.cookieHeader),
+        };
+        await kvPut(c.env, tokenKey, JSON.stringify(toStore));
         return await runMcpTool(toolName, toolArgs, tokenHash, record, c.env);
       }
     };
@@ -1245,9 +1329,13 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
         try {
           const out = await runToolWithAutoRelogin(toolName, toolArgs);
           const now = Date.now();
-          if (now - (record.lastUsedAt ?? 0) > 15 * 60 * 1000) {
+          if (now - (record.lastUsedAt ?? 0) > MCP_LAST_USED_TOUCH_MS) {
             record.lastUsedAt = now;
-            await kvPut(c.env, tokenKey, JSON.stringify(record)).catch(() => {});
+            const toStore: McpTokenRecord = {
+              ...record,
+              cookieHeader: await encodeStoredCookieHeader(c.env, record.cookieHeader),
+            };
+            await kvPut(c.env, tokenKey, JSON.stringify(toStore)).catch(() => {});
           }
           return {
             jsonrpc: '2.0',
@@ -1301,9 +1389,13 @@ export function registerMcpRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
         try {
           const out = await runToolWithAutoRelogin(mapped, {});
           const now = Date.now();
-          if (now - (record.lastUsedAt ?? 0) > 15 * 60 * 1000) {
+          if (now - (record.lastUsedAt ?? 0) > MCP_LAST_USED_TOUCH_MS) {
             record.lastUsedAt = now;
-            await kvPut(c.env, tokenKey, JSON.stringify(record)).catch(() => {});
+            const toStore: McpTokenRecord = {
+              ...record,
+              cookieHeader: await encodeStoredCookieHeader(c.env, record.cookieHeader),
+            };
+            await kvPut(c.env, tokenKey, JSON.stringify(toStore)).catch(() => {});
           }
           return {
             jsonrpc: '2.0',

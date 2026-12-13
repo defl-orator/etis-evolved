@@ -147,14 +147,16 @@ export function registerTranslateRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       if (typeof item !== 'string') continue;
       const clean = item.trim().slice(0, 2000);
       if (!clean || seen.has(clean)) continue;
-      if (uniqueTexts.length >= 60 || totalChars + clean.length > 30_000) break;
+      // Максимум 15 строк за запрос, чтобы укладываться в лимит 50 subrequests (Edge Cache match + AI.run + put)
+      if (uniqueTexts.length >= 15 || totalChars + clean.length > 15_000) break;
       seen.add(clean);
       uniqueTexts.push(clean);
       totalChars += clean.length;
     }
 
     const translations: Record<string, string> = {};
-    const CONCURRENCY = 8;
+    // Не более 4 параллельных вызовов (лимит Cloudflare Workers — 6 одновременных соединений)
+    const CONCURRENCY = 4;
     for (let i = 0; i < uniqueTexts.length; i += CONCURRENCY) {
       const slice = uniqueTexts.slice(i, i + CONCURRENCY);
       const results = await Promise.all(

@@ -18,7 +18,8 @@ const TG_TOKEN_INDEX_PREFIX = 'tg:token:';
 const TG_REMINDERS_PREFIX = 'tg:rem:';
 const TG_CONSULTATIONS_PREFIX = 'tg:cons:';
 const TG_INSTANT_INDEX_KEY = 'tg:instant_chats_v1';
-const TG_INSTANT_BATCH_SIZE = 6;
+const TG_REMINDERS_INDEX_KEY = 'tg:rem_chats_v1';
+const TG_INSTANT_BATCH_SIZE = 3;
 const ADMIN_TG_CHAT_KEY = 'admin:tg_chat_id';
 const ADMIN_CRASH_COOLDOWN_MS = 10 * 60_000;
 const TG_CACHE_TTL_MS = 20_000;
@@ -364,7 +365,7 @@ export async function decryptTgToken(secret: string, blob: string): Promise<stri
 }
 
 function getBindSecret(env: WorkerBindings | undefined): string {
-  return env?.TELEGRAM_WEBHOOK_SECRET || env?.TELEGRAM_BOT_TOKEN || '';
+  return env?.TG_BIND_SECRET || env?.TELEGRAM_WEBHOOK_SECRET || env?.TELEGRAM_BOT_TOKEN || '';
 }
 
 /* ==================== TELEGRAM BOT API ==================== */
@@ -1065,6 +1066,33 @@ async function setInstantChatMembership(
   await kvPut(env, TG_INSTANT_INDEX_KEY, JSON.stringify(next), { permanent: true });
 }
 
+async function readReminderChatIds(env: WorkerBindings | undefined): Promise<number[]> {
+  const raw = await kvGet(env, TG_REMINDERS_INDEX_KEY);
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(
+      new Set(parsed.map((v) => Number(v)).filter((n) => Number.isFinite(n))),
+    );
+  } catch {
+    return [];
+  }
+}
+
+async function setReminderChatMembership(
+  env: WorkerBindings | undefined,
+  chatId: number,
+  hasReminders: boolean,
+): Promise<void> {
+  const current = await readReminderChatIds(env);
+  const has = current.includes(chatId);
+  if (hasReminders && has) return;
+  if (!hasReminders && !has) return;
+  const next = hasReminders ? [...current, chatId] : current.filter((id) => id !== chatId);
+  await kvPut(env, TG_REMINDERS_INDEX_KEY, JSON.stringify(next), { permanent: true });
+}
+
 async function runActionForChat(
   env: WorkerBindings | undefined,
   chatId: number,
@@ -1517,23 +1545,28 @@ export async function runTelegramScheduledReminders(
   const botToken = env?.TELEGRAM_BOT_TOKEN;
   if (!botToken) return { checked: 0, sent: 0 };
 
-  const keys = await kvListKeys(env, TG_REMINDERS_PREFIX);
+  // Один kvGet вместо KV.list на каждом 5-минутном тике (экономия лимита 1000 KV.list/день)
+  const chatIds = await readReminderChatIds(env);
   let checked = 0;
   let sent = 0;
 
-  for (const key of keys) {
-    const chatId = Number(key.slice(TG_REMINDERS_PREFIX.length));
-    if (!Number.isFinite(chatId)) continue;
-
+  for (const chatId of chatIds) {
+    const key = `${TG_REMINDERS_PREFIX}${chatId}`;
     const raw = await kvGet(env, key);
-    if (!raw) continue;
+    if (!raw) {
+      await setReminderChatMembership(env, chatId, false).catch(() => {});
+      continue;
+    }
     let list: TgReminderItem[];
     try {
       list = JSON.parse(raw) as TgReminderItem[];
     } catch {
       continue;
     }
-    if (!Array.isArray(list) || list.length === 0) continue;
+    if (!Array.isArray(list) || list.length === 0) {
+      await setReminderChatMembership(env, chatId, false).catch(() => {});
+      continue;
+    }
 
     checked += 1;
     const due: TgReminderItem[] = [];
@@ -1566,6 +1599,7 @@ export async function runTelegramScheduledReminders(
 
     if (remaining.length === 0) {
       await kvDelete(env, key).catch(() => {});
+      await setReminderChatMembership(env, chatId, false).catch(() => {});
     } else {
       await kvPut(env, key, JSON.stringify(remaining), { expirationTtl: 60 * 60 * 24 * 60 }).catch(() => {});
     }
@@ -1626,7 +1660,9 @@ export async function runTelegramInstantAlerts(
 
     checked += 1;
     try {
-      const updOut = await executeMcpToolForToken(loaded.rawToken, 'check_updates', {}, env);
+      const updOut = await executeMcpToolForToken(loaded.rawToken, 'check_updates', {}, env, {
+        skipTouchLastUsed: true,
+      });
       const diff = updOut.structuredContent?.diff as DigestDiffLike | undefined;
       if (!diff || !diff.hasAnyChanges || diff.isFirstBaseline) continue;
 
@@ -1681,8 +1717,12 @@ export async function runTelegramScheduledDigest(
     checked += 1;
     try {
       const [dayOut, updOut] = await Promise.all([
-        executeMcpToolForToken(loaded.rawToken, 'get_today_schedule', { dateOffsetDays: dayOffset }, env),
-        executeMcpToolForToken(loaded.rawToken, 'check_updates', {}, env),
+        executeMcpToolForToken(loaded.rawToken, 'get_today_schedule', { dateOffsetDays: dayOffset }, env, {
+          skipTouchLastUsed: true,
+        }),
+        executeMcpToolForToken(loaded.rawToken, 'check_updates', {}, env, {
+          skipTouchLastUsed: true,
+        }),
       ]);
 
       const title =
@@ -1934,6 +1974,7 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       await kvDelete(c.env, `${TG_REMINDERS_PREFIX}${chatId}`).catch(() => {});
       await kvDelete(c.env, `${TG_CONSULTATIONS_PREFIX}${chatId}`).catch(() => {});
       await setInstantChatMembership(c.env, chatId, false).catch(() => {});
+      await setReminderChatMembership(c.env, chatId, false).catch(() => {});
       await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         parse_mode: 'HTML',
@@ -2046,24 +2087,6 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
       const chatId = Number(chatStr);
       return Number.isFinite(chatId) ? chatId : null;
     }
-    // Авто-восстановление обратного индекса для чатов, привязанных до его появления
-    const chatKeys = await kvListKeys(c.env, TG_CHAT_PREFIX);
-    for (const k of chatKeys) {
-      const raw = await kvGet(c.env, k);
-      if (!raw) continue;
-      try {
-        const parsed = JSON.parse(raw) as TgChatBinding;
-        if (parsed.tokenHash === ref) {
-          const cid = Number(k.slice(TG_CHAT_PREFIX.length));
-          if (Number.isFinite(cid)) {
-            await kvPut(c.env, `${TG_TOKEN_INDEX_PREFIX}${ref}`, String(cid), { permanent: true }).catch(() => {});
-            return cid;
-          }
-        }
-      } catch {
-        // ignore
-      }
-    }
     return null;
   };
 
@@ -2137,8 +2160,12 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
 
     if (cleaned.length === 0) {
       if (prevRaw) await kvDelete(c.env, remKey);
-    } else if (prevRaw !== serialized) {
-      await kvPut(c.env, remKey, serialized, { expirationTtl: 60 * 60 * 24 * 60 });
+      await setReminderChatMembership(c.env, chatId, false).catch(() => {});
+    } else {
+      if (prevRaw !== serialized) {
+        await kvPut(c.env, remKey, serialized, { expirationTtl: 60 * 60 * 24 * 60 });
+      }
+      await setReminderChatMembership(c.env, chatId, true).catch(() => {});
     }
 
     return c.json({ ok: true, data: { connected: true, synced: cleaned.length } });

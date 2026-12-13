@@ -19,6 +19,8 @@ export type WorkerBindings = {
   ADMIN_KEY_HASH?: string;
   TELEGRAM_BOT_TOKEN?: string;
   TELEGRAM_WEBHOOK_SECRET?: string;
+  TG_BIND_SECRET?: string;
+  MCP_COOKIE_SECRET?: string;
 };
 
 // In-memory fallback для локального Node.js dev-сервера без KV-биндинга

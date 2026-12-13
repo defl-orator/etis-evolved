@@ -169,4 +169,29 @@ describe('Security hardening', () => {
     );
     assert.equal(noTgSecret.status, 503);
   });
+
+  it('blocks state-changing ETIS paths in GET /api/page proxy and cross-site POST CSRF', async () => {
+    const logoutProxy = await app.request('https://etisevolved.ru/api/page/custom?href=stu.logout', {
+      headers: { Cookie: 'etis_session=session_id%3Ddummy' },
+    });
+    assert.equal(logoutProxy.status, 400);
+
+    const switchPrProxy = await app.request(
+      'https://etisevolved.ru/api/page/custom?href=stu.change_pr%3Fp_pr_id%3D1',
+      { headers: { Cookie: 'etis_session=session_id%3Ddummy' } },
+    );
+    assert.equal(switchPrProxy.status, 400);
+
+    const crossSitePost = await app.request('https://etisevolved.ru/api/messages/reply', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://evil.example',
+        'Sec-Fetch-Site': 'cross-site',
+        Cookie: 'etis_session=session_id%3Ddummy',
+      },
+      body: JSON.stringify({ answerID: '1', content: 'hi' }),
+    });
+    assert.equal(crossSitePost.status, 403);
+  });
 });

@@ -153,6 +153,24 @@ app.use('/api/*', async (c, next) => {
   const method = c.req.method;
   const ip = getClientIp(c);
 
+  // Defense-in-depth CSRF-проверка для мутирующих запросов с браузерными заголовками (кроме Telegram webhook)
+  if (
+    (method === 'POST' || method === 'PUT' || method === 'DELETE') &&
+    path !== '/api/tg/webhook'
+  ) {
+    const secFetchSite = c.req.header('sec-fetch-site')?.toLowerCase();
+    if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
+      const origin = c.req.header('origin');
+      if (!origin || !isTrustedOrigin(origin, c.req.url)) {
+        return c.json({ ok: false, error: 'Запрос отклонён политикой безопасности (CSRF)' }, 403);
+      }
+    }
+    const origin = c.req.header('origin');
+    if (origin && !isTrustedOrigin(origin, c.req.url)) {
+      return c.json({ ok: false, error: 'Недопустимый источник запроса' }, 403);
+    }
+  }
+
   let rule: { key: string; limit: number; windowMs: number } | null = null;
   if (method === 'POST' && path === '/api/auth/login') {
     rule = { key: `login:${ip}`, limit: 20, windowMs: 5 * 60_000 };
@@ -727,14 +745,21 @@ app.post('/api/account/email', async (c) => {
   }
 });
 
+const BLOCKED_GENERIC_ETIS_PATHS_RE =
+  /(?:^|\/)(?:stu\.logout|stu\.change_pr|stu\.change_pass|stu\.send_reply|stu_email_pkg\.)/i;
+
 /* ==================== УНИВЕРСАЛЬНЫЙ ПРОКСИ ДЛЯ ВСЕХ ОСТАЛЬНЫХ ВКЛАДОК ЕТИС ==================== */
 app.get('/api/page/:pageId', async (c) => {
   const session = readSession(c);
   if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
   const pageId = c.req.param('pageId');
-  const customHref = c.req.query('href');
+  const customHref = c.req.query('href')?.trim();
   const mapping = PAGE_ID_TO_ETIS[pageId];
+
+  if (customHref && BLOCKED_GENERIC_ETIS_PATHS_RE.test(customHref.split('?')[0])) {
+    return c.json({ ok: false, error: 'Недопустимый раздел ЕТИС для GET-прокси' }, 400);
+  }
 
   const targetPath = customHref || mapping?.path;
   if (!targetPath) {
@@ -856,7 +881,10 @@ function serveAppSpaShell(c: { req: { url: string; raw: Request }; env?: WorkerB
     const isPrivateAppRoute = cleanPath !== '/app' && matched?.id !== 'guest-search';
     const responseHeaders: Record<string, string> = {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'public, max-age=0, must-revalidate',
+      // Кэшируем публичный HTML-оболочки (/app/ и /app/guest) на Cloudflare Edge на 5 мин (экономия запросов Worker)
+      'Cache-Control': isPrivateAppRoute
+        ? 'private, no-cache, must-revalidate'
+        : 'public, max-age=0, s-maxage=300, must-revalidate',
     };
 
     if (matched?.id === 'guest-search') {

@@ -969,7 +969,9 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     const fields = body.fields ?? {};
     const rawAction = (body.action ?? '').trim().replace(/^\/+/, '');
     const safeAction =
-      rawAction && /^[a-z0-9_.-]+(\?[^#\s]*)?$/i.test(rawAction) && !rawAction.includes('..')
+      rawAction &&
+      /^stu\.special_est[a-z0-9_.-]*(\?[^#\s]*)?$/i.test(rawAction) &&
+      !rawAction.includes('..')
         ? rawAction
         : 'stu.special_est_action';
     try {
@@ -1019,7 +1021,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       .json<{ action?: string; fields?: Record<string, string> }>()
       .catch(() => ({} as { action?: string; fields?: Record<string, string> }));
     const rawAction = (body.action ?? '').trim().replace(/^\/+/, '');
-    if (!rawAction || !/^[a-z0-9_.-]+(\?[^#\s]*)?$/i.test(rawAction) || rawAction.includes('..')) {
+    if (
+      !rawAction ||
+      !/^(?:stu\.teach_plan|stu\.fcl_|ebl_stu\.)[a-z0-9_.-]*(\?[^#\s]*)?$/i.test(rawAction) ||
+      rawAction.includes('..')
+    ) {
       return c.json({ ok: false, error: 'Некорректный адрес формы учебного плана' }, 400);
     }
     try {
@@ -1157,7 +1163,9 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
     const rawAction = (body.action ?? '').trim().replace(/^\/+/, '');
     const targetAction =
-      rawAction && /^[a-z0-9_.-]+(\?[^#\s]*)?$/i.test(rawAction) && !rawAction.includes('..')
+      rawAction &&
+      /^stu_phs\.[a-z0-9_.-]+(\?[^#\s]*)?$/i.test(rawAction) &&
+      !rawAction.includes('..')
         ? rawAction
         : 'stu_phs.save_slots';
     const fields = body.fields ?? {};
@@ -1232,7 +1240,9 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
     const rawAction = (body.action ?? '').trim().replace(/^\/+/, '');
     const safeAction =
-      rawAction && /^[a-z0-9_.-]+(\?[^#\s]*)?$/i.test(rawAction) && !rawAction.includes('..')
+      rawAction &&
+      /^stu\.term_test[a-z0-9_.-]*(\?[^#\s]*)?$/i.test(rawAction) &&
+      !rawAction.includes('..')
         ? rawAction
         : 'stu.term_test_save';
 
@@ -1860,6 +1870,8 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   const CRASHES_KV_KEY = 'admin:crashes:v1';
+  const CRASH_REPEAT_WRITE_COOLDOWN_MS = 5 * 60 * 1000;
+  const recentCrashWriteAt = new Map<string, number>();
 
   app.post('/api/telemetry/crash', async (c) => {
     const rawText = await c.req.text().catch(() => '');
@@ -1897,6 +1909,18 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     const topFrame = (stack ?? '').split('\n')[0]?.trim().slice(0, 120) ?? '';
     const fingerprint = (await sha256Hex(`${kind}|${message.slice(0, 180)}|${topFrame}`)).slice(0, 16);
     const now = Date.now();
+
+    // Повторные идентичные краши в пределах 5 минут не дёргают KV (защита от выжигания лимита KV writes)
+    const lastWrittenAt = recentCrashWriteAt.get(fingerprint) ?? 0;
+    if (lastWrittenAt > 0 && now - lastWrittenAt < CRASH_REPEAT_WRITE_COOLDOWN_MS) {
+      return c.json({ ok: true });
+    }
+    if (recentCrashWriteAt.size > 500) {
+      for (const [k, ts] of recentCrashWriteAt) {
+        if (now - ts >= CRASH_REPEAT_WRITE_COOLDOWN_MS) recentCrashWriteAt.delete(k);
+      }
+    }
+    recentCrashWriteAt.set(fingerprint, now);
 
     let list: CrashReportEntry[] = [];
     try {
@@ -2020,7 +2044,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   const STATS_KV_KEY = 'admin:stats:v1';
   const ONLINE_TTL_MS = 5 * 60 * 1000;
-  const STATS_FLUSH_INTERVAL_MS = 60 * 1000;
+  const STATS_FLUSH_INTERVAL_MS = 15 * 60 * 1000; // Сбрасываем не чаще раза в 15 мин (<= 96 KV writes/день вместо 1440)
   let cachedUsageStats: StoredUsageStats | null = null;
   let lastStatsFlushAt = 0;
 
@@ -2108,12 +2132,13 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     }
 
     stats.updatedAt = now;
-    // Не спамим KV на каждый heartbeat (лимит KV — 1 запись/сек на ключ): сбрасываем батчем раз в 60с
+    // Не спамим KV на каждый heartbeat/app_visit (лимит Free Plan — 1000 KV writes/день): сбрасываем раз в 15 минут
     const shouldFlushNow =
-      type === 'pwa_install' ||
-      type === 'app_visit' ||
-      now - lastStatsFlushAt >= STATS_FLUSH_INTERVAL_MS;
-    if (shouldFlushNow) {
+      (type === 'pwa_install' && now - lastStatsFlushAt >= 60_000) ||
+      (lastStatsFlushAt > 0 && now - lastStatsFlushAt >= STATS_FLUSH_INTERVAL_MS);
+    if (lastStatsFlushAt === 0) {
+      lastStatsFlushAt = now;
+    } else if (shouldFlushNow) {
       lastStatsFlushAt = now;
       await kvPut(c.env, STATS_KV_KEY, JSON.stringify(stats), { permanent: true });
     }
@@ -2157,6 +2182,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   app.post('/api/telemetry/unknown-tab', async (c) => {
+    const session = readSession(c);
+    if (!session) {
+      return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
+    }
+
     const rawText = await c.req.text().catch(() => '');
     if (!rawText || rawText.length > 4096) {
       return c.json({ ok: false, error: 'Некорректный размер отчёта' }, 400);
@@ -2230,7 +2260,6 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     let freshlyCaptured = false;
 
     if (needsHtmlCapture) {
-      const session = readSession(c);
       if (session) {
         try {
           const page = await fetchEtisPage(resolvedTarget.toString(), session);

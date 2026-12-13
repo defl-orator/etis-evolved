@@ -75,10 +75,17 @@ describe('Unknown ETIS tabs full capture', () => {
     assert.ok(snap.html.includes('[phone]'));
   });
 
-  it('rejects non-ETIS URLs (SSRF protection) and protects admin unknown-tabs endpoints', async () => {
-    const ssrfRes = await app.request('https://etisevolved.ru/api/telemetry/unknown-tab', {
+  it('rejects unauthenticated and non-ETIS URLs (SSRF protection) and protects admin unknown-tabs endpoints', async () => {
+    const unauthTab = await app.request('https://etisevolved.ru/api/telemetry/unknown-tab', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ title: 'Test', href: 'stu.starosta' }),
+    });
+    assert.equal(unauthTab.status, 401);
+
+    const ssrfRes = await app.request('https://etisevolved.ru/api/telemetry/unknown-tab', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: 'etis_session=session_id%3Ddummy' },
       body: JSON.stringify({
         title: 'Evil',
         href: 'https://evil.com/steal',
@@ -94,49 +101,57 @@ describe('Unknown ETIS tabs full capture', () => {
     const unauthList = await app.request('https://etisevolved.ru/api/admin/unknown-tabs', undefined, env);
     assert.equal(unauthList.status, 403);
 
-    // Сохраняем метаданные без cookie-сессии (HTML не снимется, но запись появится)
-    const saveRes = await app.request(
-      'https://etisevolved.ru/api/telemetry/unknown-tab',
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          title: 'Журнал старосты',
-          href: 'stu.starosta',
-          rawHref: 'stu.starosta?p_mode=1&token=secret',
-          platform: 'macOS · Chrome',
-        }),
-      },
-      env,
-    );
-    assert.equal(saveRes.status, 200);
-    const saveJson = (await saveRes.json()) as { ok: boolean; data: { id: string; hasHtml: boolean } };
-    assert.equal(saveJson.ok, true);
-    assert.equal(saveJson.data.hasHtml, false);
+    // Мокаем ЕТИС, чтобы вернуть unauthorized и проверить сохранение метаданных с авторизованной cookie
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response('', { status: 302, headers: { location: 'stu.login' } })) as typeof fetch;
 
-    const listRes = await app.request(
-      'https://etisevolved.ru/api/admin/unknown-tabs',
-      { headers: { 'X-Admin-Key': adminKey } },
-      env,
-    );
-    assert.equal(listRes.status, 200);
-    const listJson = (await listRes.json()) as {
-      ok: boolean;
-      data: Array<{ id: string; href: string; title: string; sampleRawHrefs: string[] }>;
-    };
-    const found = listJson.data.find((x) => x.id === saveJson.data.id);
-    assert.ok(found);
-    assert.equal(found.href, 'stu.starosta');
-    assert.equal(found.title, 'Журнал старосты');
-    assert.equal(found.sampleRawHrefs[0], 'stu.starosta?p_mode=1&token=[redacted]');
+    try {
+      const saveRes = await app.request(
+        'https://etisevolved.ru/api/telemetry/unknown-tab',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'etis_session=session_id%3Ddummy' },
+          body: JSON.stringify({
+            title: 'Журнал старосты',
+            href: 'stu.starosta',
+            rawHref: 'stu.starosta?p_mode=1&token=secret',
+            platform: 'macOS · Chrome',
+          }),
+        },
+        env,
+      );
+      assert.equal(saveRes.status, 200);
+      const saveJson = (await saveRes.json()) as { ok: boolean; data: { id: string; hasHtml: boolean } };
+      assert.equal(saveJson.ok, true);
+      assert.equal(saveJson.data.hasHtml, false);
 
-    const delRes = await app.request(
-      `https://etisevolved.ru/api/admin/unknown-tabs/${saveJson.data.id}`,
-      { method: 'DELETE', headers: { 'X-Admin-Key': adminKey } },
-      env,
-    );
-    assert.equal(delRes.status, 200);
-    const delJson = (await delRes.json()) as { ok: boolean; data: Array<{ id: string }> };
-    assert.equal(delJson.data.some((x) => x.id === saveJson.data.id), false);
+      const listRes = await app.request(
+        'https://etisevolved.ru/api/admin/unknown-tabs',
+        { headers: { 'X-Admin-Key': adminKey } },
+        env,
+      );
+      assert.equal(listRes.status, 200);
+      const listJson = (await listRes.json()) as {
+        ok: boolean;
+        data: Array<{ id: string; href: string; title: string; sampleRawHrefs: string[] }>;
+      };
+      const found = listJson.data.find((x) => x.id === saveJson.data.id);
+      assert.ok(found);
+      assert.equal(found.href, 'stu.starosta');
+      assert.equal(found.title, 'Журнал старосты');
+      assert.equal(found.sampleRawHrefs[0], 'stu.starosta?p_mode=1&token=[redacted]');
+
+      const delRes = await app.request(
+        `https://etisevolved.ru/api/admin/unknown-tabs/${saveJson.data.id}`,
+        { method: 'DELETE', headers: { 'X-Admin-Key': adminKey } },
+        env,
+      );
+      assert.equal(delRes.status, 200);
+      const delJson = (await delRes.json()) as { ok: boolean; data: Array<{ id: string }> };
+      assert.equal(delJson.data.some((x) => x.id === saveJson.data.id), false);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });
