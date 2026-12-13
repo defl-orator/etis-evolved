@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 import { cutCertificateViewHtml } from '@etis-pwa/core';
 import { app } from '../src/app.ts';
 import { resolveEtisUrl } from '../src/etis-client.ts';
+import { sha256Hex } from '../src/kv.ts';
 
 describe('Security hardening', () => {
   it('blocks Reflected XSS in /api/certificates/view id parameter', async () => {
@@ -193,5 +194,90 @@ describe('Security hardening', () => {
       body: JSON.stringify({ answerID: '1', content: 'hi' }),
     });
     assert.equal(crossSitePost.status, 403);
+  });
+
+  it('protects /api/admin/cf-limits and parses Cloudflare GraphQL analytics response', async () => {
+    const adminKey = 'CFLIMITSTESTKEY123';
+    const adminHash = await sha256Hex(adminKey);
+
+    const forbidden = await app.request('https://etisevolved.ru/api/admin/cf-limits', undefined, {
+      ADMIN_KEY_HASH: adminHash,
+    });
+    assert.equal(forbidden.status, 403);
+
+    const unconfigured = await app.request(
+      'https://etisevolved.ru/api/admin/cf-limits',
+      { headers: { 'X-Admin-Key': adminKey } },
+      { ADMIN_KEY_HASH: adminHash },
+    );
+    assert.equal(unconfigured.status, 200);
+    const uncfgJson = (await unconfigured.json()) as { ok: boolean; data: { configured: boolean } };
+    assert.equal(uncfgJson.ok, true);
+    assert.equal(uncfgJson.data.configured, false);
+
+    const origFetch = globalThis.fetch;
+    globalThis.fetch = (async () =>
+      new Response(
+        JSON.stringify({
+          data: {
+            viewer: {
+              accounts: [
+                {
+                  workersInvocationsAdaptive: [
+                    {
+                      sum: { requests: 1234, errors: 2, subrequests: 450 },
+                      quantiles: { cpuTimeP50: 1500, cpuTimeP99: 6200 },
+                    },
+                  ],
+                  kvOperationsAdaptiveGroups: [
+                    { sum: { requests: 3000 }, dimensions: { actionType: 'read' } },
+                    { sum: { requests: 120 }, dimensions: { actionType: 'write' } },
+                    { sum: { requests: 15 }, dimensions: { actionType: 'delete' } },
+                    { sum: { requests: 4 }, dimensions: { actionType: 'list' } },
+                  ],
+                  kvStorageAdaptiveGroups: [
+                    { max: { keyCount: 85, byteCount: 2 * 1024 * 1024 } },
+                  ],
+                },
+              ],
+            },
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      )) as typeof fetch;
+
+    try {
+      const configuredRes = await app.request(
+        'https://etisevolved.ru/api/admin/cf-limits?refresh=1',
+        { headers: { 'X-Admin-Key': adminKey } },
+        {
+          ADMIN_KEY_HASH: adminHash,
+          CF_ACCOUNT_ID: 'acc-123',
+          CF_API_TOKEN: 'tok-xyz',
+        },
+      );
+      assert.equal(configuredRes.status, 200);
+      const j = (await configuredRes.json()) as {
+        ok: boolean;
+        data: {
+          configured: boolean;
+          workers: { requests: number; errors: number; cpuP50Ms: number; cpuP99Ms: number };
+          kv: { reads: number; writes: number; deletes: number; lists: number; keyCount: number; storageBytes: number };
+        };
+      };
+      assert.equal(j.data.configured, true);
+      assert.equal(j.data.workers.requests, 1234);
+      assert.equal(j.data.workers.errors, 2);
+      assert.equal(j.data.workers.cpuP50Ms, 1.5);
+      assert.equal(j.data.workers.cpuP99Ms, 6.2);
+      assert.equal(j.data.kv.reads, 3000);
+      assert.equal(j.data.kv.writes, 120);
+      assert.equal(j.data.kv.deletes, 15);
+      assert.equal(j.data.kv.lists, 4);
+      assert.equal(j.data.kv.keyCount, 85);
+      assert.equal(j.data.kv.storageBytes, 2 * 1024 * 1024);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
   });
 });

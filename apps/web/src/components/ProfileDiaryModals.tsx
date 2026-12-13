@@ -48,6 +48,7 @@ import {
   createMcpToken,
   deleteAdminCrash,
   deleteAdminUnknownTab,
+  fetchAdminCloudflareLimits,
   fetchAdminCrashes,
   fetchAdminStats,
   fetchAdminUnknownTabHtml,
@@ -63,6 +64,7 @@ import {
   saveAdminAppConfig,
   syncMcpToken,
   verifyAdminAccess,
+  type AdminCloudflareLimits,
   type AdminUsageStats,
   type AppPublicConfig,
   type AppVersionEntry,
@@ -452,6 +454,8 @@ export function ProfileModal({
   const [adminCfg, setAdminCfg] = useState<AppPublicConfig | null>(initialAppConfig ?? null);
   const [adminStats, setAdminStats] = useState<AdminUsageStats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
+  const [cfLimits, setCfLimits] = useState<AdminCloudflareLimits | null>(null);
+  const [cfLimitsLoading, setCfLimitsLoading] = useState(false);
   const [adminCrashes, setAdminCrashes] = useState<CrashReportEntry[]>([]);
   const [crashesLoading, setCrashesLoading] = useState(false);
   const [expandedCrashId, setExpandedCrashId] = useState<string | null>(null);
@@ -515,6 +519,11 @@ export function ProfileModal({
         .then((st) => setAdminStats(st))
         .catch(() => {})
         .finally(() => setStatsLoading(false));
+      setCfLimitsLoading(true);
+      fetchAdminCloudflareLimits(localData.recoveryKey)
+        .then((lim) => setCfLimits(lim))
+        .catch(() => {})
+        .finally(() => setCfLimitsLoading(false));
       setUnknownTabsLoading(true);
       fetchAdminUnknownTabs(localData.recoveryKey)
         .then((list) => setAdminUnknownTabs(list))
@@ -2354,6 +2363,207 @@ export function ProfileModal({
                     </div>
                   </div>
                 </div>
+              </div>
+
+              <div className="modal-group-card" style={{ padding: 12 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    marginBottom: 10,
+                    padding: '0 4px',
+                  }}
+                >
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, fontSize: '0.82rem', fontWeight: 700 }}>
+                    <Cloud size={15} weight="duotone" />
+                    <span>Лимиты Cloudflare (Free Plan)</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-soft-accent"
+                    style={{ padding: '4px 10px', fontSize: '0.75rem' }}
+                    disabled={cfLimitsLoading}
+                    onClick={() => {
+                      setCfLimitsLoading(true);
+                      fetchAdminCloudflareLimits(localData.recoveryKey, true)
+                        .then((lim) => setCfLimits(lim))
+                        .catch(() => {})
+                        .finally(() => setCfLimitsLoading(false));
+                    }}
+                  >
+                    {cfLimitsLoading ? '…' : 'Обновить'}
+                  </button>
+                </div>
+
+                {cfLimits && !cfLimits.configured ? (
+                  <div
+                    style={{
+                      background: 'var(--color-highlight)',
+                      borderRadius: 12,
+                      padding: '10px 12px',
+                      fontSize: '0.78rem',
+                      lineHeight: 1.45,
+                    }}
+                  >
+                    <div style={{ fontWeight: 700, marginBottom: 4 }}>
+                      Подключите Cloudflare Analytics API для живых счётчиков
+                    </div>
+                    <div className="muted" style={{ marginBottom: 6 }}>
+                      Создайте Read-Only токен (право <code>Account Analytics: Read</code>) и задайте два секрета Worker:
+                    </div>
+                    <code
+                      style={{
+                        display: 'block',
+                        fontSize: '0.72rem',
+                        padding: '6px 8px',
+                        borderRadius: 8,
+                        background: 'var(--color-surface)',
+                        wordBreak: 'break-all',
+                      }}
+                    >
+                      wrangler secret put CF_ACCOUNT_ID{'\n'}
+                      wrangler secret put CF_API_TOKEN
+                    </code>
+                    <div className="muted" style={{ fontSize: '0.72rem', marginTop: 6 }}>
+                      Дневные лимиты Free Plan (сброс в 05:00 по Перми / 00:00 UTC): Workers 100k req · CPU 10 мс · KV 100k чтений / 1k записей / 1k удалений / 1k list · 1 ГБ.
+                    </div>
+                  </div>
+                ) : (
+                  <>
+                    {cfLimits?.error && (
+                      <div
+                        style={{
+                          fontSize: '0.76rem',
+                          color: 'var(--color-orange)',
+                          background: 'var(--color-highlight)',
+                          borderRadius: 10,
+                          padding: '7px 10px',
+                          marginBottom: 8,
+                        }}
+                      >
+                        ⚠️ {cfLimits.error}
+                      </div>
+                    )}
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                      {(
+                        [
+                          {
+                            label: 'Workers запросы',
+                            used: cfLimits?.workers.requests ?? 0,
+                            limit: cfLimits?.workers.requestsLimit ?? 100_000,
+                            format: (n: number) => n.toLocaleString('ru-RU'),
+                          },
+                          {
+                            label: 'KV чтения',
+                            used: cfLimits?.kv.reads ?? 0,
+                            limit: cfLimits?.kv.readsLimit ?? 100_000,
+                            format: (n: number) => n.toLocaleString('ru-RU'),
+                          },
+                          {
+                            label: 'KV записи',
+                            used: cfLimits?.kv.writes ?? 0,
+                            limit: cfLimits?.kv.writesLimit ?? 1_000,
+                            format: (n: number) => n.toLocaleString('ru-RU'),
+                          },
+                          {
+                            label: 'KV удаления',
+                            used: cfLimits?.kv.deletes ?? 0,
+                            limit: cfLimits?.kv.deletesLimit ?? 1_000,
+                            format: (n: number) => n.toLocaleString('ru-RU'),
+                          },
+                          {
+                            label: 'KV list',
+                            used: cfLimits?.kv.lists ?? 0,
+                            limit: cfLimits?.kv.listsLimit ?? 1_000,
+                            format: (n: number) => n.toLocaleString('ru-RU'),
+                          },
+                          {
+                            label: `KV хранилище${cfLimits?.kv.keyCount ? ` (${cfLimits.kv.keyCount.toLocaleString('ru-RU')} кл.)` : ''}`,
+                            used: cfLimits?.kv.storageBytes ?? 0,
+                            limit: cfLimits?.kv.storageLimitBytes ?? 1024 * 1024 * 1024,
+                            format: (n: number) => `${(n / (1024 * 1024)).toFixed(2)} МБ`,
+                          },
+                        ] as const
+                      ).map((row) => {
+                        const pct = row.limit > 0 ? Math.min(100, (row.used / row.limit) * 100) : 0;
+                        const barColor =
+                          pct >= 85
+                            ? 'var(--color-red)'
+                            : pct >= 60
+                              ? 'var(--color-orange)'
+                              : 'var(--color-green)';
+                        return (
+                          <div
+                            key={row.label}
+                            style={{
+                              background: 'var(--color-highlight)',
+                              borderRadius: 12,
+                              padding: '8px 10px',
+                            }}
+                          >
+                            <div
+                              style={{
+                                display: 'flex',
+                                justifyContent: 'space-between',
+                                alignItems: 'baseline',
+                                fontSize: '0.76rem',
+                                marginBottom: 5,
+                                gap: 8,
+                              }}
+                            >
+                              <span style={{ fontWeight: 600 }}>{row.label}</span>
+                              <span style={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                                {cfLimits ? row.format(row.used) : '—'}{' '}
+                                <span className="muted" style={{ fontWeight: 500 }}>
+                                  / {row.format(row.limit)} ({pct.toFixed(1)}%)
+                                </span>
+                              </span>
+                            </div>
+                            <div
+                              style={{
+                                height: 6,
+                                borderRadius: 999,
+                                background: 'var(--color-surface)',
+                                overflow: 'hidden',
+                              }}
+                            >
+                              <div
+                                style={{
+                                  width: `${pct}%`,
+                                  height: '100%',
+                                  borderRadius: 999,
+                                  background: barColor,
+                                  transition: 'width 0.25s ease',
+                                }}
+                              />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div
+                      className="muted"
+                      style={{
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        fontSize: '0.72rem',
+                        marginTop: 8,
+                        padding: '0 4px',
+                      }}
+                    >
+                      <span>
+                        CPU: P50 {cfLimits?.workers.cpuP50Ms != null ? `${cfLimits.workers.cpuP50Ms} мс` : '—'} · P99{' '}
+                        {cfLimits?.workers.cpuP99Ms != null ? `${cfLimits.workers.cpuP99Ms} мс` : '—'} / 10 мс
+                        {cfLimits && cfLimits.workers.errors > 0 ? ` · Ошибок: ${cfLimits.workers.errors}` : ''}
+                      </span>
+                      <span>Сброс в 05:00 по Перми (00:00 UTC)</span>
+                    </div>
+                  </>
+                )}
               </div>
 
               <div className="segmented-capsule" style={{ marginBottom: 4 }}>

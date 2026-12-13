@@ -21,6 +21,8 @@ export type WorkerBindings = {
   TELEGRAM_WEBHOOK_SECRET?: string;
   TG_BIND_SECRET?: string;
   MCP_COOKIE_SECRET?: string;
+  CF_ACCOUNT_ID?: string;
+  CF_API_TOKEN?: string;
 };
 
 // In-memory fallback для локального Node.js dev-сервера без KV-биндинга

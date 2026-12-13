@@ -750,6 +750,47 @@ export function fetchAdminStats(adminKey: string): Promise<AdminUsageStats> {
   );
 }
 
+export interface AdminCloudflareLimits {
+  configured: boolean;
+  fetchedAt: number;
+  resetAtUtc: string;
+  periodDateUtc: string;
+  error?: string;
+  workers: {
+    requests: number;
+    requestsLimit: number;
+    errors: number;
+    subrequests: number;
+    cpuP50Ms: number | null;
+    cpuP99Ms: number | null;
+    cpuLimitMs: number;
+  };
+  kv: {
+    reads: number;
+    readsLimit: number;
+    writes: number;
+    writesLimit: number;
+    deletes: number;
+    deletesLimit: number;
+    lists: number;
+    listsLimit: number;
+    storageBytes: number;
+    storageLimitBytes: number;
+    keyCount: number;
+  };
+}
+
+export function fetchAdminCloudflareLimits(
+  adminKey: string,
+  forceRefresh = false,
+): Promise<AdminCloudflareLimits> {
+  return apiFetch<AdminCloudflareLimits>(
+    `/api/admin/cf-limits${forceRefresh ? '?refresh=1' : ''}`,
+    { headers: { 'X-Admin-Key': adminKey } },
+    { notifyOnUnauthorized: false },
+  );
+}
+
 export async function translateTextsBatch(
   targetLang: 'en' | 'es' | 'zh' | 'ar',
   texts: string[],

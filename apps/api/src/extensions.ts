@@ -2165,6 +2165,259 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     });
   });
 
+  /* ==================== 10.5 ЛИМИТЫ CLOUDFLARE FREE PLAN (GraphQL Analytics API) ==================== */
+  interface CloudflareLimitsSnapshot {
+    configured: boolean;
+    fetchedAt: number;
+    resetAtUtc: string;
+    periodDateUtc: string;
+    error?: string;
+    workers: {
+      requests: number;
+      requestsLimit: number;
+      errors: number;
+      subrequests: number;
+      cpuP50Ms: number | null;
+      cpuP99Ms: number | null;
+      cpuLimitMs: number;
+    };
+    kv: {
+      reads: number;
+      readsLimit: number;
+      writes: number;
+      writesLimit: number;
+      deletes: number;
+      deletesLimit: number;
+      lists: number;
+      listsLimit: number;
+      storageBytes: number;
+      storageLimitBytes: number;
+      keyCount: number;
+    };
+  }
+
+  let cachedCfLimits: { data: CloudflareLimitsSnapshot; expiresAt: number } | null = null;
+  const CF_LIMITS_CACHE_TTL_MS = 60_000;
+
+  function buildEmptyCfLimits(configured: boolean, error?: string): CloudflareLimitsSnapshot {
+    const now = new Date();
+    const periodDateUtc = now.toISOString().slice(0, 10);
+    const nextUtcMidnight = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 0, 0, 0),
+    );
+    return {
+      configured,
+      fetchedAt: now.getTime(),
+      resetAtUtc: nextUtcMidnight.toISOString(),
+      periodDateUtc,
+      ...(error ? { error } : {}),
+      workers: {
+        requests: 0,
+        requestsLimit: 100_000,
+        errors: 0,
+        subrequests: 0,
+        cpuP50Ms: null,
+        cpuP99Ms: null,
+        cpuLimitMs: 10,
+      },
+      kv: {
+        reads: 0,
+        readsLimit: 100_000,
+        writes: 0,
+        writesLimit: 1_000,
+        deletes: 0,
+        deletesLimit: 1_000,
+        lists: 0,
+        listsLimit: 1_000,
+        storageBytes: 0,
+        storageLimitBytes: 1024 * 1024 * 1024,
+        keyCount: 0,
+      },
+    };
+  }
+
+  app.get('/api/admin/cf-limits', async (c) => {
+    if (!(await verifyAdminHeader(c))) {
+      return c.json({ ok: false, error: 'Доступ запрещён' }, 403);
+    }
+
+    const accountId = c.env?.CF_ACCOUNT_ID?.trim();
+    const apiToken = c.env?.CF_API_TOKEN?.trim();
+    const forceRefresh = c.req.query('refresh') === '1';
+
+    if (!accountId || !apiToken) {
+      return c.json({ ok: true, data: buildEmptyCfLimits(false) });
+    }
+
+    const nowMs = Date.now();
+    if (!forceRefresh && cachedCfLimits && cachedCfLimits.expiresAt > nowMs) {
+      return c.json({ ok: true, data: cachedCfLimits.data });
+    }
+
+    const snapshot = buildEmptyCfLimits(true);
+    const now = new Date(nowMs);
+    const startOfUtcDay = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0),
+    );
+    const yesterday = new Date(startOfUtcDay.getTime() - 24 * 60 * 60 * 1000);
+    const todayDate = startOfUtcDay.toISOString().slice(0, 10);
+    const yesterdayDate = yesterday.toISOString().slice(0, 10);
+
+    const query = `
+      query AdminCfLimits(
+        $accountTag: string!
+        $startTime: Time!
+        $endTime: Time!
+        $todayDate: Date!
+        $yesterdayDate: Date!
+      ) {
+        viewer {
+          accounts(filter: { accountTag: $accountTag }) {
+            workersInvocationsAdaptive(
+              limit: 100
+              filter: { datetime_geq: $startTime, datetime_leq: $endTime }
+            ) {
+              sum {
+                requests
+                errors
+                subrequests
+              }
+              quantiles {
+                cpuTimeP50
+                cpuTimeP99
+              }
+            }
+            kvOperationsAdaptiveGroups(
+              limit: 100
+              filter: { date_geq: $todayDate, date_leq: $todayDate }
+            ) {
+              sum {
+                requests
+              }
+              dimensions {
+                actionType
+              }
+            }
+            kvStorageAdaptiveGroups(
+              limit: 10
+              filter: { date_geq: $yesterdayDate, date_leq: $todayDate }
+              orderBy: [date_DESC]
+            ) {
+              max {
+                keyCount
+                byteCount
+              }
+              dimensions {
+                date
+              }
+            }
+          }
+        }
+      }
+    `;
+
+    try {
+      const resp = await fetch('https://api.cloudflare.com/client/v4/graphql', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+        },
+        body: JSON.stringify({
+          query,
+          variables: {
+            accountTag: accountId,
+            startTime: startOfUtcDay.toISOString(),
+            endTime: now.toISOString(),
+            todayDate,
+            yesterdayDate,
+          },
+        }),
+      });
+
+      if (!resp.ok) {
+        snapshot.error = `Cloudflare API вернул HTTP ${resp.status}`;
+        return c.json({ ok: true, data: snapshot });
+      }
+
+      const payload = (await resp.json().catch(() => null)) as {
+        errors?: Array<{ message?: string }>;
+        data?: {
+          viewer?: {
+            accounts?: Array<{
+              workersInvocationsAdaptive?: Array<{
+                sum?: { requests?: number; errors?: number; subrequests?: number };
+                quantiles?: { cpuTimeP50?: number; cpuTimeP99?: number };
+              }>;
+              kvOperationsAdaptiveGroups?: Array<{
+                sum?: { requests?: number };
+                dimensions?: { actionType?: string };
+              }>;
+              kvStorageAdaptiveGroups?: Array<{
+                max?: { keyCount?: number; byteCount?: number };
+              }>;
+            }>;
+          };
+        };
+      } | null;
+
+      if (payload?.errors && payload.errors.length > 0 && !payload.data?.viewer?.accounts?.length) {
+        snapshot.error = payload.errors[0]?.message || 'Ошибка Cloudflare GraphQL API';
+        return c.json({ ok: true, data: snapshot });
+      }
+
+      const acc = payload?.data?.viewer?.accounts?.[0];
+      if (acc) {
+        let p50Max = 0;
+        let p99Max = 0;
+        let hasCpu = false;
+        for (const row of acc.workersInvocationsAdaptive ?? []) {
+          snapshot.workers.requests += Number(row.sum?.requests ?? 0) || 0;
+          snapshot.workers.errors += Number(row.sum?.errors ?? 0) || 0;
+          snapshot.workers.subrequests += Number(row.sum?.subrequests ?? 0) || 0;
+          const p50 = Number(row.quantiles?.cpuTimeP50 ?? 0);
+          const p99 = Number(row.quantiles?.cpuTimeP99 ?? 0);
+          if (p50 > 0 || p99 > 0) {
+            hasCpu = true;
+            if (p50 > p50Max) p50Max = p50;
+            if (p99 > p99Max) p99Max = p99;
+          }
+        }
+        if (hasCpu) {
+          // Cloudflare отдаёт cpuTimeP50/P99 в микросекундах (μs) -> переводим в миллисекунды (ms)
+          snapshot.workers.cpuP50Ms = Math.round((p50Max / 1000) * 100) / 100;
+          snapshot.workers.cpuP99Ms = Math.round((p99Max / 1000) * 100) / 100;
+        }
+
+        for (const row of acc.kvOperationsAdaptiveGroups ?? []) {
+          const action = (row.dimensions?.actionType ?? '').toLowerCase();
+          const cnt = Number(row.sum?.requests ?? 0) || 0;
+          if (action === 'read') snapshot.kv.reads += cnt;
+          else if (action === 'write') snapshot.kv.writes += cnt;
+          else if (action === 'delete') snapshot.kv.deletes += cnt;
+          else if (action === 'list') snapshot.kv.lists += cnt;
+        }
+
+        const latestStorage = acc.kvStorageAdaptiveGroups?.[0];
+        if (latestStorage?.max) {
+          snapshot.kv.keyCount = Number(latestStorage.max.keyCount ?? 0) || 0;
+          snapshot.kv.storageBytes = Number(latestStorage.max.byteCount ?? 0) || 0;
+        }
+      }
+
+      if (payload?.errors && payload.errors.length > 0) {
+        snapshot.error = payload.errors[0]?.message;
+      }
+
+      cachedCfLimits = { data: snapshot, expiresAt: nowMs + CF_LIMITS_CACHE_TTL_MS };
+      return c.json({ ok: true, data: snapshot });
+    } catch (err) {
+      snapshot.error = err instanceof Error ? err.message : 'Ошибка запроса к Cloudflare API';
+      return c.json({ ok: true, data: snapshot });
+    }
+  });
+
   /* ==================== 11. НЕИЗВЕСТНЫЕ ВКЛАДКИ ЕТИС (ПОЛНЫЙ ОБЕЗЛИЧЕННЫЙ HTML-СНИМОК) ==================== */
   const UNKNOWN_TABS_KV_KEY = 'admin:unknown_tabs:v1';
   const UNKNOWN_TAB_HTML_PREFIX = 'admin:unknown_tab_html:';
