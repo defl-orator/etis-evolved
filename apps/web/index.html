@@ -74,8 +74,8 @@
     "operatingSystem": "Windows, macOS, Linux, Android, iOS",
     "applicationCategory": "EducationalApplication",
     "browserRequirements": "Requires JavaScript. Requires HTML5.",
-    "description": "Бесплатный веб-клиент и PWA для ЕТИС ПГНИУ — развитие идей и дизайна ЕТИС REBORN без необходимости устанавливать расширения или менеджеры скриптов, со встроенным MCP-сервером для ИИ-агентов.",
-    "featureList": "Умное расписание ПГНИУ, оценки за семестр и сессии, аналитика GPA, дневник и дедлайны, удалённый MCP-сервер для ИИ-агентов, импорт .ics и DOCX консультаций, оффлайн-режим, светлая/тёмная/OLED темы, E2EE-синхронизация",
+    "description": "Бесплатный веб-клиент и PWA для ЕТИС ПГНИУ — развитие идей и дизайна ЕТИС REBORN без необходимости устанавливать расширения или менеджеры скриптов, с внешними сервисами: Telegram-ботом и MCP-сервером для ИИ-агентов.",
+    "featureList": "Умное расписание ПГНИУ, оценки за семестр и сессии, аналитика GPA, дневник и дедлайны, внешние сервисы (Telegram-бот и MCP-сервер для ИИ-агентов), импорт .ics и DOCX консультаций, оффлайн-режим, светлая/тёмная/OLED темы, E2EE-синхронизация",
     "offers": {
         "@type": "Offer",
         "price": "0",
@@ -135,10 +135,10 @@
         },
         {
             "@type": "Question",
-            "name": "Как подключить ИИ-агента к ЕТИС через MCP?",
+            "name": "Как подключить внешние сервисы (Telegram-бота и MCP)?",
             "acceptedAnswer": {
                 "@type": "Answer",
-                "text": "Откройте раздел «Профиль → MCP для ИИ» в приложении ЕТИС EVOLVED, создайте персональный Bearer-токен и вставьте URL https://etisevolved.ru/mcp с этим токеном в настройки MCP вашего клиента (Claude, Cursor и др.)."
+                "text": "Откройте раздел «Настройки → Внешние сервисы» в приложении ЕТИС EVOLVED и создайте единый персональный токен. Его можно привязать к Telegram-боту @etisevolved_app (расписание, оценки, объявления, консультации, мгновенные уведомления и сводки), а также подключить к Claude, Cursor и другим ИИ-агентам через MCP по адресу https://etisevolved.ru/mcp."
             }
         },
         {
@@ -2158,9 +2158,9 @@
                         <div class="bf-desc">Открытые недели расписания кэшируются локально, поэтому интерфейс работает мгновенно и без лишних задержек.</div>
                     </div>
                     <div class="bf-item">
-                        <div class="bf-title"><i class="ph-fill ph-robot icon" style="color: #8b5cf6;"></i>
-                            MCP-сервер для ИИ</div>
-                        <div class="bf-desc">Подключи Claude, Cursor или другого ИИ-агента по личному токену (<code>/mcp</code>) для доступа к расписанию, оценкам и справкам.</div>
+                        <div class="bf-title"><i class="ph-fill ph-plugs-connected icon" style="color: #8b5cf6;"></i>
+                            Внешние сервисы</div>
+                        <div class="bf-desc">Подключай Telegram-бота (<a href="https://t.me/etisevolved_app" target="_blank" rel="noopener" class="text-link">@etisevolved_app</a>) для расписания, оценок и уведомлений, а также ИИ-агентов (Claude, Cursor и др.) через MCP по единому токену.</div>
                     </div>
                 </div>
             </div>
@@ -2221,10 +2221,14 @@
                     </div>
 
                     <div class="faq-item">
-                        <div class="faq-question">Как подключить ИИ-агента через MCP-сервер?</div>
+                        <div class="faq-question">Как подключить внешние сервисы (Telegram-бота и MCP)?</div>
                         <div class="faq-content-wrapper">
                             <div class="faq-answer">
-                                Открой <b>Профиль → MCP для ИИ</b> в веб-приложении, нажми «Создать MCP-токен» и вставь готовый JSON-конфиг с URL <code>https://etisevolved.ru/mcp</code> в Claude, Cursor или любой другой клиент с поддержкой Streamable HTTP MCP. Агент сможет проверять расписание, изменения оценок и объявлений, а также помогать с заказом справок.
+                                Открой <b>Настройки → Внешние сервисы</b> в веб-приложении и создай единый персональный токен доступа — он работает сразу для двух интеграций:
+                                <ul>
+                                    <li><b>Telegram-бот (<a href="https://t.me/etisevolved_app" target="_blank" rel="noopener" class="text-link">@etisevolved_app</a>):</b> расписание, оценки, объявления, консультации, мгновенные уведомления об изменениях, утренние/вечерние сводки и напоминания о парах.</li>
+                                    <li><b>MCP для ИИ-агентов (<code>https://etisevolved.ru/mcp</code>):</b> готовый JSON-конфиг для Claude, Cursor и других клиентов с поддержкой Streamable HTTP MCP — агент сможет проверять расписание, изменения оценок и объявлений, а также помогать с заказом справок.</li>
+                                </ul>
                             </div>
                         </div>
                     </div>
