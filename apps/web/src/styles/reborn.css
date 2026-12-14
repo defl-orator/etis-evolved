@@ -3043,7 +3043,7 @@ textarea {
     position: fixed;
     left: 21px;
     right: 21px;
-    bottom: 21px;
+    bottom: calc(21px + env(safe-area-inset-bottom, 0px));
     max-width: calc(100vw - 42px);
     transform: translate3d(0, 0, 0);
     isolation: isolate;

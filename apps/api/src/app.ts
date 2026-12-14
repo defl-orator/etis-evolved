@@ -159,14 +159,23 @@ app.use('/api/*', async (c, next) => {
     path !== '/api/tg/webhook'
   ) {
     const secFetchSite = c.req.header('sec-fetch-site')?.toLowerCase();
+    const origin = c.req.header('origin')?.trim();
+    let reqOrigin = '';
+    try {
+      reqOrigin = new URL(c.req.url).origin;
+    } catch {
+      reqOrigin = '';
+    }
+    const originTrusted = Boolean(
+      origin && (origin === reqOrigin || isTrustedOrigin(origin, c.req.url)),
+    );
     if (secFetchSite && secFetchSite !== 'same-origin' && secFetchSite !== 'none') {
-      const origin = c.req.header('origin');
-      if (!origin || !isTrustedOrigin(origin, c.req.url)) {
+      if (!originTrusted) {
         return c.json({ ok: false, error: 'Запрос отклонён политикой безопасности (CSRF)' }, 403);
       }
     }
-    const origin = c.req.header('origin');
-    if (origin && !isTrustedOrigin(origin, c.req.url)) {
+    // Приватные/WebView-браузеры (Lightning, FOSS и др.) могут слать Origin: null на same-origin POST
+    if (origin && origin !== 'null' && !originTrusted) {
       return c.json({ ok: false, error: 'Недопустимый источник запроса' }, 403);
     }
   }

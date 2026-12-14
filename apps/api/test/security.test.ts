@@ -194,6 +194,29 @@ describe('Security hardening', () => {
       body: JSON.stringify({ answerID: '1', content: 'hi' }),
     });
     assert.equal(crossSitePost.status, 403);
+
+    // Приватные/WebView-браузеры могут слать Origin: null на same-origin POST (без cross-site)
+    const nullOriginSameSite = await app.request('https://etisevolved.ru/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'null',
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(nullOriginSameSite.status, 400);
+
+    // Но Origin: null + Sec-Fetch-Site: cross-site по-прежнему блокируется
+    const nullOriginCrossSite = await app.request('https://etisevolved.ru/api/auth/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'null',
+        'Sec-Fetch-Site': 'cross-site',
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(nullOriginCrossSite.status, 403);
   });
 
   it('protects /api/admin/cf-limits and parses Cloudflare GraphQL analytics response', async () => {
