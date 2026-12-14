@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentType, lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Alarm,
@@ -84,7 +84,7 @@ import {
   DEMO_STUDENT,
 } from './features/demoData';
 import { emitPush, subscribePush, type PushToast } from './features/push';
-import { reportUnknownNavLinks } from './features/crashTelemetry';
+import { reportUnknownNavLinks, tryRecoverFromChunkError } from './features/crashTelemetry';
 import {
   dedupeNotifications,
   getLastCloudSyncTs,
@@ -98,72 +98,111 @@ import { Sidebar, type PageId } from './components/Sidebar';
 import { TimetableView, type TimetableModalType } from './components/TimetableView';
 import { MarksSkeletonList, TimetableSkeletonList } from './components/Skeletons';
 
+// Безопасная обёртка для lazy-импортов: при vite:preloadError + preventDefault() Vite может вернуть undefined
+// в момент перезагрузки вкладки после деплоя — не падаем с TypeError, а тихо ждём reload.
+function lazyNamed<C extends ComponentType<any>, M extends Record<string, unknown>>(
+  loader: () => Promise<M | undefined>,
+  pick: (mod: M) => C | undefined,
+) {
+  return lazy<C>(async () => {
+    const mod = await loader();
+    const Component = mod ? pick(mod) : undefined;
+    if (!Component) {
+      tryRecoverFromChunkError();
+      return new Promise<{ default: C }>(() => {});
+    }
+    return { default: Component };
+  });
+}
+
 // Code-splitting: тяжёлые разделы и модалки загружаются по требованию
-const DocumentReaderModal = lazy(() =>
-  import('./components/DocumentReaderModal').then((m) => ({ default: m.DocumentReaderModal })),
+const DocumentReaderModal = lazyNamed(
+  () => import('./components/DocumentReaderModal'),
+  (m) => m.DocumentReaderModal,
 );
-const GlobalSearchModal = lazy(() =>
-  import('./components/GlobalSearchModal').then((m) => ({ default: m.GlobalSearchModal })),
+const GlobalSearchModal = lazyNamed(
+  () => import('./components/GlobalSearchModal'),
+  (m) => m.GlobalSearchModal,
 );
-const ScheduleDetailPage = lazy(() =>
-  import('./components/ScheduleDetailPage').then((m) => ({ default: m.ScheduleDetailPage })),
+const ScheduleDetailPage = lazyNamed(
+  () => import('./components/ScheduleDetailPage'),
+  (m) => m.ScheduleDetailPage,
 );
-const MarksView = lazy(() =>
-  import('./components/MarksView').then((m) => ({ default: m.MarksView })),
+const MarksView = lazyNamed(
+  () => import('./components/MarksView'),
+  (m) => m.MarksView,
 );
-const SectionsView = lazy(() =>
-  import('./components/SectionsView').then((m) => ({ default: m.SectionsView })),
+const SectionsView = lazyNamed(
+  () => import('./components/SectionsView'),
+  (m) => m.SectionsView,
 );
-const CustomPairModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.CustomPairModal })),
+const CustomPairModal = lazyNamed(
+  () => import('./components/Modals'),
+  (m) => m.CustomPairModal,
 );
-const NotificationsModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.NotificationsModal })),
+const NotificationsModal = lazyNamed(
+  () => import('./components/Modals'),
+  (m) => m.NotificationsModal,
 );
-const PairModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.PairModal })),
+const PairModal = lazyNamed(
+  () => import('./components/Modals'),
+  (m) => m.PairModal,
 );
-const SettingsModal = lazy(() =>
-  import('./components/Modals').then((m) => ({ default: m.SettingsModal })),
+const SettingsModal = lazyNamed(
+  () => import('./components/Modals'),
+  (m) => m.SettingsModal,
 );
-const BellScheduleModal = lazy(() =>
-  import('./components/TimetableModals').then((m) => ({ default: m.BellScheduleModal })),
+const BellScheduleModal = lazyNamed(
+  () => import('./components/TimetableModals'),
+  (m) => m.BellScheduleModal,
 );
-const CalendarSyncModal = lazy(() =>
-  import('./components/TimetableModals').then((m) => ({ default: m.CalendarSyncModal })),
+const CalendarSyncModal = lazyNamed(
+  () => import('./components/TimetableModals'),
+  (m) => m.CalendarSyncModal,
 );
-const ConsultationsModal = lazy(() =>
-  import('./components/TimetableModals').then((m) => ({ default: m.ConsultationsModal })),
+const ConsultationsModal = lazyNamed(
+  () => import('./components/TimetableModals'),
+  (m) => m.ConsultationsModal,
 );
-const DetailedScheduleModal = lazy(() =>
-  import('./components/TimetableModals').then((m) => ({ default: m.DetailedScheduleModal })),
+const DetailedScheduleModal = lazyNamed(
+  () => import('./components/TimetableModals'),
+  (m) => m.DetailedScheduleModal,
 );
-const FeedbackModal = lazy(() =>
-  import('./components/TimetableModals').then((m) => ({ default: m.FeedbackModal })),
+const FeedbackModal = lazyNamed(
+  () => import('./components/TimetableModals'),
+  (m) => m.FeedbackModal,
 );
-const ShareScheduleModal = lazy(() =>
-  import('./components/TimetableModals').then((m) => ({ default: m.ShareScheduleModal })),
+const ShareScheduleModal = lazyNamed(
+  () => import('./components/TimetableModals'),
+  (m) => m.ShareScheduleModal,
 );
-const WeeklySummaryModal = lazy(() =>
-  import('./components/TimetableModals').then((m) => ({ default: m.WeeklySummaryModal })),
+const WeeklySummaryModal = lazyNamed(
+  () => import('./components/TimetableModals'),
+  (m) => m.WeeklySummaryModal,
 );
-const SubjectPageView = lazy(() =>
-  import('./components/SubjectPageView').then((m) => ({ default: m.SubjectPageView })),
+const SubjectPageView = lazyNamed(
+  () => import('./components/SubjectPageView'),
+  (m) => m.SubjectPageView,
 );
-const QuestionnaireFormView = lazy(() =>
-  import('./components/RecordsSections').then((m) => ({ default: m.QuestionnaireFormView })),
+const QuestionnaireFormView = lazyNamed(
+  () => import('./components/RecordsSections'),
+  (m) => m.QuestionnaireFormView,
 );
-const TeacherTimetableModal = lazy(() =>
-  import('./components/TeacherTimetableModal').then((m) => ({ default: m.TeacherTimetableModal })),
+const TeacherTimetableModal = lazyNamed(
+  () => import('./components/TeacherTimetableModal'),
+  (m) => m.TeacherTimetableModal,
 );
-const AudienceTimetableModal = lazy(() =>
-  import('./components/AudienceTimetableModal').then((m) => ({ default: m.AudienceTimetableModal })),
+const AudienceTimetableModal = lazyNamed(
+  () => import('./components/AudienceTimetableModal'),
+  (m) => m.AudienceTimetableModal,
 );
-const DiaryModal = lazy(() =>
-  import('./components/ProfileDiaryModals').then((m) => ({ default: m.DiaryModal })),
+const DiaryModal = lazyNamed(
+  () => import('./components/ProfileDiaryModals'),
+  (m) => m.DiaryModal,
 );
-const ReauthModal = lazy(() =>
-  import('./components/ReauthModal').then((m) => ({ default: m.ReauthModal })),
+const ReauthModal = lazyNamed(
+  () => import('./components/ReauthModal'),
+  (m) => m.ReauthModal,
 );
 
 const DEFAULT_STUDENT: StudentInfo = {

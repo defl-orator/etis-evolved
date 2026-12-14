@@ -18,8 +18,9 @@ initPresenceAndStats();
 // Автоматическое восстановление, если открытая вкладка пытается подгрузить устаревший JS-чанк после деплоя
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
-    event.preventDefault();
-    tryRecoverFromChunkError();
+    if (tryRecoverFromChunkError()) {
+      event.preventDefault();
+    }
   });
 }
 
