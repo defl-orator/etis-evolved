@@ -246,9 +246,13 @@ export function SettingsModal({
       : 'dark',
   );
   const [nextSlot, setNextSlot] = useState<0 | 1 | 2>(0);
-  const [savedLogin, setSavedLogin] = useState(
-    () => localStorage.getItem('etis_evolved_last_login') ?? '',
-  );
+  const [savedLogin, setSavedLogin] = useState(() => {
+    try {
+      return localStorage?.getItem('etis_evolved_last_login') ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [sysNotifPerm, setSysNotifPerm] = useState(() => getSystemNotificationPermission());
 
   const { settings } = localData;

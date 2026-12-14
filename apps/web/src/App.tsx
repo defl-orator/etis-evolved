@@ -297,9 +297,13 @@ export function App() {
   }, [activePage, activeSubTab]);
   const [selectedWeek, setSelectedWeek] = useState<number | undefined>(undefined);
   const [actualCurrentWeek, setActualCurrentWeek] = useState<number | undefined>(() => {
-    const raw = localStorage.getItem('etis_actual_week');
-    const parsed = raw ? Number.parseInt(raw, 10) : NaN;
-    return Number.isFinite(parsed) ? parsed : undefined;
+    try {
+      const raw = localStorage?.getItem('etis_actual_week');
+      const parsed = raw ? Number.parseInt(raw, 10) : NaN;
+      return Number.isFinite(parsed) ? parsed : undefined;
+    } catch {
+      return undefined;
+    }
   });
   const [selectedTerm, setSelectedTerm] = useState<number | undefined>(undefined);
   const [messagesPageNum, setMessagesPageNum] = useState(1);

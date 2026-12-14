@@ -12,6 +12,49 @@ import {
   tryRecoverFromChunkError,
 } from './features/crashTelemetry';
 
+// Безопасный fallback для Android WebView / приватного режима, где localStorage/sessionStorage === null
+if (typeof window !== 'undefined') {
+  const ensureStorage = (name: 'localStorage' | 'sessionStorage') => {
+    try {
+      const s = window[name];
+      if (s && typeof s.getItem === 'function') {
+        const probe = '__etis_probe__';
+        s.setItem(probe, '1');
+        s.removeItem(probe);
+        return;
+      }
+    } catch {
+      // fall through to in-memory Storage
+    }
+    const map = new Map<string, string>();
+    const memStorage: Storage = {
+      get length() {
+        return map.size;
+      },
+      clear: () => map.clear(),
+      getItem: (k: string) => (map.has(k) ? (map.get(k) ?? null) : null),
+      key: (i: number) => Array.from(map.keys())[i] ?? null,
+      removeItem: (k: string) => {
+        map.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        map.set(String(k), String(v));
+      },
+    };
+    try {
+      Object.defineProperty(window, name, {
+        configurable: true,
+        enumerable: true,
+        value: memStorage,
+      });
+    } catch {
+      // ignore if non-configurable
+    }
+  };
+  ensureStorage('localStorage');
+  ensureStorage('sessionStorage');
+}
+
 initGlobalCrashListeners();
 initPresenceAndStats();
 

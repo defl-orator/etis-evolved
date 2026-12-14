@@ -66,12 +66,16 @@ export function getThemeSignature(settings: RebornSettings): string {
 }
 
 export function getCurrentDeviceId(): string {
-  let id = localStorage.getItem(DEVICE_ID_KEY);
-  if (!id) {
-    id = 'dev_' + Math.random().toString(36).slice(2, 10);
-    localStorage.setItem(DEVICE_ID_KEY, id);
+  try {
+    let id = localStorage?.getItem(DEVICE_ID_KEY);
+    if (!id) {
+      id = 'dev_' + Math.random().toString(36).slice(2, 10);
+      localStorage?.setItem(DEVICE_ID_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'dev_' + Math.random().toString(36).slice(2, 10);
   }
-  return id;
 }
 
 export function detectDeviceInfo(): { name: string; os: string; isMobile: boolean } {
@@ -289,9 +293,13 @@ export async function deriveWriteToken(masterKey: string): Promise<string> {
 }
 
 export function getLastCloudSyncTs(): number {
-  const raw = localStorage.getItem(LAST_SYNC_TS_KEY);
-  const parsed = raw ? Number(raw) : 0;
-  return Number.isFinite(parsed) ? parsed : 0;
+  try {
+    const raw = localStorage?.getItem(LAST_SYNC_TS_KEY);
+    const parsed = raw ? Number(raw) : 0;
+    return Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    return 0;
+  }
 }
 
 function setLastCloudSyncTs(ts: number): void {

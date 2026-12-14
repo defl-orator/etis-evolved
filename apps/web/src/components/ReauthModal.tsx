@@ -16,9 +16,13 @@ export function ReauthModal({
   onLogout,
   onClose,
 }: ReauthModalProps) {
-  const [username, setUsername] = useState(
-    () => localStorage.getItem('etis_evolved_last_login') ?? '',
-  );
+  const [username, setUsername] = useState(() => {
+    try {
+      return localStorage?.getItem('etis_evolved_last_login') ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
