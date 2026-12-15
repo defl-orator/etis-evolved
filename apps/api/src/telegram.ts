@@ -1041,7 +1041,28 @@ async function loadChatBinding(
 
 async function readInstantChatIds(env: WorkerBindings | undefined): Promise<number[]> {
   const raw = await kvGet(env, TG_INSTANT_INDEX_KEY);
-  if (!raw) return [];
+  if (raw === null) {
+    // Одноразовый бэкфилл индекса из существующих tg:chat:* (если instantAlerts включали до появления индекса)
+    const keys = await kvListKeys(env, TG_CHAT_PREFIX);
+    const ids: number[] = [];
+    for (const key of keys) {
+      const chatId = Number(key.slice(TG_CHAT_PREFIX.length));
+      if (!Number.isFinite(chatId)) continue;
+      const chatRaw = await kvGet(env, key);
+      if (!chatRaw) continue;
+      try {
+        const binding = JSON.parse(chatRaw) as Partial<TgChatBinding>;
+        if (binding.instantAlerts) ids.push(chatId);
+      } catch {
+        // ignore corrupted binding
+      }
+    }
+    const unique = Array.from(new Set(ids));
+    await kvPut(env, TG_INSTANT_INDEX_KEY, JSON.stringify(unique), { permanent: true }).catch(
+      () => {},
+    );
+    return unique;
+  }
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -1068,7 +1089,21 @@ async function setInstantChatMembership(
 
 async function readReminderChatIds(env: WorkerBindings | undefined): Promise<number[]> {
   const raw = await kvGet(env, TG_REMINDERS_INDEX_KEY);
-  if (!raw) return [];
+  if (raw === null) {
+    // Одноразовый бэкфилл индекса напоминаний из существующих tg:rem:*
+    const keys = await kvListKeys(env, TG_REMINDERS_PREFIX);
+    const unique = Array.from(
+      new Set(
+        keys
+          .map((k) => Number(k.slice(TG_REMINDERS_PREFIX.length)))
+          .filter((n) => Number.isFinite(n)),
+      ),
+    );
+    await kvPut(env, TG_REMINDERS_INDEX_KEY, JSON.stringify(unique), { permanent: true }).catch(
+      () => {},
+    );
+    return unique;
+  }
   try {
     const parsed = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -1885,6 +1920,9 @@ export function registerTelegramRoutes(app: Hono<{ Bindings: WorkerBindings }>) 
           instantAlerts: existing?.binding.instantAlerts ?? false,
         };
         await kvPut(c.env, `${TG_CHAT_PREFIX}${chatId}`, JSON.stringify(binding), { permanent: true });
+        if (binding.instantAlerts) {
+          await setInstantChatMembership(c.env, chatId, true).catch(() => {});
+        }
       }
       await kvPut(c.env, `${TG_TOKEN_INDEX_PREFIX}${verified.tokenHash}`, String(chatId), {
         permanent: true,
