@@ -352,7 +352,10 @@ export function App() {
   const [audienceTt, setAudienceTt] = useState<{ audience: string; building?: string } | null>(null);
   const [appConfig, setAppConfig] = useState<AppPublicConfig | null>(null);
 
-  const prevMarksSignatureRef = useRef<Map<number, string>>(new Map());
+  const prevMarksMapRef = useRef<Map<number, Record<string, number | string>>>(new Map());
+  const prevMarksTotalsRef = useRef<Map<number, Record<string, number>>>(new Map());
+  const gradesSnapshotRef = useRef<Record<string, number | string> | undefined>(localData.gradesSnapshot);
+  gradesSnapshotRef.current = localData.gradesSnapshot;
   const prevAnnounceIdsRef = useRef<Set<string> | null>(null);
   const prevMessageIdsRef = useRef<Set<string> | null>(null);
   const skipNextAutoPushRef = useRef(true);
@@ -1357,23 +1360,183 @@ export function App() {
     localData.settings.notificationsEnabled,
   ]);
 
-  // Детектор обновления баллов КТ → псевдо-пуш + обновление gradesSnapshot для «Мои данные» и облачной синхронизации
+  // Детектор обновления баллов КТ → псевдо-пуш с предметом и дельтой + обновление gradesSnapshot
   useEffect(() => {
     if (!marksQuery.data || marksQuery.isPlaceholderData || demoMode) return;
     const semKey = marksQuery.data.currentSession;
-    const sig = marksQuery.data.subjects
-      .map((s) => `${s.name}:${s.totalPoints}:${s.checkpoints.map((c) => `${c.theme}=${c.isUnknown ? '?' : c.points}`).join(',')}`)
-      .join('|');
-    const prev = prevMarksSignatureRef.current.get(semKey);
-    if (prev !== undefined && prev !== sig) {
-      if (localData.settings.notifyMarks) {
+    const semPrefix = `${semKey}:`;
+
+    const fmtNum = (n: number) =>
+      Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
+    const fmtDelta = (d: number) => (d > 0 ? `+${fmtNum(d)}` : fmtNum(d));
+
+    // Собираем текущий снимок баллов КТ и итогов по предметам
+    const nextSnap: Record<string, number | string> = {};
+    const nextTotals: Record<string, number> = {};
+    const cpMeta = new Map<string, { subject: string; theme: string; maxScore: number }>();
+
+    for (const s of marksQuery.data.subjects) {
+      nextTotals[s.name] = s.totalPoints;
+      const seenThemes = new Map<string, number>();
+      for (const cp of s.checkpoints) {
+        const themeKey = cp.theme || '';
+        const dupIdx = seenThemes.get(themeKey) ?? 0;
+        seenThemes.set(themeKey, dupIdx + 1);
+        const snapKey =
+          dupIdx === 0 ? `${semPrefix}${s.name}:${themeKey}` : `${semPrefix}${s.name}:${themeKey}#${dupIdx}`;
+        cpMeta.set(snapKey, { subject: s.name, theme: cp.theme, maxScore: cp.maxScore });
+        if (!cp.isUnknown) {
+          nextSnap[snapKey] = cp.isAbsent ? 'н' : cp.points;
+        }
+      }
+    }
+
+    // Берём предыдущий снимок из ref, а при первом заходе — из сохранённого localData.gradesSnapshot
+    let prevSnap = prevMarksMapRef.current.get(semKey);
+    if (prevSnap === undefined && gradesSnapshotRef.current) {
+      const savedForSem: Record<string, number | string> = {};
+      for (const [k, v] of Object.entries(gradesSnapshotRef.current)) {
+        if (k.startsWith(semPrefix)) savedForSem[k] = v;
+      }
+      if (Object.keys(savedForSem).length > 0) {
+        prevSnap = savedForSem;
+      }
+    }
+    const prevTotals = prevMarksTotalsRef.current.get(semKey);
+
+    if (prevSnap !== undefined) {
+      interface GradeChangeItem {
+        key: string;
+        subject: string;
+        shortDetail: string;
+        fullLine: string;
+        delta: number | null;
+      }
+      const changes: GradeChangeItem[] = [];
+      const changedSubjects = new Set<string>();
+
+      for (const [snapKey, currVal] of Object.entries(nextSnap)) {
+        const prevVal = prevSnap[snapKey];
+        if (prevVal === currVal) continue;
+        const meta = cpMeta.get(snapKey);
+        if (!meta) continue;
+        const themePrefix = meta.theme ? `${meta.theme}: ` : '';
+        const subjectTheme = meta.theme ? `${meta.subject} · ${meta.theme}` : meta.subject;
+
+        if (prevVal === undefined) {
+          if (currVal === 'н') {
+            changes.push({
+              key: snapKey,
+              subject: meta.subject,
+              shortDetail: `${themePrefix}н (неявка)`,
+              fullLine: `${subjectTheme}: н`,
+              delta: -1,
+            });
+          } else if (typeof currVal === 'number') {
+            const maxPart = meta.maxScore > 0 ? ` (${fmtNum(currVal)}/${fmtNum(meta.maxScore)})` : '';
+            const ptsPart = currVal > 0 ? `+${fmtNum(currVal)} б.` : `${fmtNum(currVal)} б.`;
+            changes.push({
+              key: snapKey,
+              subject: meta.subject,
+              shortDetail: `${themePrefix}${ptsPart}${maxPart}`,
+              fullLine: `${subjectTheme}: ${ptsPart}${maxPart}`,
+              delta: currVal,
+            });
+          }
+          changedSubjects.add(meta.subject);
+        } else if (typeof prevVal === 'number' && typeof currVal === 'number') {
+          const delta = Math.round((currVal - prevVal) * 10) / 10;
+          if (delta === 0) continue;
+          const detail = `${fmtNum(prevVal)} → ${fmtNum(currVal)} (${fmtDelta(delta)} б.)`;
+          changes.push({
+            key: snapKey,
+            subject: meta.subject,
+            shortDetail: `${themePrefix}${detail}`,
+            fullLine: `${subjectTheme}: ${detail}`,
+            delta,
+          });
+          changedSubjects.add(meta.subject);
+        } else {
+          const detail = `${prevVal} → ${currVal}`;
+          changes.push({
+            key: snapKey,
+            subject: meta.subject,
+            shortDetail: `${themePrefix}${detail}`,
+            fullLine: `${subjectTheme}: ${detail}`,
+            delta: currVal === 'н' ? -1 : typeof currVal === 'number' ? currVal : null,
+          });
+          changedSubjects.add(meta.subject);
+        }
+      }
+
+      // Фолбэк: если итоговый балл по предмету изменился без изменения отдельных КТ
+      if (prevTotals) {
+        for (const [subj, currTotal] of Object.entries(nextTotals)) {
+          if (changedSubjects.has(subj)) continue;
+          const prevTotal = prevTotals[subj];
+          if (typeof prevTotal === 'number' && prevTotal !== currTotal) {
+            const delta = Math.round((currTotal - prevTotal) * 10) / 10;
+            const detail = `Итого: ${fmtNum(prevTotal)} → ${fmtNum(currTotal)} (${fmtDelta(delta)} б.)`;
+            changes.push({
+              key: `${semPrefix}total:${subj}`,
+              subject: subj,
+              shortDetail: detail,
+              fullLine: `${subj} · ${detail}`,
+              delta,
+            });
+          }
+        }
+      }
+
+      if (changes.length > 0 && localData.settings.notifyMarks) {
+        const diffSig = changes.map((c) => `${c.key}=${c.fullLine}`).join('|');
         let sigHash = 0x811c9dc5;
-        for (let i = 0; i < sig.length; i += 1) {
-          sigHash ^= sig.charCodeAt(i);
+        for (let i = 0; i < diffSig.length; i += 1) {
+          sigHash ^= diffSig.charCodeAt(i);
           sigHash = Math.imul(sigHash, 0x01000193);
         }
         const marksNotifId = `marks-${semKey}-${(sigHash >>> 0).toString(36)}`;
-        emitPush('Обновились баллы в семестре', 'Проверьте вкладку «Мои оценки»', 'info', {
+        const uniqueSubjects = Array.from(new Set(changes.map((c) => c.subject)));
+        const hasPositive = changes.some((c) => c.delta !== null && c.delta > 0);
+        const hasNegative = changes.some((c) => c.delta !== null && c.delta < 0);
+        const notifKind: 'info' | 'success' | 'warning' =
+          hasPositive && !hasNegative ? 'success' : hasNegative && !hasPositive ? 'warning' : 'info';
+
+        let notifTitle = 'Обновились баллы';
+        let notifSubject: string;
+        let notifBody: string;
+        let pushTitle: string;
+        let pushEyebrow: string;
+
+        if (changes.length === 1) {
+          notifSubject = changes[0].subject;
+          notifBody = changes[0].shortDetail;
+          pushTitle = changes[0].subject;
+          pushEyebrow = 'Обновились баллы';
+        } else if (uniqueSubjects.length === 1) {
+          notifTitle = `Обновились баллы (${changes.length})`;
+          notifSubject = uniqueSubjects[0];
+          const shown = changes.slice(0, 3).map((c) => c.shortDetail);
+          const rest = changes.length - shown.length;
+          notifBody = rest > 0 ? `${shown.join('; ')}; и ещё ${rest}` : shown.join('; ');
+          pushTitle = uniqueSubjects[0];
+          pushEyebrow = notifTitle;
+        } else {
+          notifTitle = `Обновились баллы (${changes.length})`;
+          notifSubject =
+            uniqueSubjects.length === 2
+              ? `${uniqueSubjects[0]}, ${uniqueSubjects[1]}`
+              : `${uniqueSubjects[0]} и ещё ${uniqueSubjects.length - 1}`;
+          const shown = changes.slice(0, 3).map((c) => c.fullLine);
+          const rest = changes.length - shown.length;
+          notifBody = rest > 0 ? `${shown.join('; ')}; и ещё ${rest}` : shown.join('; ');
+          pushTitle = notifTitle;
+          pushEyebrow = `Семестр ${semKey}`;
+        }
+
+        emitPush(pushTitle, notifBody, notifKind, {
+          eyebrow: pushEyebrow,
+          icon: 'grade',
           system: true,
           tag: `marks-${semKey}`,
         });
@@ -1382,8 +1545,12 @@ export function App() {
           notificationsHistory: dedupeNotifications([
             {
               id: marksNotifId,
-              title: 'Обновились баллы в семестре',
-              subtitle: `Семестр ${semKey}`,
+              title: notifTitle,
+              subject: notifSubject,
+              body: notifBody,
+              subtitle: notifBody,
+              type: notifKind,
+              icon: 'grade',
               targetUrl: '#marks',
               timestamp: Date.now(),
               read: false,
@@ -1393,17 +1560,11 @@ export function App() {
         }));
       }
     }
-    prevMarksSignatureRef.current.set(semKey, sig);
+
+    prevMarksMapRef.current.set(semKey, nextSnap);
+    prevMarksTotalsRef.current.set(semKey, nextTotals);
 
     // Сохраняем снимок баллов КТ в localData.gradesSnapshot
-    const nextSnap: Record<string, number | string> = {};
-    for (const s of marksQuery.data.subjects) {
-      for (const cp of s.checkpoints) {
-        if (!cp.isUnknown) {
-          nextSnap[`${semKey}:${s.name}:${cp.theme}`] = cp.isAbsent ? 'н' : cp.points;
-        }
-      }
-    }
     if (Object.keys(nextSnap).length > 0) {
       setLocalData((cur) => {
         const merged = { ...(cur.gradesSnapshot ?? {}), ...nextSnap };
