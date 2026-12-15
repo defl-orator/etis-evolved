@@ -138,7 +138,7 @@ type SettingsSection =
   | 'study'
   | 'version';
 
-type SubView = null | 'theme' | 'columns' | 'notifications' | 'accounts' | 'language';
+type SubView = null | 'theme' | 'columns' | 'notifications' | 'accounts' | 'language' | 'relogin';
 
 function getThemeSummaryLabel(settings: RebornSettings): string {
   const resolved = resolveTheme(settings.theme, {
@@ -258,7 +258,7 @@ export function SettingsModal({
   });
   const [sysNotifPerm, setSysNotifPerm] = useState(() => getSystemNotificationPermission());
   const [reloginCookieActive, setReloginCookieActive] = useState<boolean | null>(null);
-  const [reloginFormOpen, setReloginFormOpen] = useState(false);
+  const [reloginChoice, setReloginChoice] = useState<'yes' | 'no'>('no');
   const [reloginEmail, setReloginEmail] = useState(() => {
     try {
       return localStorage?.getItem('etis_evolved_last_login') ?? '';
@@ -279,6 +279,7 @@ export function SettingsModal({
       .then((res) => {
         if (!active) return;
         setReloginCookieActive(res.enabled);
+        setReloginChoice(res.enabled ? 'yes' : 'no');
       })
       .catch(() => {});
     return () => {
@@ -295,14 +296,14 @@ export function SettingsModal({
       ? reloginCookieActive
       : settings.stayLoggedIn !== false;
 
-  const handleToggleStayLoggedIn = async (next: boolean) => {
+  const handleSelectReloginChoice = async (choice: 'yes' | 'no') => {
     setReloginError(null);
+    setReloginChoice(choice);
     if (isDemoMode) {
-      onUpdateSettings({ stayLoggedIn: next });
+      onUpdateSettings({ stayLoggedIn: choice === 'yes' });
       return;
     }
-    if (!next) {
-      setReloginFormOpen(false);
+    if (choice === 'no') {
       setReloginPassword('');
       setReloginBusy(true);
       try {
@@ -315,13 +316,7 @@ export function SettingsModal({
       } finally {
         setReloginBusy(false);
       }
-      return;
     }
-    if (reloginCookieActive) {
-      onUpdateSettings({ stayLoggedIn: true });
-      return;
-    }
-    setReloginFormOpen(true);
   };
 
   const handleConfirmEnableStayLoggedIn = async () => {
@@ -335,7 +330,7 @@ export function SettingsModal({
     try {
       await enableAutoRelogin(email, reloginPassword);
       setReloginCookieActive(true);
-      setReloginFormOpen(false);
+      setReloginChoice('yes');
       setReloginPassword('');
       onUpdateSettings({ stayLoggedIn: true });
       emitPush('Оставаться в системе включено', 'Сессия ЕТИС будет продлеваться автоматически', 'success');
@@ -430,6 +425,7 @@ export function SettingsModal({
     notifications: 'Настроить уведомления',
     accounts: 'Настроить аккаунты',
     language: t('settings.language.title'),
+    relogin: 'Оставаться в системе',
   };
 
   const currentLangOption =
@@ -907,6 +903,113 @@ export function SettingsModal({
             </>
           )}
 
+          {/* ===== ПОДВКЛАДКА: ОСТАВАТЬСЯ В СИСТЕМЕ ===== */}
+          {subView === 'relogin' && (
+            <>
+              <div className="modal-section-eyebrow">АВТОПРОДЛЕНИЕ СЕССИИ ЕТИС</div>
+              <div className="modal-group-card">
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  disabled={reloginBusy}
+                  onClick={() => void handleSelectReloginChoice('yes')}
+                >
+                  <div>
+                    <div className="modal-row-title">Да</div>
+                    <div className="modal-row-sub">
+                      Сессия ЕТИС продлевается автоматически без повторного входа
+                    </div>
+                  </div>
+                  {reloginChoice === 'yes' && (
+                    <Check size={20} weight="bold" color="var(--color-accent-primary)" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  className="modal-row modal-row-clickable"
+                  disabled={reloginBusy}
+                  onClick={() => void handleSelectReloginChoice('no')}
+                >
+                  <div>
+                    <div className="modal-row-title">Нет</div>
+                    <div className="modal-row-sub">
+                      Сессия завершается по тайм-ауту ЕТИС, данные автопродления удаляются
+                    </div>
+                  </div>
+                  {reloginChoice === 'no' && (
+                    <Check size={20} weight="bold" color="var(--color-accent-primary)" />
+                  )}
+                </button>
+              </div>
+
+              {reloginChoice === 'yes' && !isDemoMode && (
+                <>
+                  <div className="modal-section-eyebrow">
+                    {reloginCookieActive ? 'ДАННЫЕ ДЛЯ АВТОПРОДЛЕНИЯ (АКТИВНО)' : 'ВВОД ДАННЫХ ЕТИС'}
+                  </div>
+                  <div className="modal-group-card" style={{ padding: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
+                    {reloginCookieActive && (
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 8,
+                          padding: '8px 12px',
+                          borderRadius: 12,
+                          background: 'var(--color-highlight)',
+                          fontSize: '0.82rem',
+                        }}
+                      >
+                        <span style={{ fontWeight: 600 }}>Автопродление активно</span>
+                        <span className="grade-badge g5">Включено</span>
+                      </div>
+                    )}
+                    <div className="muted" style={{ fontSize: '0.8rem', lineHeight: 1.45 }}>
+                      Логин и пароль шифруются (<code>AES-GCM-256</code>) в защищённой <code>HttpOnly</code>-куке вашего браузера и никогда не сохраняются в базе данных.
+                    </div>
+                    <input
+                      type="email"
+                      className="input"
+                      placeholder="Email от ЕТИС"
+                      value={reloginEmail}
+                      onChange={(e) => setReloginEmail(e.target.value)}
+                      autoComplete="username"
+                    />
+                    <input
+                      type="password"
+                      className="input"
+                      placeholder="Пароль от ЕТИС"
+                      value={reloginPassword}
+                      onChange={(e) => setReloginPassword(e.target.value)}
+                      autoComplete="current-password"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !reloginBusy) void handleConfirmEnableStayLoggedIn();
+                      }}
+                    />
+                    {reloginError && (
+                      <div style={{ color: 'var(--color-red)', fontSize: '0.8rem' }}>{reloginError}</div>
+                    )}
+                    <button
+                      type="button"
+                      className="btn btn-gradient"
+                      style={{ width: '100%' }}
+                      disabled={reloginBusy}
+                      onClick={() => void handleConfirmEnableStayLoggedIn()}
+                    >
+                      {reloginBusy
+                        ? 'Проверка…'
+                        : reloginCookieActive
+                          ? 'Обновить данные'
+                          : 'Сохранить и включить'}
+                    </button>
+                  </div>
+                </>
+              )}
+            </>
+          )}
+
           {/* ===== ПОДВКЛАДКА: НАСТРОИТЬ АККАУНТЫ ===== */}
           {subView === 'accounts' && (
             <div className="modal-group-card">
@@ -930,72 +1033,28 @@ export function SettingsModal({
                   </button>
                 )}
               </div>
-              <div className="modal-row">
+              <button
+                type="button"
+                className="modal-row modal-row-clickable"
+                onClick={() => {
+                  setReloginChoice(stayLoggedInActive ? 'yes' : 'no');
+                  setReloginError(null);
+                  setSubView('relogin');
+                }}
+              >
                 <div>
                   <div className="modal-row-title">Оставаться в системе</div>
                   <div className="modal-row-sub">
-                    Автоматически продлевать сессию ЕТИС в фоне через зашифрованную HttpOnly-куку
+                    Автоматически продлевать сессию ЕТИС без повторного входа
                   </div>
                 </div>
-                <IosToggle
-                  checked={stayLoggedInActive}
-                  onChange={(v) => {
-                    if (!reloginBusy) void handleToggleStayLoggedIn(v);
-                  }}
-                />
-              </div>
-              {reloginFormOpen && (
-                <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-                  <div className="muted" style={{ fontSize: '0.78rem', lineHeight: 1.4 }}>
-                    Подтвердите логин и пароль ЕТИС — они зашифруются (AES-GCM-256) в HttpOnly-куке вашего браузера и не сохраняются в базе данных.
-                  </div>
-                  <input
-                    type="email"
-                    className="reborn-input"
-                    placeholder="Email от ЕТИС"
-                    value={reloginEmail}
-                    onChange={(e) => setReloginEmail(e.target.value)}
-                    autoComplete="username"
-                  />
-                  <input
-                    type="password"
-                    className="reborn-input"
-                    placeholder="Пароль от ЕТИС"
-                    value={reloginPassword}
-                    onChange={(e) => setReloginPassword(e.target.value)}
-                    autoComplete="current-password"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !reloginBusy) void handleConfirmEnableStayLoggedIn();
-                    }}
-                  />
-                  {reloginError && (
-                    <div style={{ color: 'var(--color-red)', fontSize: '0.78rem' }}>{reloginError}</div>
-                  )}
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn btn-gradient"
-                      style={{ flex: 1 }}
-                      disabled={reloginBusy}
-                      onClick={() => void handleConfirmEnableStayLoggedIn()}
-                    >
-                      {reloginBusy ? 'Проверка…' : 'Включить'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={reloginBusy}
-                      onClick={() => {
-                        setReloginFormOpen(false);
-                        setReloginPassword('');
-                        setReloginError(null);
-                      }}
-                    >
-                      Отмена
-                    </button>
-                  </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <span style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                    {stayLoggedInActive ? 'Да' : 'Нет'}
+                  </span>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
                 </div>
-              )}
+              </button>
             </div>
           )}
 
@@ -1078,73 +1137,28 @@ export function SettingsModal({
                 />
               </div>
 
-              <div className="modal-row">
+              <button
+                type="button"
+                className="modal-row modal-row-clickable"
+                onClick={() => {
+                  setReloginChoice(stayLoggedInActive ? 'yes' : 'no');
+                  setReloginError(null);
+                  setSubView('relogin');
+                }}
+              >
                 <div>
                   <div className="modal-row-title">Оставаться в системе</div>
                   <div className="modal-row-sub">
-                    Автоматически продлевать сессию ЕТИС без повторного входа (зашифрованная HttpOnly-кука)
+                    Автоматически продлевать сессию ЕТИС без повторного входа
                   </div>
                 </div>
-                <IosToggle
-                  checked={stayLoggedInActive}
-                  onChange={(v) => {
-                    if (!reloginBusy) void handleToggleStayLoggedIn(v);
-                  }}
-                />
-              </div>
-
-              {reloginFormOpen && (
-                <div className="modal-row" style={{ flexDirection: 'column', alignItems: 'stretch', gap: 8 }}>
-                  <div className="muted" style={{ fontSize: '0.78rem', lineHeight: 1.4 }}>
-                    Подтвердите логин и пароль ЕТИС — они зашифруются (AES-GCM-256) в HttpOnly-куке браузера и не сохраняются в базе данных.
-                  </div>
-                  <input
-                    type="email"
-                    className="reborn-input"
-                    placeholder="Email от ЕТИС"
-                    value={reloginEmail}
-                    onChange={(e) => setReloginEmail(e.target.value)}
-                    autoComplete="username"
-                  />
-                  <input
-                    type="password"
-                    className="reborn-input"
-                    placeholder="Пароль от ЕТИС"
-                    value={reloginPassword}
-                    onChange={(e) => setReloginPassword(e.target.value)}
-                    autoComplete="current-password"
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' && !reloginBusy) void handleConfirmEnableStayLoggedIn();
-                    }}
-                  />
-                  {reloginError && (
-                    <div style={{ color: 'var(--color-red)', fontSize: '0.78rem' }}>{reloginError}</div>
-                  )}
-                  <div style={{ display: 'flex', gap: 8 }}>
-                    <button
-                      type="button"
-                      className="btn btn-gradient"
-                      style={{ flex: 1 }}
-                      disabled={reloginBusy}
-                      onClick={() => void handleConfirmEnableStayLoggedIn()}
-                    >
-                      {reloginBusy ? 'Проверка…' : 'Включить'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn"
-                      disabled={reloginBusy}
-                      onClick={() => {
-                        setReloginFormOpen(false);
-                        setReloginPassword('');
-                        setReloginError(null);
-                      }}
-                    >
-                      Отмена
-                    </button>
-                  </div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <span style={{ fontSize: 13, color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                    {stayLoggedInActive ? 'Да' : 'Нет'}
+                  </span>
+                  <CaretRight size={16} color="var(--color-text-secondary)" />
                 </div>
-              )}
+              </button>
 
               <div className="modal-row">
                 <div>
