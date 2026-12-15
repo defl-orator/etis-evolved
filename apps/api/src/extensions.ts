@@ -1727,9 +1727,16 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   const getDefaultAppConfig = (): AppPublicConfig => ({
-    currentVersion: '1.0.3',
+    currentVersion: '1.0.4',
     updatedAt: Date.now(),
     versions: [
+      {
+        id: 'v-1-0-4',
+        version: '1.0.4',
+        date: '2026-12-15',
+        title: 'Автологин и уведомления об оценках',
+        notes: 'Добавлен режим «Оставаться в системе» с автоматическим продлением сессии ЕТИС. Пофикшены и улучшены уведомления об изменениях оценок на сайте и в Telegram-боте (с указанием предмета, КТ и дельты баллов), а также отображение баллов и кэш при переключении семестров.',
+      },
       {
         id: 'v-1-0-3',
         version: '1.0.3',

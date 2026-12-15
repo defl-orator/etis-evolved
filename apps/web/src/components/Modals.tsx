@@ -1583,7 +1583,7 @@ export function SettingsModal({
                     <div>
                       <div className="modal-row-title">ЕТИС EVOLVED</div>
                       <div className="modal-row-sub">
-                        Версия {appConfig?.currentVersion || '1.0.3'}
+                        Версия {appConfig?.currentVersion || '1.0.4'}
                       </div>
                     </div>
                   </div>
