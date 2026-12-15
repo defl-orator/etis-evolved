@@ -999,13 +999,13 @@ export function MarksView({
                       <thead>
                         <tr>
                           <th>ТЕМА</th>
+                          <th className="col-center">ОЦЕНКА</th>
                           {extraCols.workType && (
                             <th className="col-center">ВИД РАБОТЫ</th>
                           )}
                           {extraCols.controlType && (
                             <th className="col-center">ВИД КОНТРОЛЯ</th>
                           )}
-                          <th className="col-center">ОЦЕНКА</th>
                           {extraCols.passScore && (
                             <th className="col-center">ПРОХОДНОЙ БАЛЛ</th>
                           )}
@@ -1050,21 +1050,6 @@ export function MarksView({
                                   </span>
                                 )}
                               </td>
-                              {extraCols.workType && (
-                                <td className="col-center">
-                                  <span
-                                    className="marks-work-pill"
-                                    style={{ background: workBadge.bg, color: workBadge.color }}
-                                  >
-                                    {workBadge.label}
-                                  </span>
-                                </td>
-                              )}
-                              {extraCols.controlType && (
-                                <td className="col-center marks-nowrap muted">
-                                  {formatControlType(cp.controlType)}
-                                </td>
-                              )}
                               <td className="col-center">
                                 <div className="reborn-tooltip-host" style={{ display: 'inline-flex' }}>
                                   <button
@@ -1085,6 +1070,21 @@ export function MarksView({
                                   )}
                                 </div>
                               </td>
+                              {extraCols.workType && (
+                                <td className="col-center">
+                                  <span
+                                    className="marks-work-pill"
+                                    style={{ background: workBadge.bg, color: workBadge.color }}
+                                  >
+                                    {workBadge.label}
+                                  </span>
+                                </td>
+                              )}
+                              {extraCols.controlType && (
+                                <td className="col-center marks-nowrap muted">
+                                  {formatControlType(cp.controlType)}
+                                </td>
+                              )}
                               {extraCols.passScore && (
                                 <td className="col-center marks-num-cell">
                                   {cp.passScore > 0 ? cp.passScore : ''}

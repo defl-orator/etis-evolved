@@ -1,7 +1,7 @@
 import * as cheerio from 'cheerio';
 import { Hono } from 'hono';
 import { cors } from 'hono/cors';
-import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import { deleteCookie } from 'hono/cookie';
 import {
   formatAppDocumentTitle,
   parseAbsencesPage,
@@ -22,7 +22,6 @@ import {
   resolveAppSubRouteFromPath,
 } from '@etis-pwa/core';
 import {
-  fetchEtisBinary,
   fetchEtisPage,
   loginToEtis,
   logoutFromEtis,
@@ -31,10 +30,21 @@ import {
 } from './etis-client.ts';
 import { registerExtensionRoutes, type WorkerBindings } from './extensions.ts';
 import { registerMcpRoutes, syncMcpTokenCookieIfPresent } from './mcp.ts';
+import {
+  clearReloginCookie,
+  fetchEtisBinaryWithRelogin,
+  fetchEtisPageWithRelogin,
+  getSessionReloginSecret,
+  hasReloginCookie,
+  postEtisFormWithRelogin,
+  readSessionCookie,
+  SESSION_COOKIE,
+  setReloginCookie,
+  setSessionCookie,
+  tryAutoRelogin,
+} from './session-relogin.ts';
 import { registerTelegramRoutes } from './telegram.ts';
 import { registerTranslateRoutes } from './translate.ts';
-
-const SESSION_COOKIE = 'etis_session';
 
 const PAGE_ID_TO_ETIS: Record<string, { path: string; title: string }> = {
   teachers: { path: 'stu.teachers', title: 'Преподаватели' },
@@ -183,6 +193,8 @@ app.use('/api/*', async (c, next) => {
   let rule: { key: string; limit: number; windowMs: number } | null = null;
   if (method === 'POST' && path === '/api/auth/login') {
     rule = { key: `login:${ip}`, limit: 20, windowMs: 5 * 60_000 };
+  } else if (method === 'POST' && path === '/api/auth/relogin') {
+    rule = { key: `relogin-setup:${ip}`, limit: 15, windowMs: 5 * 60_000 };
   } else if (method === 'POST' && path === '/api/auth/recover') {
     rule = { key: `recover:${ip}`, limit: 10, windowMs: 10 * 60_000 };
   } else if (path === '/api/ics/fetch') {
@@ -235,16 +247,6 @@ registerMcpRoutes(app);
 registerTelegramRoutes(app);
 registerTranslateRoutes(app);
 
-function readSession(c: Parameters<typeof getCookie>[0]): string | null {
-  const raw = getCookie(c, SESSION_COOKIE);
-  if (!raw) return null;
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-}
-
 app.get('/api/health', (c) =>
   c.json({
     ok: true,
@@ -253,21 +255,70 @@ app.get('/api/health', (c) =>
   }),
 );
 
-app.get('/api/auth/me', async (c) => {
-  const session = readSession(c);
-  if (!session) {
-    return c.json({ ok: false, authenticated: false, error: 'Не авторизован' }, 401);
-  }
+app.get('/api/auth/relogin', (c) =>
+  c.json({
+    ok: true,
+    data: {
+      enabled: hasReloginCookie(c),
+      supported: Boolean(getSessionReloginSecret(c.env)),
+    },
+  }),
+);
 
+app.post('/api/auth/relogin', async (c) => {
+  const body = await c.req
+    .json<{ username?: string; password?: string }>()
+    .catch(() => ({} as { username?: string; password?: string }));
+  const username = body.username?.trim() ?? '';
+  const password = body.password ?? '';
+  if (!username || !password) {
+    return c.json({ ok: false, error: 'Введите email и пароль ЕТИС' }, 400);
+  }
+  if (!getSessionReloginSecret(c.env)) {
+    return c.json({ ok: false, error: 'Автопродление не настроено на сервере' }, 503);
+  }
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.timetable', session);
+    const result = await loginToEtis(username, password);
+    if (!result.ok || !result.cookieHeader) {
+      return c.json({ ok: false, error: result.error ?? 'Неверный логин или пароль ЕТИС' }, 401);
+    }
+    setSessionCookie(c, result.cookieHeader);
+    await setReloginCookie(c, username, password);
+    await syncMcpTokenCookieIfPresent(c, result.cookieHeader).catch(() => {});
+    return c.json({ ok: true, data: { enabled: true } });
+  } catch (err) {
+    return c.json(
+      { ok: false, error: err instanceof Error ? err.message : 'Нет связи с сервером student.psu.ru' },
+      502,
+    );
+  }
+});
+
+app.delete('/api/auth/relogin', (c) => {
+  clearReloginCookie(c);
+  return c.json({ ok: true, data: { enabled: false } });
+});
+
+app.get('/api/auth/me', async (c) => {
+  try {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.timetable');
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, authenticated: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json(
+        {
+          ok: false,
+          authenticated: false,
+          error: missingSession ? 'Не авторизован' : 'Сессия ЕТИС истекла',
+        },
+        401,
+      );
     }
 
     const student = parseMenu(html);
-    return c.json({ ok: true, authenticated: true, data: { student } });
+    return c.json({
+      ok: true,
+      authenticated: true,
+      data: { student, stayLoggedIn: hasReloginCookie(c) },
+    });
   } catch (err) {
     return c.json(
       { ok: false, error: err instanceof Error ? err.message : 'Ошибка соединения с student.psu.ru' },
@@ -277,8 +328,8 @@ app.get('/api/auth/me', async (c) => {
 });
 
 app.post('/api/auth/login', async (c) => {
-  const body: { username?: string; password?: string } = await c.req
-    .json<{ username?: string; password?: string }>()
+  const body: { username?: string; password?: string; stayLoggedIn?: boolean } = await c.req
+    .json<{ username?: string; password?: string; stayLoggedIn?: boolean }>()
     .catch(() => ({}));
 
   if (!body.username?.trim() || !body.password?.trim()) {
@@ -291,19 +342,18 @@ app.post('/api/auth/login', async (c) => {
       return c.json({ ok: false, error: result.error ?? 'Ошибка авторизации' }, 401);
     }
 
-    setCookie(c, SESSION_COOKIE, encodeURIComponent(result.cookieHeader), {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure: c.req.url.startsWith('https://'),
-      path: '/',
-      maxAge: 60 * 60 * 24 * 14,
-    });
+    setSessionCookie(c, result.cookieHeader);
+    if (body.stayLoggedIn === false) {
+      clearReloginCookie(c);
+    } else {
+      await setReloginCookie(c, body.username.trim(), body.password);
+    }
 
     const page = await fetchEtisPage('stu.timetable', result.cookieHeader);
     const student = page.unauthorized ? null : parseMenu(page.html);
     await syncMcpTokenCookieIfPresent(c, result.cookieHeader, student?.name);
 
-    return c.json({ ok: true, data: { student } });
+    return c.json({ ok: true, data: { student, stayLoggedIn: hasReloginCookie(c) } });
   } catch (err) {
     return c.json(
       { ok: false, error: err instanceof Error ? err.message : 'Нет связи с сервером student.psu.ru' },
@@ -313,28 +363,24 @@ app.post('/api/auth/login', async (c) => {
 });
 
 app.post('/api/auth/keepalive', async (c) => {
-  const session = readSession(c);
-  if (!session) {
-    return c.json({ ok: false, alive: false, error: 'Сессия ЕТИС истекла' }, 401);
-  }
-
   try {
-    const { alive, updatedCookie } = await pingEtisSession(session);
-    if (!alive) {
-      return c.json({ ok: false, alive: false, error: 'Сессия ЕТИС истекла' }, 401);
+    const session = readSessionCookie(c);
+    if (session) {
+      const { alive, updatedCookie } = await pingEtisSession(session);
+      if (alive) {
+        const freshCookie = updatedCookie ?? session;
+        setSessionCookie(c, freshCookie);
+        await syncMcpTokenCookieIfPresent(c, freshCookie);
+        return c.json({ ok: true, data: { alive: true } });
+      }
     }
 
-    const freshCookie = updatedCookie ?? session;
-    setCookie(c, SESSION_COOKIE, encodeURIComponent(freshCookie), {
-      httpOnly: true,
-      sameSite: 'Lax',
-      secure: c.req.url.startsWith('https://'),
-      path: '/',
-      maxAge: 60 * 60 * 24 * 14,
-    });
-    await syncMcpTokenCookieIfPresent(c, freshCookie);
+    const reloggedCookie = await tryAutoRelogin(c);
+    if (reloggedCookie) {
+      return c.json({ ok: true, data: { alive: true, relogged: true } });
+    }
 
-    return c.json({ ok: true, data: { alive: true } });
+    return c.json({ ok: false, alive: false, error: 'Сессия ЕТИС истекла' }, 401);
   } catch (err) {
     return c.json(
       { ok: false, error: err instanceof Error ? err.message : 'Нет связи с student.psu.ru' },
@@ -344,9 +390,10 @@ app.post('/api/auth/keepalive', async (c) => {
 });
 
 app.post('/api/auth/logout', async (c) => {
-  const session = readSession(c);
+  const session = readSessionCookie(c);
   if (session) await logoutFromEtis(session);
   deleteCookie(c, SESSION_COOKIE, { path: '/' });
+  clearReloginCookie(c);
   return c.json({ ok: true });
 });
 
@@ -379,20 +426,16 @@ app.post('/api/auth/recover', async (c) => {
 });
 
 app.get('/api/timetable', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const week = c.req.query('week');
   const cons = c.req.query('cons') ?? 'y';
 
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.timetable', session, {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.timetable', {
       p_week: week,
       p_cons: cons,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
 
     return c.json({
@@ -409,18 +452,14 @@ app.get('/api/timetable', async (c) => {
 
 /* ==================== ОЦЕНКИ (ВСЕ 4 РЕЖИМА: current, session, rating, diplom) ==================== */
 app.get('/api/marks', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const term = c.req.query('term');
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.signs', {
       p_mode: 'current',
       p_term: term,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parseSessionMarks(html) });
   } catch (err) {
@@ -429,16 +468,12 @@ app.get('/api/marks', async (c) => {
 });
 
 app.get('/api/marks/history', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.signs', {
       p_mode: 'session',
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parseSessionHistory(html) });
   } catch (err) {
@@ -447,18 +482,14 @@ app.get('/api/marks/history', async (c) => {
 });
 
 app.get('/api/marks/rating', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const term = c.req.query('term');
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.signs', {
       p_mode: 'rating',
       p_term: term,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parseMarksRatingPage(html) });
   } catch (err) {
@@ -467,16 +498,12 @@ app.get('/api/marks/rating', async (c) => {
 });
 
 app.get('/api/marks/diploma', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.signs', session, {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.signs', {
       p_mode: 'diplom',
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parseMarksDiplomaPage(html) });
   } catch (err) {
@@ -485,17 +512,13 @@ app.get('/api/marks/diploma', async (c) => {
 });
 
 app.get('/api/marks/updates', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const targetUrl = c.req.query('url');
   if (!targetUrl) return c.json({ ok: false, error: 'Не указан url истории баллов' }, 400);
 
   try {
-    const { html, unauthorized } = await fetchEtisPage(targetUrl, session);
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, targetUrl);
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parsePointUpdates(html) });
   } catch (err) {
@@ -505,9 +528,6 @@ app.get('/api/marks/updates', async (c) => {
 
 /* ==================== УЧЕБНЫЙ ПЛАН (все подвкладки) ==================== */
 app.get('/api/teach-plan', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const mode = c.req.query('mode') ?? 'short';
   let path = 'stu.teach_plan';
   let params: Record<string, string | undefined> | undefined = { p_mode: mode };
@@ -524,10 +544,9 @@ app.get('/api/teach-plan', async (c) => {
   }
 
   try {
-    const { html, unauthorized } = await fetchEtisPage(path, session, params);
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, path, params);
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
 
     const extra = parseTeachPlanDetails(html, mode);
@@ -560,18 +579,14 @@ app.get('/api/teach-plan', async (c) => {
 
 /* ==================== ОБЪЯВЛЕНИЯ И СООБЩЕНИЯ ==================== */
 app.get('/api/announces', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   try {
-    let page = await fetchEtisPage('stu.announce', session);
+    let page = await fetchEtisPageWithRelogin(c, 'stu.announce');
     if (page.unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: page.missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     let items = parseAnnounces(page.html);
     if (items.length === 0) {
-      page = await fetchEtisPage('stu_ann.announces', session);
+      page = await fetchEtisPageWithRelogin(c, 'stu_ann.announces');
       if (!page.unauthorized) items = parseAnnounces(page.html);
     }
     return c.json({ ok: true, data: items });
@@ -581,17 +596,13 @@ app.get('/api/announces', async (c) => {
 });
 
 app.get('/api/messages', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const pageParam = c.req.query('page');
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.teacher_notes', session, {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.teacher_notes', {
       p_page: pageParam,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parseMessagesPage(html) });
   } catch (err) {
@@ -600,9 +611,6 @@ app.get('/api/messages', async (c) => {
 });
 
 app.post('/api/messages/reply', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const body = await c.req
     .json<{ answerID?: string; content?: string }>()
     .catch(() => ({} as { answerID?: string; content?: string }));
@@ -613,13 +621,12 @@ app.post('/api/messages/reply', async (c) => {
   }
 
   try {
-    const { html, unauthorized } = await postEtisForm('stu.send_reply', session, {
+    const { html, unauthorized, missingSession } = await postEtisFormWithRelogin(c, 'stu.send_reply', {
       p_anv_id: answerID,
       p_msg_txt: content,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     const $ = cheerio.load(html);
     const errText = $('.error_message').text().replace(/\s+/g, ' ').trim();
@@ -633,17 +640,13 @@ app.post('/api/messages/reply', async (c) => {
 });
 
 app.get('/api/absences', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const term = c.req.query('term');
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.absence', session, {
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.absence', {
       p_term: term,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parseAbsencesPage(html) });
   } catch (err) {
@@ -653,14 +656,10 @@ app.get('/api/absences', async (c) => {
 
 /* ==================== ЛИЧНЫЕ ЗАПИСИ И НАСТРОЙКИ АККАУНТА (POST из ETIS-mobile) ==================== */
 app.get('/api/personal-records', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   try {
-    const { html, unauthorized } = await fetchEtisPage('stu.change_pr_page', session);
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.change_pr_page');
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({ ok: true, data: parsePersonalRecords(html) });
   } catch (err) {
@@ -669,20 +668,16 @@ app.get('/api/personal-records', async (c) => {
 });
 
 app.post('/api/personal-records/switch', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const body = await c.req.json<{ id?: string }>().catch(() => ({} as { id?: string }));
   const id = body.id?.trim();
   if (!id) return c.json({ ok: false, error: 'Не указан ID личной записи' }, 400);
 
   try {
-    const { unauthorized } = await fetchEtisPage('stu.change_pr', session, { p_pr_id: id });
+    const { unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, 'stu.change_pr', { p_pr_id: id });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
-    const page = await fetchEtisPage('stu.timetable', session);
+    const page = await fetchEtisPageWithRelogin(c, 'stu.timetable');
     const student = page.unauthorized ? null : parseMenu(page.html);
     return c.json({ ok: true, data: { switched: true, student } });
   } catch (err) {
@@ -691,9 +686,6 @@ app.post('/api/personal-records/switch', async (c) => {
 });
 
 app.post('/api/account/password', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const body = await c.req
     .json<{ oldPassword?: string; newPassword?: string }>()
     .catch(() => ({} as { oldPassword?: string; newPassword?: string }));
@@ -704,20 +696,20 @@ app.post('/api/account/password', async (c) => {
   }
 
   try {
-    const { html, unauthorized } = await postEtisForm('stu.change_pass', session, {
+    const { html, unauthorized, missingSession } = await postEtisFormWithRelogin(c, 'stu.change_pass', {
       p_old: oldPassword,
       p_new: newPassword,
       p_new_confirm: newPassword,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     const $ = cheerio.load(html);
     const errText = $('.error_message').text().replace(/\s+/g, ' ').trim();
     if (errText) {
       return c.json({ ok: false, error: errText }, 400);
     }
+    clearReloginCookie(c);
     return c.json({ ok: true, data: { message: 'Пароль успешно изменён' } });
   } catch (err) {
     return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка смены пароля' }, 502);
@@ -725,9 +717,6 @@ app.post('/api/account/password', async (c) => {
 });
 
 app.post('/api/account/email', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const body = await c.req.json<{ email?: string }>().catch(() => ({} as { email?: string }));
   const email = body.email?.trim() ?? '';
   if (!email) {
@@ -735,13 +724,12 @@ app.post('/api/account/email', async (c) => {
   }
 
   try {
-    const { html, unauthorized } = await postEtisForm('stu_email_pkg.change_email', session, {
+    const { html, unauthorized, missingSession } = await postEtisFormWithRelogin(c, 'stu_email_pkg.change_email', {
       p_step: '1',
       p_email: email,
     });
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     const $ = cheerio.load(html);
     const errText = $('.error_message').text().replace(/\s+/g, ' ').trim();
@@ -759,9 +747,6 @@ const BLOCKED_GENERIC_ETIS_PATHS_RE =
 
 /* ==================== УНИВЕРСАЛЬНЫЙ ПРОКСИ ДЛЯ ВСЕХ ОСТАЛЬНЫХ ВКЛАДОК ЕТИС ==================== */
 app.get('/api/page/:pageId', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
-
   const pageId = c.req.param('pageId');
   const customHref = c.req.query('href')?.trim();
   const mapping = PAGE_ID_TO_ETIS[pageId];
@@ -776,10 +761,9 @@ app.get('/api/page/:pageId', async (c) => {
   }
 
   try {
-    const { html, unauthorized } = await fetchEtisPage(targetPath, session);
+    const { html, unauthorized, missingSession } = await fetchEtisPageWithRelogin(c, targetPath);
     if (unauthorized) {
-      deleteCookie(c, SESSION_COOKIE, { path: '/' });
-      return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
+      return c.json({ ok: false, error: missingSession ? 'Необходима авторизация' : 'Сессия ЕТИС истекла' }, 401);
     }
     return c.json({
       ok: true,
@@ -811,15 +795,13 @@ function isSafeInlineMime(contentType: string | null): boolean {
 }
 
 app.get('/api/file', async (c) => {
-  const session = readSession(c);
-  if (!session) return c.text('Необходима авторизация', 401);
-
   const target = c.req.query('url');
   const inlineMode = c.req.query('inline') === '1';
   if (!target) return c.text('Не указан url файла', 400);
 
   try {
-    const upstream = await fetchEtisBinary(target, session);
+    const { response: upstream, unauthorized } = await fetchEtisBinaryWithRelogin(c, target);
+    if (unauthorized || !upstream) return c.text('Необходима авторизация', 401);
     const headers = new Headers();
     const contentType = upstream.headers.get('content-type');
     const contentDisposition = upstream.headers.get('content-disposition');

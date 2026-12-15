@@ -4,6 +4,10 @@ import { cutCertificateViewHtml } from '@etis-pwa/core';
 import { app } from '../src/app.ts';
 import { resolveEtisUrl } from '../src/etis-client.ts';
 import { sha256Hex } from '../src/kv.ts';
+import {
+  decryptSessionCredentials,
+  encryptSessionCredentials,
+} from '../src/session-relogin.ts';
 
 describe('Security hardening', () => {
   it('blocks Reflected XSS in /api/certificates/view id parameter', async () => {
@@ -299,6 +303,67 @@ describe('Security hardening', () => {
       assert.equal(j.data.kv.lists, 4);
       assert.equal(j.data.kv.keyCount, 85);
       assert.equal(j.data.kv.storageBytes, 2 * 1024 * 1024);
+    } finally {
+      globalThis.fetch = origFetch;
+    }
+  });
+
+  it('encrypts/decrypts web auto-relogin cookie and transparently relogs in on expired ETIS session', async () => {
+    const secret = 'test-session-relogin-secret-key';
+    const blob = await encryptSessionCredentials(secret, 'student@psu.ru', 'MyPass123!');
+    assert.ok(blob.startsWith('v1.'));
+    assert.ok(!blob.includes('student@psu.ru'));
+    assert.ok(!blob.includes('MyPass123!'));
+    assert.deepEqual(await decryptSessionCredentials(secret, blob), {
+      login: 'student@psu.ru',
+      password: 'MyPass123!',
+    });
+    assert.equal(await decryptSessionCredentials('wrong-secret', blob), null);
+
+    const origFetch = globalThis.fetch;
+    let loginCalls = 0;
+    let timetableCalls = 0;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes('stu.login')) {
+        loginCalls += 1;
+        return new Response('', {
+          status: 302,
+          headers: { 'set-cookie': 'session_id=fresh_cookie_123; Path=/' },
+        });
+      }
+      if (url.includes('stu.timetable')) {
+        timetableCalls += 1;
+        const cookie = new Headers(init?.headers).get('cookie') ?? '';
+        if (cookie.includes('fresh_cookie_123')) {
+          return new Response('<div class="span12">Иванов Иван (01.01.2004 г.р.)</div>', {
+            status: 200,
+          });
+        }
+        return new Response('', { status: 302, headers: { location: 'stu.login' } });
+      }
+      return new Response('not found', { status: 404 });
+    }) as typeof fetch;
+
+    try {
+      const res = await app.request(
+        'https://etisevolved.ru/api/auth/me',
+        {
+          headers: {
+            Cookie: `etis_session=session_id%3Dexpired_old; etis_relogin=${blob}`,
+          },
+        },
+        { SESSION_RELOGIN_SECRET: secret },
+      );
+      assert.equal(res.status, 200);
+      assert.equal(loginCalls, 1);
+      assert.equal(timetableCalls, 2);
+      const setCookieHeader = res.headers.get('set-cookie') ?? '';
+      assert.ok(setCookieHeader.includes('etis_session='));
+      const json = (await res.json()) as { ok: boolean; authenticated: boolean; data: { stayLoggedIn: boolean } };
+      assert.equal(json.ok, true);
+      assert.equal(json.authenticated, true);
+      assert.equal(json.data.stayLoggedIn, true);
     } finally {
       globalThis.fetch = origFetch;
     }

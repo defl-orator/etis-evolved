@@ -1,6 +1,6 @@
 import * as cheerio from 'cheerio';
 import { Hono } from 'hono';
-import { deleteCookie, getCookie } from 'hono/cookie';
+import { deleteCookie } from 'hono/cookie';
 import { notifyAdminCrashInTelegram, notifyAdminUnknownTabInTelegram } from './telegram.ts';
 import { sanitizeUnknownTabHtml, type UnknownTabEntry } from './unknown-tabs.ts';
 import {
@@ -35,7 +35,8 @@ import {
   type IPair,
   type ITimeTable,
 } from '@etis-pwa/core';
-import { fetchEtisPage, fetchPublicEtisPage, postEtisForm, resolveEtisUrl } from './etis-client.ts';
+import { fetchPublicEtisPage, resolveEtisUrl } from './etis-client.ts';
+import { fetchEtisPageWithRelogin, postEtisFormWithRelogin, resolveActiveSession } from './session-relogin.ts';
 import { kvDelete, kvGet, kvPut, sha256Hex, timingSafeEqualHex, type WorkerBindings } from './kv.ts';
 
 export type { WorkerBindings };
@@ -133,16 +134,6 @@ function hashAudienceId(name: string): number {
     h = Math.imul(h, 16777619);
   }
   return 100_000 + ((h >>> 0) % 899_900_000);
-}
-
-function readSession(c: Parameters<typeof getCookie>[0]): string | null {
-  const raw = getCookie(c, SESSION_COOKIE);
-  if (!raw) return null;
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
 }
 
 // Кэш полного справочника преподавателей ПГНИУ (напрямую с student.psu.ru/pls/stu_cus_et/tt_pkg.show_prep)
@@ -660,14 +651,14 @@ function compactPairsToTimeTable(
 export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>) {
   /* ==================== 0. ОПИСАНИЕ ПРЕДМЕТА / ТЕМАТИКА (stu.tpr / stu.theme) ==================== */
   app.get('/api/subject', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const href = c.req.query('href')?.trim();
     if (!href) return c.json({ ok: false, error: 'Не указана ссылка на предмет' }, 400);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage(href, session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, href);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -686,11 +677,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.5 ПРЕПОДАВАТЕЛИ (stu.teachers) ==================== */
   app.get('/api/teachers', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.teachers', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.teachers');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -706,7 +697,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.6 БИБЛИОТЕКА (stu.library & lib_search.get_books) ==================== */
   app.get('/api/library', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const rawMode = c.req.query('mode')?.trim() ?? 'recommend';
@@ -719,7 +710,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         mode === 'catalog' && q.length >= 2
           ? `lib_search.get_books?p_filter=${encodeURIComponent(q)}`
           : `stu.library?p_mode=${mode}`;
-      const { html, unauthorized } = await fetchEtisPage(target, session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, target);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -735,11 +726,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.7 ЭЛЕКТРОННЫЕ РЕСУРСЫ (stu.electr) ==================== */
   app.get('/api/electronic-resources', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.electr', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.electr');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -755,11 +746,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.8 ПРИКАЗЫ (stu.orders) ==================== */
   app.get('/api/orders', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.orders', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.orders');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -775,13 +766,13 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.9 ДОГОВОРЫ (stu_pay.contract_list и детализация) ==================== */
   app.get('/api/contracts', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const detailHref = c.req.query('href')?.trim();
     try {
       const target = detailHref || 'stu_pay.contract_list';
-      const { html, unauthorized } = await fetchEtisPage(target, session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, target);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -800,13 +791,13 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.10 ЖУРНАЛ ПОСЕЩЕНИЙ (stu_jour.group_tt / tt_pair) ==================== */
   app.get('/api/visits-journal', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const pairHref = c.req.query('href')?.trim();
     try {
       const target = pairHref || 'stu_jour.group_tt';
-      const { html, unauthorized } = await fetchEtisPage(target, session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, target);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -825,11 +816,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.11 РЕКОМЕНДАЦИИ И СОВЕТЫ (stu_plus.advice) ==================== */
   app.get('/api/advice', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu_plus.advice', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu_plus.advice');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -845,11 +836,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.12 О РЕСУРСЕ (stu.about) ==================== */
   app.get('/api/about', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.about', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.about');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -865,12 +856,12 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.13 ОБРАТНАЯ СВЯЗЬ (est_pkg.show_list) ==================== */
   app.get('/api/feedback', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     const href = c.req.query('href')?.trim();
     const target = href || 'est_pkg.show_list';
     try {
-      const { html, unauthorized } = await fetchEtisPage(target, session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, target);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -886,10 +877,10 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.14 БЛАНКИ ФОРМ И ДОКУМЕНТОВ (stu_plus.blank_forms) ==================== */
   app.get('/api/blank-forms', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu_plus.blank_forms', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu_plus.blank_forms');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -905,10 +896,10 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.15 ОБРАЗОВАТЕЛЬНЫЙ СТАНДАРТ (stu.ses) ==================== */
   app.get('/api/edu-standard', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.ses', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.ses');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -924,10 +915,10 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.16 ПОРТФОЛИО (stu.sc_portfolio) ==================== */
   app.get('/api/portfolio', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.sc_portfolio', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.sc_portfolio');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -943,10 +934,10 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.17 СПЕЦИАЛЬНЫЕ ОПРОСЫ (stu.special_est_list) ==================== */
   app.get('/api/special-surveys', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.special_est_list', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.special_est_list');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -961,7 +952,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.post('/api/special-surveys/submit', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     const body = await c.req
       .json<{ action?: string; fields?: Record<string, string> }>()
@@ -975,7 +966,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         ? rawAction
         : 'stu.special_est_action';
     try {
-      const { html, unauthorized } = await postEtisForm(safeAction, session, fields);
+      const { html, unauthorized } = await postEtisFormWithRelogin(c, safeAction, fields);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -994,12 +985,12 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.18 СТАТИСТИКА ПРЕПОДАВАТЕЛЕЙ (teacher-stats) ==================== */
   app.get('/api/teacher-stats', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     const href = c.req.query('href')?.trim();
     if (!href) return c.json({ ok: false, error: 'Не указана ссылка на статистику' }, 400);
     try {
-      const { html, unauthorized } = await fetchEtisPage(href, session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, href);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1015,7 +1006,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 0.19 СОХРАНЕНИЕ ВЫБОРА В УЧЕБНОМ ПЛАНЕ (fcl/ebl/choose_dis) ==================== */
   app.post('/api/teach-plan/submit', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     const body = await c.req
       .json<{ action?: string; fields?: Record<string, string> }>()
@@ -1029,7 +1020,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
       return c.json({ ok: false, error: 'Некорректный адрес формы учебного плана' }, 400);
     }
     try {
-      const { html, unauthorized } = await postEtisForm(rawAction, session, body.fields ?? {});
+      const { html, unauthorized } = await postEtisFormWithRelogin(c, rawAction, body.fields ?? {});
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1048,11 +1039,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 1. СПРАВКИ (cert_pkg.stu_certif) ==================== */
   app.get('/api/certificates', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('cert_pkg.stu_certif', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'cert_pkg.stu_certif');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1064,7 +1055,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.post('/api/certificates/order', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const body = await c.req
@@ -1082,7 +1073,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     }
 
     try {
-      const { html, unauthorized } = await postEtisForm('cert_pkg.stu_certif', session, {
+      const { html, unauthorized } = await postEtisFormWithRelogin(c, 'cert_pkg.stu_certif', {
         p_action: 'INSERT',
         p_crtt_id: String(body.certificateId),
         p_copy: String(body.quantity || '1'),
@@ -1108,7 +1099,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.get('/api/certificates/view', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.text('Необходима авторизация', 401);
 
     const id = c.req.query('id')?.trim() ?? '';
@@ -1117,7 +1108,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     }
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('cert_pkg.stu_certif', session, {
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'cert_pkg.stu_certif', {
         p_creq_id: id,
         p_action: 'VIEW',
       });
@@ -1138,11 +1129,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 2. ЗАПИСЬ НА ФИЗКУЛЬТУРУ (stu_phs.show_slots) ==================== */
   app.get('/api/pe-slots', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu_phs.show_slots', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu_phs.show_slots');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1154,7 +1145,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.post('/api/pe-slots/save', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const body = await c.req
@@ -1171,7 +1162,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     const fields = body.fields ?? {};
 
     try {
-      const { html, unauthorized } = await postEtisForm(targetAction, session, fields);
+      const { html, unauthorized } = await postEtisFormWithRelogin(c, targetAction, fields);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1182,7 +1173,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         return c.json({ ok: false, error: errText }, 400);
       }
       // Перечитываем актуальную страницу слотов после сохранения
-      const refreshed = await fetchEtisPage('stu_phs.show_slots', session);
+      const refreshed = await fetchEtisPageWithRelogin(c, 'stu_phs.show_slots');
       return c.json({ ok: true, data: parsePeSlotsPage(refreshed.html) });
     } catch (err) {
       return c.json({ ok: false, error: err instanceof Error ? err.message : 'Ошибка сохранения записи' }, 502);
@@ -1191,11 +1182,11 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
 
   /* ==================== 3. АНКЕТИРОВАНИЕ ПО СЕМЕСТРУ (stu.term_test) ==================== */
   app.get('/api/questionnaires', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage('stu.term_test', session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, 'stu.term_test');
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1207,14 +1198,14 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.get('/api/questionnaires/form', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const url = c.req.query('url');
     if (!url) return c.json({ ok: false, error: 'Не указана ссылка на анкету' }, 400);
 
     try {
-      const { html, unauthorized } = await fetchEtisPage(url, session);
+      const { html, unauthorized } = await fetchEtisPageWithRelogin(c, url);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1226,7 +1217,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   });
 
   app.post('/api/questionnaires/submit', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
 
     const body = await c.req
@@ -1247,7 +1238,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
         : 'stu.term_test_save';
 
     try {
-      const { html, unauthorized } = await postEtisForm(safeAction, session, fields);
+      const { html, unauthorized } = await postEtisFormWithRelogin(c, safeAction, fields);
       if (unauthorized) {
         deleteCookie(c, SESSION_COOKIE, { path: '/' });
         return c.json({ ok: false, error: 'Сессия ЕТИС истекла' }, 401);
@@ -1575,7 +1566,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   /* ==================== 7. ПРОКСИ ПУБЛИЧНЫХ .ICS КАЛЕНДАРЕЙ (webcal:// и https://) ==================== */
   app.get('/api/ics/fetch', async (c) => {
     // Требуем реальную сессию ЕТИС — заголовки Origin/Referer/Sec-Fetch-Site легко подделать вне браузера
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) {
       return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     }
@@ -2435,7 +2426,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
   }
 
   app.post('/api/telemetry/unknown-tab', async (c) => {
-    const session = readSession(c);
+    const session = await resolveActiveSession(c);
     if (!session) {
       return c.json({ ok: false, error: 'Необходима авторизация' }, 401);
     }
@@ -2515,7 +2506,7 @@ export function registerExtensionRoutes(app: Hono<{ Bindings: WorkerBindings }>)
     if (needsHtmlCapture) {
       if (session) {
         try {
-          const page = await fetchEtisPage(resolvedTarget.toString(), session);
+          const page = await fetchEtisPageWithRelogin(c, resolvedTarget.toString());
           if (page.unauthorized) {
             if (!hasHtml) captureError = 'Сессия ЕТИС истекла при снятии HTML';
           } else if (!page.html || !page.html.trim()) {

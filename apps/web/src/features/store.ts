@@ -38,6 +38,7 @@ export interface RebornSettings {
   screenshotWatermark: boolean;
   compactMode: boolean;
   crashReportsEnabled: boolean;
+  stayLoggedIn: boolean;
   language: AppLanguage;
   showOriginalInParens: boolean;
 
@@ -216,6 +217,7 @@ export const DEFAULT_SETTINGS: RebornSettings = {
   screenshotWatermark: false,
   compactMode: false,
   crashReportsEnabled: true,
+  stayLoggedIn: true,
   language: 'ru',
   showOriginalInParens: true,
 

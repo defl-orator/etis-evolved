@@ -21,6 +21,7 @@ export type WorkerBindings = {
   TELEGRAM_WEBHOOK_SECRET?: string;
   TG_BIND_SECRET?: string;
   MCP_COOKIE_SECRET?: string;
+  SESSION_RELOGIN_SECRET?: string;
   CF_ACCOUNT_ID?: string;
   CF_API_TOKEN?: string;
 };

@@ -1653,7 +1653,7 @@ export function App() {
   };
 
   const handleLogin = async (username: string, password: string) => {
-    const res = await login(username, password);
+    const res = await login(username, password, localData.settings.stayLoggedIn !== false);
     setDemoMode(false);
     if (res.student) setStudent(res.student);
     setSessionNotice(null);
@@ -1672,7 +1672,7 @@ export function App() {
   };
 
   const handleReauth = async (username: string, password: string) => {
-    const res = await login(username, password);
+    const res = await login(username, password, localData.settings.stayLoggedIn !== false);
     if (res.student) setStudent(res.student);
     setSessionExpired(false);
     setReauthOpen(false);

@@ -149,19 +149,54 @@ export async function keepAliveSession(): Promise<boolean> {
 export async function login(
   username: string,
   password: string,
-): Promise<{ student: StudentInfo | null }> {
+  stayLoggedIn = true,
+): Promise<{ student: StudentInfo | null; stayLoggedIn?: boolean }> {
   const res = await fetch(`${API_BASE}/api/auth/login`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ username, password }),
+    body: JSON.stringify({ username, password, stayLoggedIn }),
   });
-  const json = await parseJsonSafe<{ student: StudentInfo | null }>(res);
+  const json = await parseJsonSafe<{ student: StudentInfo | null; stayLoggedIn?: boolean }>(res);
   if (!res.ok || !json.ok) {
     throw new Error(json.error ?? 'Неверный логин или пароль');
   }
   lastApiActivityAt = Date.now();
   return json.data ?? { student: null };
+}
+
+export async function fetchAutoReloginStatus(): Promise<{ enabled: boolean; supported: boolean }> {
+  try {
+    return await apiFetch<{ enabled: boolean; supported: boolean }>(
+      '/api/auth/relogin',
+      undefined,
+      { notifyOnUnauthorized: false },
+    );
+  } catch {
+    return { enabled: false, supported: false };
+  }
+}
+
+export async function enableAutoRelogin(
+  username: string,
+  password: string,
+): Promise<{ enabled: boolean }> {
+  return apiFetch<{ enabled: boolean }>(
+    '/api/auth/relogin',
+    {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    },
+    { notifyOnUnauthorized: false },
+  );
+}
+
+export async function disableAutoRelogin(): Promise<{ enabled: boolean }> {
+  return apiFetch<{ enabled: boolean }>(
+    '/api/auth/relogin',
+    { method: 'DELETE' },
+    { notifyOnUnauthorized: false },
+  );
 }
 
 export async function recoverPassword(email: string): Promise<{ message: string }> {
