@@ -964,6 +964,47 @@ function formatWeekHtml(
   return { html: truncateLines(lines), week, minWeek, maxWeek };
 }
 
+function buildProgressBar(value: number, max: number, width = 8): string {
+  const safeMax = max > 0 ? max : 100;
+  const ratio = Math.max(0, Math.min(1, value / safeMax));
+  const filled = Math.round(ratio * width);
+  return '█'.repeat(filled) + '░'.repeat(width - filled);
+}
+
+function gradeStatusDot(
+  totalPoints: number,
+  gradedMaxPoints: number,
+  hasPending: boolean,
+  currentGrade: string | null,
+): string {
+  const g = (currentGrade ?? '').toLowerCase();
+  if (!hasPending) {
+    if (g.includes('отл') || g.includes('зач') && !g.includes('незач')) return '🟢';
+    if (g.includes('хор')) return '🔵';
+    if (g.includes('удов') && !g.includes('неуд')) return '🟡';
+    if (g.includes('неуд') || g.includes('незач')) return '🔴';
+    if (totalPoints >= 81) return '🟢';
+    if (totalPoints >= 61) return '🔵';
+    if (totalPoints >= 41) return '🟡';
+    return '🔴';
+  }
+  if (gradedMaxPoints <= 0) return '⚪';
+  const ratio = totalPoints / gradedMaxPoints;
+  if (ratio >= 0.8) return '🟢';
+  if (ratio >= 0.6) return '🔵';
+  if (ratio >= 0.4) return '🟡';
+  return '🔴';
+}
+
+function historyGradeDot(grade: string): string {
+  const g = grade.toLowerCase();
+  if (g.includes('неуд') || g.includes('незач') || g === '2') return '🔴';
+  if (g.includes('отл') || g.includes('зач') || g === '5') return '🟢';
+  if (g.includes('хор') || g === '4') return '🔵';
+  if (g.includes('удов') || g === '3') return '🟡';
+  return '⚪';
+}
+
 function formatMarksHtml(
   mode: 'current' | 'history' | 'rating',
   structured: Record<string, unknown> | undefined,
@@ -1000,7 +1041,7 @@ function formatMarksHtml(
 
     if (subjects.length === 0) {
       return {
-        html: `📊 <b>${escapeHtml(title)}</b>\n\nДанных по контрольным точкам пока нет.`,
+        html: `📊 <b>${escapeHtml(title)}</b>\n\n<i>Данных по контрольным точкам пока нет.</i>`,
         term,
         latestTerm,
       };
@@ -1008,42 +1049,93 @@ function formatMarksHtml(
 
     const lines: string[] = [`📊 <b>${escapeHtml(title)}</b>`, ''];
     for (const s of subjects) {
-      const pts = `<code>${s.totalPoints}/${s.scaleMax}</code>`;
-      const status = s.hasPendingCheckpoints
-        ? `<i>(макс. ${s.gradedMaxPoints})</i>`
-        : s.currentGrade
-          ? `· <b>${escapeHtml(s.currentGrade)}</b>`
-          : '';
+      const dot = gradeStatusDot(
+        s.totalPoints,
+        s.gradedMaxPoints,
+        s.hasPendingCheckpoints,
+        s.currentGrade,
+      );
+      const bar = buildProgressBar(s.totalPoints, s.scaleMax);
+      const pts = `<code>${fmtTgPts(s.totalPoints)}/${fmtTgPts(s.scaleMax)}</code>`;
+      const status = !s.hasPendingCheckpoints && s.currentGrade
+        ? `· <b>${escapeHtml(s.currentGrade)}</b>`
+        : s.gradedMaxPoints > 0
+          ? `<i>(из ${fmtTgPts(s.gradedMaxPoints)} доступн.)</i>`
+          : '<i>(оценок пока нет)</i>';
+
       const cps = Array.isArray(s.checkpoints)
         ? s.checkpoints
             .map((cp) => {
-              if (cp.status === 'not_graded_yet') return `—/${cp.maxScore}`;
-              if (cp.status === 'absent') return `н/${cp.maxScore}`;
-              if (cp.maxScore <= 0) return `+${cp.points ?? 0}`;
-              return `${cp.points ?? 0}/${cp.maxScore}`;
+              if (cp.status === 'not_graded_yet') {
+                return cp.maxScore > 0 ? `<i>—/${fmtTgPts(cp.maxScore)}</i>` : '<i>—</i>';
+              }
+              if (cp.status === 'absent') {
+                return cp.maxScore > 0 ? `<code>н/${fmtTgPts(cp.maxScore)}</code>` : '<code>н</code>';
+              }
+              if (cp.maxScore <= 0) return `<code>+${fmtTgPts(cp.points ?? 0)}</code>`;
+              return `<code>${fmtTgPts(cp.points ?? 0)}/${fmtTgPts(cp.maxScore)}</code>`;
             })
             .filter(Boolean)
         : [];
-      const cpLine = cps.length > 0 ? ` · КТ: <code>${cps.join(' · ')}</code>` : '';
 
-      lines.push(`<b>${escapeHtml(s.name)}</b>`);
-      lines.push(`${pts}${status ? ` ${status}` : ''}${cpLine}`);
+      lines.push(`${dot} <b>${escapeHtml(s.name)}</b>`);
+      lines.push(`${pts} <code>${bar}</code> ${status}`);
+      if (cps.length > 0) {
+        lines.push(`КТ: ${cps.join(' · ')}`);
+      }
       lines.push('');
     }
     return { html: truncateLines(lines), term, latestTerm };
   }
 
+  if (mode === 'history' && Array.isArray(structured?.semesters)) {
+    const semesters = structured.semesters as Array<{
+      title: string;
+      gpa: number;
+      grades: Array<{ subject: string; grade: string }>;
+    }>;
+    if (semesters.length === 0) {
+      return {
+        html: '🎓 <b>Итоги сессий</b>\n\n<i>История оценок пока пуста.</i>',
+        term: 0,
+        latestTerm: 0,
+      };
+    }
+    const lines: string[] = ['🎓 <b>Итоги сессий</b>', ''];
+    for (const sem of semesters) {
+      const gpaStr = Number.isFinite(sem.gpa) && sem.gpa > 0 ? ` · GPA <code>${sem.gpa.toFixed(2)}</code>` : '';
+      lines.push(`<b>${escapeHtml(sem.title)}</b>${gpaStr}`);
+      for (const g of sem.grades ?? []) {
+        const dot = historyGradeDot(g.grade || '');
+        lines.push(`${dot} ${escapeHtml(g.subject)} — <code>${escapeHtml(g.grade)}</code>`);
+      }
+      lines.push('');
+    }
+    return { html: truncateLines(lines), term: 0, latestTerm: 0 };
+  }
+
   if (mode === 'rating' && structured?.rating && typeof structured.rating === 'object') {
     const rating = structured.rating as {
-      terms?: Array<{ value: number; active: boolean }>;
+      terms?: Array<{ value: number; label?: string; active: boolean }>;
+      rows?: Array<{ group: string; valueText: string }>;
     };
-    const activeTerm = rating.terms?.find((t) => t.active)?.value ?? 0;
+    const activeObj = rating.terms?.find((t) => t.active);
+    const activeTerm = activeObj?.value ?? 0;
     const latestTerm = Math.max(activeTerm, ...(rating.terms ?? []).map((t) => t.value));
-    return {
-      html: truncateLines(fallbackText.split('\n').map(escapeHtml)),
-      term: activeTerm,
-      latestTerm,
-    };
+    const termLabel = activeObj?.label || (activeTerm ? `${activeTerm} семестр` : 'текущий период');
+    const rows = rating.rows ?? [];
+    if (rows.length === 0) {
+      return {
+        html: `🏆 <b>Рейтинг</b> · <i>${escapeHtml(termLabel)}</i>\n\n<i>Данные рейтинга недоступны.</i>`,
+        term: activeTerm,
+        latestTerm,
+      };
+    }
+    const lines: string[] = [`🏆 <b>Рейтинг</b> · <i>${escapeHtml(termLabel)}</i>`, ''];
+    for (const r of rows) {
+      lines.push(`• <b>${escapeHtml(r.group)}</b> — <code>${escapeHtml(r.valueText)}</code>`);
+    }
+    return { html: truncateLines(lines), term: activeTerm, latestTerm };
   }
 
   return {
