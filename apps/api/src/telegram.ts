@@ -1,3 +1,8 @@
+import type {
+  McpMarkChange,
+  McpScheduleChange,
+  McpSnapshotMessage,
+} from '@etis-pwa/core';
 import type { Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import {
@@ -668,10 +673,133 @@ export interface DigestDiffLike {
   hasAnyChanges?: boolean;
   isFirstBaseline?: boolean;
   termChanged?: boolean;
-  marksChanges?: unknown[];
-  scheduleChanges?: unknown[];
-  newAnnounces?: unknown[];
-  newMessages?: unknown[];
+  marksChanges?: McpMarkChange[];
+  scheduleChanges?: McpScheduleChange[];
+  newAnnounces?: McpSnapshotMessage[];
+  newMessages?: McpSnapshotMessage[];
+}
+
+function fmtTgPts(n: number): string {
+  return Number.isInteger(n) ? String(n) : String(Math.round(n * 10) / 10);
+}
+
+/**
+ * Форматирует diff изменений ЕТИС в наглядный Telegram HTML (без «Началась другая учебная неделя»).
+ * При mode === 'instant' подбирает заголовок под категорию изменений.
+ */
+export function formatTelegramDiffHtml(
+  diff?: DigestDiffLike,
+  options?: { mode?: 'instant' | 'digest' },
+): string | null {
+  if (!diff || !diff.hasAnyChanges || diff.isFirstBaseline) return null;
+
+  const marks = diff.marksChanges ?? [];
+  const schedule = diff.scheduleChanges ?? [];
+  const announces = diff.newAnnounces ?? [];
+  const messages = diff.newMessages ?? [];
+
+  const sectionsCount =
+    (marks.length > 0 ? 1 : 0) +
+    (schedule.length > 0 ? 1 : 0) +
+    (announces.length > 0 ? 1 : 0) +
+    (messages.length > 0 ? 1 : 0) +
+    (diff.termChanged && marks.length === 0 ? 1 : 0);
+
+  if (sectionsCount === 0) return null;
+
+  const mode = options?.mode ?? 'instant';
+  const showSectionHeaders = mode === 'digest' || sectionsCount > 1;
+  const blocks: string[] = [];
+
+  if (marks.length > 0) {
+    const bySubject = new Map<string, McpMarkChange[]>();
+    for (const m of marks) {
+      const list = bySubject.get(m.subject) ?? [];
+      list.push(m);
+      bySubject.set(m.subject, list);
+    }
+    const secLines: string[] = [];
+    if (showSectionHeaders) secLines.push('📊 <b>Оценки</b>');
+    for (const [subject, items] of bySubject) {
+      if (secLines.length > 0) secLines.push('');
+      secLines.push(`<b>${escapeHtml(subject)}</b>`);
+      for (const m of items) {
+        const dot = m.delta > 0 ? '🟢' : m.delta < 0 ? '🔴' : '⚪';
+        const deltaStr = m.delta > 0 ? `+${fmtTgPts(m.delta)}` : fmtTgPts(m.delta);
+        const cpLabel = m.checkpoint ? escapeHtml(m.checkpoint) : 'Итого';
+        secLines.push(
+          `${dot} <code>${deltaStr} б.</code> · ${cpLabel} <i>(${fmtTgPts(m.prevPoints)} → ${fmtTgPts(m.currPoints)})</i>`,
+        );
+      }
+    }
+    blocks.push(secLines.join('\n'));
+  } else if (diff.termChanged) {
+    blocks.push('📊 <b>Начался новый семестр</b>\n<i>Откройте «Оценки», чтобы посмотреть предметы.</i>');
+  }
+
+  if (schedule.length > 0) {
+    const byDay = new Map<string, McpScheduleChange[]>();
+    for (const s of schedule) {
+      const dayKey = s.dateLabel ? `${s.weekday}, ${s.dateLabel}` : s.weekday;
+      const list = byDay.get(dayKey) ?? [];
+      list.push(s);
+      byDay.set(dayKey, list);
+    }
+    const secLines: string[] = [];
+    if (showSectionHeaders) secLines.push('🗓 <b>Расписание</b>');
+    for (const [dayLabel, items] of byDay) {
+      if (secLines.length > 0) secLines.push('');
+      secLines.push(`<b>${escapeHtml(dayLabel)}</b>`);
+      for (const s of items) {
+        const icon = s.kind === 'added' ? '➕' : s.kind === 'removed' ? '➖' : '✏️';
+        const timePrefix = s.timeStart ? `<code>${escapeHtml(s.timeStart)}</code> · ` : '';
+        const cleanDetails =
+          s.timeStart && s.details.startsWith(s.timeStart)
+            ? s.details.slice(s.timeStart.length).replace(/^\s*[·—-]\s*/, '')
+            : s.details;
+        secLines.push(`${icon} ${timePrefix}${escapeHtml(cleanDetails || s.subject)}`);
+      }
+    }
+    blocks.push(secLines.join('\n'));
+  }
+
+  if (announces.length > 0) {
+    const secLines: string[] = [];
+    if (showSectionHeaders) secLines.push('📢 <b>Объявления</b>');
+    for (const a of announces) {
+      if (secLines.length > 0 && !showSectionHeaders) secLines.push('');
+      secLines.push(`• <b>${escapeHtml(a.subject)}</b>`);
+      const meta = [a.date, a.author].filter(Boolean).map(escapeHtml).join(' · ');
+      if (meta) secLines.push(`  <i>${meta}</i>`);
+    }
+    blocks.push(secLines.join('\n'));
+  }
+
+  if (messages.length > 0) {
+    const secLines: string[] = [];
+    if (showSectionHeaders) secLines.push('✉️ <b>Сообщения</b>');
+    for (const msg of messages) {
+      if (secLines.length > 0 && !showSectionHeaders) secLines.push('');
+      secLines.push(`• <b>${escapeHtml(msg.subject)}</b>`);
+      const meta = [msg.date, msg.author].filter(Boolean).map(escapeHtml).join(' · ');
+      if (meta) secLines.push(`  <i>${meta}</i>`);
+    }
+    blocks.push(secLines.join('\n'));
+  }
+
+  if (mode === 'digest') {
+    return blocks.join('\n\n');
+  }
+
+  let header = '⚡ <b>Изменения в ЕТИС</b>';
+  if (sectionsCount === 1) {
+    if (marks.length > 0) header = '📊 <b>Новые баллы в ЕТИС</b>';
+    else if (schedule.length > 0) header = '🗓 <b>Изменения в расписании</b>';
+    else if (announces.length > 0) header = '📢 <b>Новые объявления</b>';
+    else if (messages.length > 0) header = '✉️ <b>Новые сообщения</b>';
+  }
+
+  return `${header}\n\n${blocks.join('\n\n')}`;
 }
 
 export function buildDigestResultKeyboard(diff?: DigestDiffLike): InlineButton[][] {
@@ -1699,11 +1827,10 @@ export async function runTelegramInstantAlerts(
         skipTouchLastUsed: true,
       });
       const diff = updOut.structuredContent?.diff as DigestDiffLike | undefined;
-      if (!diff || !diff.hasAnyChanges || diff.isFirstBaseline) continue;
+      const formatted = formatTelegramDiffHtml(diff, { mode: 'instant' });
+      if (!formatted) continue;
 
-      const fullText = truncateLines(
-        `⚡ <b>Новые изменения в ЕТИС</b>\n\n${escapeHtml(updOut.text)}`.split('\n'),
-      );
+      const fullText = truncateLines(formatted.split('\n'));
       const res = await tgApiCall(botToken, 'sendMessage', {
         chat_id: chatId,
         text: fullText,
@@ -1767,10 +1894,10 @@ export async function runTelegramScheduledDigest(
         : escapeHtml(dayOut.text);
 
       const diff = updOut.structuredContent?.diff as DigestDiffLike | undefined;
-      const updatesBlock =
-        diff && diff.hasAnyChanges && !diff.isFirstBaseline
-          ? `\n\n🔔 <b>Что изменилось:</b>\n${escapeHtml(updOut.text)}`
-          : '\n\n🔔 <i>Новых изменений в оценках, расписании и объявлениях нет.</i>';
+      const digestDiffHtml = formatTelegramDiffHtml(diff, { mode: 'digest' });
+      const updatesBlock = digestDiffHtml
+        ? `\n\n🔔 <b>Что изменилось</b>\n\n${digestDiffHtml}`
+        : '\n\n🔔 <i>Новых изменений в оценках, расписании и объявлениях нет.</i>';
 
       const fullText = truncateLines(`${title}\n\n${dayHtml}${updatesBlock}`.split('\n'));
       const res = await tgApiCall(botToken, 'sendMessage', {
