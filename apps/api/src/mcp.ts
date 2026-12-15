@@ -516,7 +516,7 @@ export function formatCurrentMarksForMcp(marks: ISessionMarks) {
     const pendingCheckpoints = nonEntrance.filter((cp) => cp.isUnknown);
     const pendingMaxPoints = Math.max(0, Math.round((scaleMax - gradedMaxPoints) * 10) / 10);
     const hasPendingCheckpoints =
-      pendingCheckpoints.length > 0 || (gradedMaxPoints > 0 && gradedMaxPoints < scaleMax);
+      pendingCheckpoints.length > 0 || nonEntrance.length === 0 || gradedMaxPoints < scaleMax;
 
     return {
       id: s.id,

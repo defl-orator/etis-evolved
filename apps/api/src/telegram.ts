@@ -1065,14 +1065,14 @@ function formatMarksHtml(
 
       const cps = Array.isArray(s.checkpoints)
         ? s.checkpoints
+            .filter((cp) => cp.maxScore > 0 && !/входн/i.test(cp.theme || ''))
             .map((cp) => {
               if (cp.status === 'not_graded_yet') {
-                return cp.maxScore > 0 ? `<i>—/${fmtTgPts(cp.maxScore)}</i>` : '<i>—</i>';
+                return `<i>—/${fmtTgPts(cp.maxScore)}</i>`;
               }
               if (cp.status === 'absent') {
-                return cp.maxScore > 0 ? `<code>н/${fmtTgPts(cp.maxScore)}</code>` : '<code>н</code>';
+                return `<code>н/${fmtTgPts(cp.maxScore)}</code>`;
               }
-              if (cp.maxScore <= 0) return `<code>+${fmtTgPts(cp.points ?? 0)}</code>`;
               return `<code>${fmtTgPts(cp.points ?? 0)}/${fmtTgPts(cp.maxScore)}</code>`;
             })
             .filter(Boolean)

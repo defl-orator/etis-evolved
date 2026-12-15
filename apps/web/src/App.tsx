@@ -1028,18 +1028,33 @@ export function App() {
     enabled: isAuth,
   });
 
+  const readBestMarksCache = (term: number | undefined) => {
+    const direct = readOfflineCache<ISessionMarks>(`marks:${term ?? 'cur'}`);
+    if (term === undefined) return direct;
+    const cur = readOfflineCache<ISessionMarks>('marks:cur');
+    if (cur && cur.data.currentSession === term && (!direct || cur.updatedAt > direct.updatedAt)) {
+      return cur;
+    }
+    return direct;
+  };
+
   const marksQuery = useQuery({
     queryKey: ['live-marks', demoMode ? 'demo' : 'live', selectedTerm],
     queryFn: async () => {
       if (demoMode) return DEMO_MARKS;
       const res = await fetchLiveMarks(selectedTerm);
       writeOfflineCache(`marks:${selectedTerm ?? 'cur'}`, res);
+      if (res.currentSession > 0) {
+        writeOfflineCache(`marks:${res.currentSession}`, res);
+        if (selectedTerm !== undefined && res.currentSession === res.latestSession) {
+          writeOfflineCache('marks:cur', res);
+        }
+      }
       return res;
     },
-    initialData: () =>
-      demoMode
-        ? DEMO_MARKS
-        : readOfflineCache<ISessionMarks>(`marks:${selectedTerm ?? 'cur'}`)?.data,
+    initialData: () => (demoMode ? DEMO_MARKS : readBestMarksCache(selectedTerm)?.data),
+    initialDataUpdatedAt: () =>
+      demoMode ? Date.now() : (readBestMarksCache(selectedTerm)?.updatedAt ?? 0),
     placeholderData: keepPreviousData,
     enabled: isAuth && (activePage === 'marks' || searchOpen),
   });
@@ -1054,6 +1069,8 @@ export function App() {
     },
     initialData: () =>
       demoMode ? DEMO_HISTORY : readOfflineCache<ISemesterHistory[]>('marks-history')?.data,
+    initialDataUpdatedAt: () =>
+      demoMode ? Date.now() : (readOfflineCache('marks-history')?.updatedAt ?? 0),
     enabled: isAuth && (activePage === 'marks' || settingsOpen || searchOpen),
   });
 
