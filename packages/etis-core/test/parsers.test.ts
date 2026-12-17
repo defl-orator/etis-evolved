@@ -582,6 +582,36 @@ describe('@etis-pwa/core parsers & helpers', () => {
     assert.equal(diff.newAnnounces[0]?.subject, 'Новое объявление');
   });
 
+  it('ignores ancient announces that slide into the bottom of page 1 after newer items are removed', () => {
+    const emptyMarks = { sessionName: '1 семестр', currentSession: 1, latestSession: 1, subjects: [] };
+    const emptyTt = { week: 16, dateRange: '14.12 - 20.12', weekInfo: { first: 1, last: 25, selected: 16 }, days: [] };
+    const prev = buildEtisMcpSnapshot({
+      capturedAt: '2026-12-17T09:50:00.000Z',
+      marks: emptyMarks,
+      timetable: emptyTt,
+      announces: [
+        { id: 'a0', date: '15 декабря, 10:00', author: 'Деканат', subject: 'Удалённое', text: '' },
+        { id: 'a1', date: '11 декабря, 11:24', author: 'Деканат', subject: 'Декабрьское', text: '' },
+        { id: 'a2', date: '2 ноября, 10:19', author: 'Деканат', subject: 'Ноябрьское', text: '' },
+      ],
+      messages: [],
+    });
+    const curr = buildEtisMcpSnapshot({
+      capturedAt: '2026-12-17T09:55:00.000Z',
+      marks: emptyMarks,
+      timetable: emptyTt,
+      announces: [
+        { id: 'a1', date: '11 декабря, 11:24', author: 'Деканат', subject: 'Декабрьское', text: '' },
+        { id: 'a2', date: '2 ноября, 10:19', author: 'Деканат', subject: 'Ноябрьское', text: '' },
+        { id: 'a3', date: '14 октября, 12:41', author: 'Деканат', subject: 'Октябрьское из хвоста', text: '' },
+      ],
+      messages: [],
+    });
+    const diff = diffEtisMcpSnapshots(prev, curr);
+    assert.equal(diff.newAnnounces.length, 0);
+    assert.equal(diff.hasAnyChanges, false);
+  });
+
   it('keeps stable announce IDs when a new announce is prepended and does not treat .answ as unread', () => {
     const oldHtml = `
       <div class="span9">

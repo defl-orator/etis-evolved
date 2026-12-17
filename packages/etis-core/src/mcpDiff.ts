@@ -288,20 +288,111 @@ export function diffEtisMcpSnapshots(
     }
   }
 
+  const RU_MONTHS: Record<string, number> = {
+    январ: 0,
+    феврал: 1,
+    март: 2,
+    апрел: 3,
+    ма: 4, // май / мая
+    июн: 5,
+    июл: 6,
+    август: 7,
+    сентябр: 8,
+    октябр: 9,
+    ноябр: 10,
+    декабр: 11,
+  };
+
+  const parseEtisDateMs = (raw: string, refMs: number): number | null => {
+    const s = (raw || '').trim().toLowerCase();
+    if (!s) return null;
+    const ref = new Date(Number.isFinite(refMs) ? refMs : Date.now());
+    const refYear = ref.getUTCFullYear();
+    const resolveYear = (month: number, day: number, explicitYear?: number) => {
+      if (explicitYear !== undefined) return explicitYear < 100 ? 2000 + explicitYear : explicitYear;
+      const candidate = Date.UTC(refYear, month, day);
+      // Если дата без года оказывается > 60 дней в будущем (напр. декабрь при проверке в январе), берём прошлый год
+      if (candidate - ref.getTime() > 60 * 24 * 60 * 60 * 1000) return refYear - 1;
+      return refYear;
+    };
+
+    if (s.startsWith('сегодня')) return Date.UTC(refYear, ref.getUTCMonth(), ref.getUTCDate());
+    if (s.startsWith('вчера')) return Date.UTC(refYear, ref.getUTCMonth(), ref.getUTCDate() - 1);
+
+    // 14.10.2026 [12:41] или 14.10
+    const numMatch = s.match(/(\d{1,2})\.(\d{1,2})(?:\.(\d{2,4}))?(?:[,\s]+(\d{1,2}):(\d{2}))?/);
+    if (numMatch) {
+      const day = Number(numMatch[1]);
+      const month = Number(numMatch[2]) - 1;
+      const year = resolveYear(month, day, numMatch[3] ? Number(numMatch[3]) : undefined);
+      const hh = numMatch[4] ? Number(numMatch[4]) : 0;
+      const mm = numMatch[5] ? Number(numMatch[5]) : 0;
+      if (month >= 0 && month <= 11 && day >= 1 && day <= 31) {
+        return Date.UTC(year, month, day, hh, mm);
+      }
+    }
+
+    // 14 октября [2026], 12:41
+    const ruMatch = s.match(/(\d{1,2})\s+([а-яё]+)(?:\s+(\d{4}))?(?:[,\s]+(\d{1,2}):(\d{2}))?/i);
+    if (ruMatch) {
+      const day = Number(ruMatch[1]);
+      const word = ruMatch[2].replace(/ё/g, 'е');
+      const monthEntry = Object.entries(RU_MONTHS).find(([prefix]) =>
+        prefix === 'ма' ? word === 'май' || word === 'мая' || word === 'мае' : word.startsWith(prefix),
+      );
+      if (monthEntry && day >= 1 && day <= 31) {
+        const month = monthEntry[1];
+        const year = resolveYear(month, day, ruMatch[3] ? Number(ruMatch[3]) : undefined);
+        const hh = ruMatch[4] ? Number(ruMatch[4]) : 0;
+        const mm = ruMatch[5] ? Number(ruMatch[5]) : 0;
+        return Date.UTC(year, month, day, hh, mm);
+      }
+    }
+    return null;
+  };
+
   const msgSig = (m: McpSnapshotMessage) =>
     `${m.date.trim()}|${m.author.trim()}|${m.subject.trim()}`.toLowerCase();
 
-  const prevAnnSigs = new Set(prev.announces.map(msgSig));
-  const newAnnounces =
-    prev.announces.length === 0 && curr.announces.length > 5
-      ? []
-      : curr.announces.filter((a) => !prevAnnSigs.has(msgSig(a)));
+  const prevCheckedMs = Date.parse(prev.capturedAt);
+  const currCheckedMs = Date.parse(curr.capturedAt);
+  const refMs = Number.isFinite(currCheckedMs) ? currCheckedMs : Date.now();
+  const STALE_GRACE_MS = 7 * 24 * 60 * 60 * 1000;
 
-  const prevMsgSigs = new Set(prev.messages.map(msgSig));
-  const newMessages =
-    prev.messages.length === 0 && curr.messages.length > 5
-      ? []
-      : curr.messages.filter((m) => !prevMsgSigs.has(msgSig(m)));
+  const filterTrulyNewItems = (
+    prevList: McpSnapshotMessage[],
+    currList: McpSnapshotMessage[],
+  ): McpSnapshotMessage[] => {
+    if (prevList.length === 0 && currList.length > 5) return [];
+    const prevSigs = new Set(prevList.map(msgSig));
+    const prevDates = prevList
+      .map((m) => parseEtisDateMs(m.date, refMs))
+      .filter((t): t is number => t !== null);
+    const prevOldestMs = prevDates.length > 0 ? Math.min(...prevDates) : null;
+
+    let lastMatchedCurrIdx = -1;
+    for (let i = 0; i < currList.length; i += 1) {
+      if (prevSigs.has(msgSig(currList[i]))) lastMatchedCurrIdx = i;
+    }
+
+    return currList.filter((item, idx) => {
+      if (prevSigs.has(msgSig(item))) return false;
+      const itemMs = parseEtisDateMs(item.date, refMs);
+      // Игнорируем записи, которые заметно старше предыдущей проверки (напр. всплывшие из архива при удалении свежих)
+      if (itemMs !== null && Number.isFinite(prevCheckedMs) && itemMs < prevCheckedMs - STALE_GRACE_MS) {
+        return false;
+      }
+      // Игнорируем записи в хвосте списка (после последнего известного элемента), если они старше самой старой известной
+      if (prevList.length > 0 && lastMatchedCurrIdx >= 0 && idx > lastMatchedCurrIdx) {
+        if (itemMs !== null && prevOldestMs !== null && itemMs <= prevOldestMs) return false;
+        if (itemMs === null && prevList.length >= 5) return false;
+      }
+      return true;
+    });
+  };
+
+  const newAnnounces = filterTrulyNewItems(prev.announces, curr.announces);
+  const newMessages = filterTrulyNewItems(prev.messages, curr.messages);
 
   const hasAnyChanges =
     marksChanges.length > 0 ||
