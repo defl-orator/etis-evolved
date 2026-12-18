@@ -33,6 +33,7 @@ const KNOWN_ETIS_MENU_MAP: Record<string, string> = {
   'stu.change_pass': 'change-password',
   'stu_email_pkg.change_email': 'change-email',
   'stu_email_pkg.send_r_email': 'change-email',
+  'stu_email_pkg.send_v_email': 'change-email',
   'stu.change_pr_page': 'personal-records',
   'stu.change_pr': 'personal-records',
   'stu.schedule_detail': 'schedule-detail',
